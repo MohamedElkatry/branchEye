@@ -1,12 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ColumnSizer, ResizableTh, columnTableWidth, useResizableColumns } from "./components/columnResize";
 import Icon from "./components/Icon";
+import AdminPermissionsView from "./components/AdminPermissionsView";
 import AlertsView from "./components/AlertsView";
+import EmptyPage from "./components/EmptyPage";
 import FinancialsView from "./components/FinancialsView";
 import Menu from "./components/Menu";
 import PerformanceView from "./components/PerformanceView";
 import ReportsView from "./components/ReportsView";
+import RoleSwitcher from "./components/RoleSwitcher";
 import SettingsView from "./components/SettingsView";
+import { useAccess } from "./auth/AccessContext";
+import { ownerPages, pages } from "./auth/pages";
 import {
   alerts,
   branches,
@@ -15,17 +20,6 @@ import {
   kpis,
   periods,
 } from "./dashboardData";
-
-const navItems = [
-  { id: "overview", label: "Overview", icon: "grid" },
-  { id: "performance", label: "Performance", icon: "bars" },
-  { id: "financials", label: "Financials", icon: "card" },
-  { id: "forecast", label: "Forecast", icon: "chart" },
-  { id: "alerts", label: "Alerts", icon: "bell" },
-  { id: "reports", label: "Reports", icon: "pages" },
-];
-
-const settingsItem = { id: "settings", label: "Settings", icon: "gear" };
 
 const notifications = [
   {
@@ -51,15 +45,6 @@ const alertTabs = [
   { id: "Weekly Alerts", label: "Weekly Alrets" },
 ];
 
-const navIcons = {
-  overview: "/figma/nav-overview.svg",
-  performance: "/figma/nav-performance.svg",
-  financials: "/figma/nav-financials.svg",
-  forecast: "/figma/nav-forecast.svg",
-  alerts: "/figma/nav-alerts.svg",
-  reports: "/figma/nav-reports.svg",
-};
-
 function NavIcon({ src }) {
   return (
     <span
@@ -72,16 +57,6 @@ function NavIcon({ src }) {
     />
   );
 }
-
-const pageTitles = {
-  overview: "Overview",
-  performance: "Branches Performance",
-  financials: "Financials",
-  forecast: "Forecast",
-  alerts: "Alerts",
-  reports: "Reports",
-  settings: "Settings",
-};
 
 const branchBars = {
   42: { width: 96, color: "#4280A7" },
@@ -128,7 +103,8 @@ export default function App() {
   const isDesktop = useMediaQuery("(min-width: 1024px)");
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
-  const [activeNav, setActiveNav] = useState("overview");
+  const { role, setRole, isOwner, canSee } = useAccess();
+  const [selectedNav, setActiveNav] = useState("overview");
   const [period, setPeriod] = useState(periods[0]);
   const [branch, setBranch] = useState("All branches");
   const [search, setSearch] = useState("");
@@ -152,10 +128,6 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    document.title = activeNav === "performance" ? "Branches Performance" : "BranchEye";
-  }, [activeNav]);
-
-  useEffect(() => {
     if (isDesktop) setMobileNavOpen(false);
   }, [isDesktop]);
 
@@ -170,7 +142,22 @@ export default function App() {
 
   const sidebarCollapsed = collapsedPreference && isDesktop;
 
-  const current = navItems.find((item) => item.id === activeNav) ?? settingsItem;
+  // The sidebar only lists what the current role may see. If the selected
+  // page is not allowed (e.g. after switching role), fall back to the first one.
+  const sidebarItems = isOwner ? ownerPages : pages.filter((item) => canSee(item.id));
+  const activeNav = sidebarItems.some((item) => item.id === selectedNav) ? selectedNav : sidebarItems[0]?.id ?? null;
+  const showSettings = canSee("settings");
+  const showAi = canSee("ask-ai");
+  const current = sidebarItems.find((item) => item.id === activeNav);
+
+  useEffect(() => {
+    document.title = activeNav === "performance" ? "Branches Performance" : "BranchEye";
+  }, [activeNav]);
+
+  useEffect(() => {
+    if (!showSettings) setSettingsOpen(false);
+    if (!showAi) setAiOpen(false);
+  }, [showSettings, showAi]);
 
   const visibleBranches = useMemo(() => {
     return branches.filter((item) => {
@@ -229,7 +216,7 @@ export default function App() {
     ? selectedBranch.sales
     : branches.reduce((sum, item) => sum + item.sales, 0);
 
-  const pageTitle = pageTitles[activeNav] ?? current.label;
+  const pageTitle = current ? current.title ?? current.label : "BranchEye";
 
   function downloadOverview() {
     const metricLines = cards.map((card) => `${card.label},"${card.value}"`);
@@ -248,7 +235,7 @@ export default function App() {
     <div className="flex min-h-screen bg-[#F8F6F6] text-ink">
       {mobileNavOpen && <div className="fixed inset-0 z-40 bg-[rgba(6,6,6,0.4)] lg:hidden" onClick={() => setMobileNavOpen(false)} />}
       <aside className={`sticky top-0 flex h-screen shrink-0 flex-col justify-between border-r-[0.5px] max-lg:overflow-y-auto border-[#E2DFDF] bg-white shadow-[2px_0_6px_rgba(184,153,235,0.05)] max-lg:fixed max-lg:inset-y-0 max-lg:left-0 max-lg:z-50 max-lg:transition-transform ${mobileNavOpen ? "" : "max-lg:-translate-x-full"} ${sidebarCollapsed ? "w-[72px]" : "w-[218px]"}`}>
-        <div className="flex flex-col gap-4">
+        <div className="flex min-h-0 flex-1 flex-col gap-4">
           <div className={`flex h-16 items-center gap-2 py-5 ${sidebarCollapsed ? "justify-center px-3" : "pl-[22px] pr-[18px]"}`}>
             <img src="/figma/logo.png" alt="" className="size-8 shrink-0 rounded-full object-cover" />
             {!sidebarCollapsed && (
@@ -258,8 +245,8 @@ export default function App() {
               </p>
             )}
           </div>
-          <nav className={`flex flex-col gap-2 px-3 ${sidebarCollapsed ? "items-center" : "w-[218px]"}`}>
-            {navItems.map((item) => {
+          <nav className={`flex min-h-0 flex-col gap-2 overflow-y-auto px-3 pb-2 ${sidebarCollapsed ? "items-center" : "w-[218px]"}`}>
+            {sidebarItems.map((item) => {
               const active = item.id === activeNav;
               return (
                 <button
@@ -275,17 +262,18 @@ export default function App() {
                     sidebarCollapsed ? "w-10 justify-center px-0" : "w-full"
                   } ${active ? "bg-[#E3ECF2] text-primary" : "text-[#4E505A] hover:bg-[#F6F6F6]"}`}
                 >
-                  <NavIcon src={navIcons[item.id]} />
+                  <NavIcon src={item.icon} />
                   {!sidebarCollapsed && item.label}
                 </button>
               );
             })}
           </nav>
         </div>
-        <div className="flex flex-col gap-4">
+        <div className="flex shrink-0 flex-col gap-4 pt-2">
+          {showSettings && (
           <button
             type="button"
-            title={settingsItem.label}
+            title="Settings"
             onClick={() => {
               setMobileNavOpen(false);
               setSettingsOpen(true);
@@ -295,8 +283,9 @@ export default function App() {
             } ${settingsOpen ? "bg-[#E3ECF2] text-primary" : "text-[#4E505A] hover:bg-[#F6F6F6]"}`}
           >
             <NavIcon src="/figma/nav-settings.svg" />
-            {!sidebarCollapsed && settingsItem.label}
+            {!sidebarCollapsed && "Settings"}
           </button>
+          )}
           <button
             type="button"
             title="Logout"
@@ -375,9 +364,8 @@ export default function App() {
             </div>
           )}
         </div>
-        <span className="grid size-10 place-items-center rounded-xl bg-[#E3ECF2] text-[12px] font-medium leading-[1.5] text-primary max-sm:hidden">
-          ME
-        </span>
+        <RoleSwitcher role={role} onChange={setRole} />
+        {showAi && (
         <button
           type="button"
           onClick={() => setAiOpen(true)}
@@ -387,11 +375,19 @@ export default function App() {
           <img src="/figma/ai.svg" alt="" className="size-[18px] max-w-none" />
           <span className="max-sm:hidden">Ask AI</span>
         </button>
+        )}
         </div>
       </header>
 
         <main className="min-w-0 flex-1 px-4 pb-6 pt-[23px] md:px-6">
-          {activeNav === "performance" ? (
+          {activeNav === "admin-permissions" ? (
+            <AdminPermissionsView />
+          ) : activeNav === null ? (
+            <EmptyPage
+              title="No pages enabled for this role"
+              message={showSettings ? "Use Settings in the sidebar, or ask the BranchEye owner to enable pages." : "Ask the BranchEye owner to enable pages."}
+            />
+          ) : activeNav === "performance" ? (
             <PerformanceView
               period={period}
               periods={periods}
@@ -420,19 +416,7 @@ export default function App() {
           ) : activeNav === "reports" ? (
             <ReportsView />
           ) : activeNav !== "overview" ? (
-            <section className="rounded-2xl border border-line bg-white p-8">
-              <h1 className="text-[22px] font-semibold leading-[33px]">{current.label}</h1>
-              <p className="mt-2 text-sm text-muted">
-                This screen comes after the main dashboard. Overview is ready to review.
-              </p>
-              <button
-                type="button"
-                onClick={() => setActiveNav("overview")}
-                className="mt-5 rounded-lg bg-primary hover:bg-primary-hover px-4 py-2 text-sm font-medium text-white"
-              >
-                Back to Overview
-              </button>
-            </section>
+            <EmptyPage title={pageTitle} />
           ) : (
             <div className="flex flex-col">
               <div ref={menusRef} className="flex flex-wrap items-center gap-4">
