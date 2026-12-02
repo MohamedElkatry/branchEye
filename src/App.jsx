@@ -3,7 +3,9 @@ import { ColumnSizer, ResizableTh, columnTableWidth, useResizableColumns } from 
 import Icon from "./components/Icon";
 import AdminPermissionsView from "./components/AdminPermissionsView";
 import AlertsView from "./components/AlertsView";
+import BudgetsView from "./components/BudgetsView";
 import EmptyPage from "./components/EmptyPage";
+import ForecastView from "./components/ForecastView";
 import FinancialsView from "./components/FinancialsView";
 import Menu from "./components/Menu";
 import PerformanceView from "./components/PerformanceView";
@@ -245,7 +247,7 @@ export default function App() {
               </p>
             )}
           </div>
-          <nav className={`flex min-h-0 flex-col gap-2 overflow-y-auto px-3 pb-2 ${sidebarCollapsed ? "items-center" : "w-[218px]"}`}>
+          <nav className={`flex min-h-0 flex-col gap-2 overflow-y-auto px-3 pb-2 ${sidebarCollapsed ? "items-center" : "w-full"}`}>
             {sidebarItems.map((item) => {
               const active = item.id === activeNav;
               return (
@@ -258,12 +260,12 @@ export default function App() {
                     setMobileNavOpen(false);
                     setActiveNav(item.id);
                   }}
-                  className={`flex h-[41px] items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium ${
+                  className={`flex h-[41px] shrink-0 items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-medium ${
                     sidebarCollapsed ? "w-10 justify-center px-0" : "w-full"
                   } ${active ? "bg-[#E3ECF2] text-primary" : "text-[#4E505A] hover:bg-[#F6F6F6]"}`}
                 >
                   <NavIcon src={item.icon} />
-                  {!sidebarCollapsed && item.label}
+                  {!sidebarCollapsed && <span className="min-w-0 truncate">{item.label}</span>}
                 </button>
               );
             })}
@@ -415,6 +417,10 @@ export default function App() {
             <AlertsView />
           ) : activeNav === "reports" ? (
             <ReportsView />
+          ) : activeNav === "forecast" ? (
+            <ForecastView branch={branch} openMenu={openMenu} setOpenMenu={setOpenMenu} setBranch={setBranch} menusRef={menusRef} />
+          ) : activeNav === "budgets" ? (
+            <BudgetsView openMenu={openMenu} setOpenMenu={setOpenMenu} menusRef={menusRef} />
           ) : activeNav !== "overview" ? (
             <EmptyPage title={pageTitle} />
           ) : (

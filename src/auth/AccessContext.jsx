@@ -5,7 +5,9 @@ import { OWNER, defaultAccess, roles } from "./roles";
 // Mock until the backend exists: the current role and the owner's page
 // toggles live in localStorage. Later both come from the API.
 const ROLE_KEY = "brancheye.role";
-const ACCESS_KEY = "brancheye.access";
+// Bump the version when the default access changes (e.g. a new page), so
+// browsers holding the old saved list pick up the new defaults.
+const ACCESS_KEY = "brancheye.access.v2";
 
 const AccessContext = createContext(null);
 

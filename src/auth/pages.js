@@ -21,6 +21,7 @@ export const pages = [
   { id: "cost-centers", label: "Cost Centers", icon: icon("financials") },
   { id: "reconciliation", label: "POS vs ERP", title: "POS vs ERP Reconciliation", icon: icon("financials") },
   { id: "reports", label: "Reports", icon: icon("reports") },
+  { id: "budgets", label: "Budgets", title: "Sales Budgets", icon: icon("financials") },
 ];
 
 // Not sidebar pages, but the owner can switch them on/off per role too.
@@ -38,6 +39,4 @@ export function pageById(id) {
 // Pages of the BranchEye owner (platform admin) dashboard.
 export const ownerPages = [
   { id: "admin-permissions", label: "Roles & Pages", icon: icon("settings") },
-  { id: "admin-restaurants", label: "Restaurants", icon: icon("overview") },
-  { id: "admin-licenses", label: "Licenses", icon: icon("reports") },
 ];
