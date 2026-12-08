@@ -11,6 +11,7 @@ import Menu from "./components/Menu";
 import PerformanceView from "./components/PerformanceView";
 import ReportsView from "./components/ReportsView";
 import RoleSwitcher from "./components/RoleSwitcher";
+import SalesView from "./components/SalesView";
 import SettingsView from "./components/SettingsView";
 import { useAccess } from "./auth/AccessContext";
 import { ownerPages, pages } from "./auth/pages";
@@ -403,6 +404,18 @@ export default function App() {
             />
           ) : activeNav === "financials" ? (
             <FinancialsView
+              period={period}
+              periods={periods}
+              branch={branch}
+              search={search}
+              openMenu={openMenu}
+              setOpenMenu={setOpenMenu}
+              setPeriod={setPeriod}
+              setBranch={setBranch}
+              menusRef={menusRef}
+            />
+          ) : activeNav === "sales" ? (
+            <SalesView
               period={period}
               periods={periods}
               branch={branch}
