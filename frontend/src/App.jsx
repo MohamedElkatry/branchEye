@@ -22,7 +22,8 @@ import PerformanceView from "./components/PerformanceView";
 import ReportsView from "./components/ReportsView";
 import SalesView from "./components/SalesView";
 import SettingsView from "./components/SettingsView";
-import { navIcons, pages, sections } from "./auth/pages";
+import { navIcons } from "./auth/navIcons";
+import { pages, sections } from "./auth/pages";
 import {
   alerts,
   branches,
@@ -47,8 +48,10 @@ const alertTabs = [
 
 function NavIcon({ id }) {
   return (
-    <svg viewBox="0 0 24 24" className="size-6 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d={navIcons[id]} />
+    <svg viewBox={`26 ${navIcons[id].y} 20 20`} className="size-5 shrink-0 overflow-visible" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+      {navIcons[id].paths.map(([d, flags]) => (
+        <path key={d} d={d} strokeLinecap={flags.includes("c") ? "round" : "butt"} strokeLinejoin={flags.includes("j") ? "round" : "miter"} />
+      ))}
     </svg>
   );
 }
@@ -301,7 +304,7 @@ export default function App() {
               sidebarCollapsed ? "justify-center" : "px-6 pb-5 pt-[20.5px]"
             }`}
           >
-            <img src="/figma/logout.svg" alt="" className="size-[18px] max-w-none shrink-0" />
+            <NavIcon id="logout" />
             {!sidebarCollapsed && "Logout"}
           </button>
         </div>
