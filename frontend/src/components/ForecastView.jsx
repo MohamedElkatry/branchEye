@@ -1,237 +1,81 @@
-import { useMemo } from "react";
-import { Button, Card, Filter, KpiCard, Pill, Table, downloadCsv, td, tr, useToast } from "./kit";
+import { Card, Filter, KpiCard, Pill, Table, td, tr } from "./kit";
 import { formatNumber, performanceRows } from "../dashboardData";
 
-// Mock forecast until the backend model exists: each day is the branch's
-// average day x weekday pattern x occasion effect. Past days get noise so the
-// "actual vs forecast" line and the 28-day error have something real to show.
-
-const HISTORY_DAYS = 28;
-const FUTURE_DAYS = 14;
-
-// Saudi week: Thu/Fri evenings are the busiest. Index = Date.getDay().
-const weekdayFactor = [0.92, 0.88, 0.9, 0.97, 1.18, 1.25, 1.05];
-
-// Approximate dates; the real list comes from the backend calendar later.
-const occasions = [
-  { from: "2026-02-18", to: "2026-03-19", label: "Ramadan", factor: 0.9 },
-  { from: "2026-03-20", to: "2026-03-23", label: "Eid al-Fitr", factor: 1.35 },
-  { from: "2026-05-26", to: "2026-05-29", label: "Eid al-Adha", factor: 1.3 },
-  { from: "2026-09-23", to: "2026-09-23", label: "National Day", factor: 1.25 },
-  { from: "2027-02-08", to: "2027-03-09", label: "Ramadan", factor: 0.9 },
-  { from: "2027-02-22", to: "2027-02-22", label: "Founding Day", factor: 1.2 },
-  { from: "2027-03-10", to: "2027-03-13", label: "Eid al-Fitr", factor: 1.35 },
-];
+// Mock forecast matching the Figma "Forecast" frame until the backend model exists.
+// Numbers are for all branches; a single branch is scaled by its share of sales.
 
 const branchNames = performanceRows.map((row) => row.name);
+const totalSales = performanceRows.reduce((sum, row) => sum + row.salesSar, 0);
 
-function dayKey(date) {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, "0");
-  const d = String(date.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
-}
+const next14 = [
+  { day: "Sun, Nov 1", sales: 111814, orders: 1159, occasion: "Payday Week" },
+  { day: "Mon, Nov 2", sales: 116420, orders: 1204 },
+  { day: "Tue, Nov 3", sales: 121900, orders: 1265 },
+  { day: "Wed, Nov 4", sales: 134500, orders: 1390, occasion: "Mid-week Peak" },
+  { day: "Thu, Nov 5", sales: 152800, orders: 1580, occasion: "Weekend Peak" },
+  { day: "Fri, Nov 6", sales: 141230, orders: 1462, occasion: "Weekend Peak" },
+  { day: "Sat, Nov 7", sales: 99426, orders: 1031 },
+  { day: "Sun, Nov 8", sales: 104650, orders: 1086 },
+  { day: "Mon, Nov 9", sales: 108300, orders: 1122 },
+  { day: "Tue, Nov 10", sales: 113750, orders: 1178 },
+  { day: "Wed, Nov 11", sales: 127900, orders: 1323, occasion: "Mid-week Peak" },
+  { day: "Thu, Nov 12", sales: 147600, orders: 1526, occasion: "Weekend Peak" },
+  { day: "Fri, Nov 13", sales: 143100, orders: 1481, occasion: "Weekend Peak" },
+  { day: "Sat, Nov 14", sales: 101200, orders: 1049 },
+];
 
-function addDays(date, days) {
-  const next = new Date(date);
-  next.setDate(next.getDate() + days);
-  return next;
-}
+// Chart points (SAR K): actual Oct 11–31, then forecast Nov 1–14 starting from the last actual point.
+const actualSeries = [96, 108, 100, 115, 112, 122, 118, 124];
+const forecastSeries = [124, 119, 129, 135, 131, 133];
 
-// Stable pseudo-random number in [-1, 1] so the mock does not jump on re-render.
-function noise(text) {
-  let hash = 2166136261;
-  for (let i = 0; i < text.length; i += 1) {
-    hash ^= text.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-  return ((hash >>> 0) % 2001) / 1000 - 1;
-}
+const notes = [
+  { title: "Prep & Kitchen", text: "Increase Wagyu patty & brioche bun prep by +22% ahead of Thursday & Friday evening peaks." },
+  { title: "Peak Staffing", text: "Schedule +2 line cooks for Riyadh 01 & Riyadh 02 between 8:30 PM – 11:30 PM." },
+  { title: "Supply Buffer", text: "Nov 1–3 coincides with payday weekend; place dairy & produce POs 24h earlier." },
+];
 
-function occasionFor(date) {
-  const key = dayKey(date);
-  const found = occasions.find((item) => key >= item.from && key <= item.to);
-  if (found) return found;
-  // Government salaries land on the 27th; the next couple of days stay busy.
-  const day = date.getDate();
-  if (day === 27) return { label: "Payday", factor: 1.12 };
-  if (day === 28 || day === 29) return { label: "After payday", factor: 1.06 };
-  return null;
-}
-
-function buildDays(rows, today) {
-  const days = [];
-  for (let offset = -HISTORY_DAYS + 1; offset <= FUTURE_DAYS; offset += 1) {
-    const date = addDays(today, offset);
-    const key = dayKey(date);
-    const occasion = occasionFor(date);
-    const factor = weekdayFactor[date.getDay()] * (occasion?.factor ?? 1);
-    let forecast = 0;
-    let actual = 0;
-    let orders = 0;
-    for (const row of rows) {
-      const expected = (row.salesSar / 30) * factor;
-      const predicted = expected * (1 + 0.025 * noise(`f${key}${row.name}`));
-      forecast += predicted;
-      actual += expected * (1 + 0.08 * noise(`a${key}${row.name}`));
-      orders += predicted / row.aov;
-    }
-    days.push({
-      date,
-      key,
-      future: offset > 0,
-      isToday: offset === 0,
-      forecast: Math.round(forecast),
-      actual: offset > 0 ? null : Math.round(actual),
-      orders: Math.round(orders),
-      occasion: occasion?.label ?? null,
-    });
-  }
-  return days;
-}
-
-function shortDate(date) {
-  return date.toLocaleDateString("en-US", { month: "short", day: "numeric" });
-}
-
-function weekday(date) {
-  return date.toLocaleDateString("en-US", { weekday: "short" });
-}
-
-function sar(value) {
-  if (value >= 1000000) return `${(value / 1000000).toFixed(2)}M`;
-  if (value >= 1000) return `${Math.round(value / 1000)}K`;
-  return String(value);
-}
-
-function pct(value) {
-  const sign = value > 0 ? "+" : "";
-  return `${sign}${value.toFixed(1)}%`;
-}
-
-const CHART = { width: 760, height: 240, top: 16, right: 12, bottom: 28, left: 44 };
-
-function ForecastChart({ days }) {
-  const max = Math.max(...days.map((day) => Math.max(day.forecast, day.actual ?? 0))) * 1.1;
-  const innerW = CHART.width - CHART.left - CHART.right;
-  const innerH = CHART.height - CHART.top - CHART.bottom;
-  const x = (index) => CHART.left + (index / (days.length - 1)) * innerW;
-  const y = (value) => CHART.top + (1 - value / max) * innerH;
-  const line = (points) => points.map(([px, py], i) => `${i ? "L" : "M"} ${px.toFixed(1)} ${py.toFixed(1)}`).join(" ");
-
-  const actualPoints = days.filter((day) => day.actual !== null).map((day) => [x(days.indexOf(day)), y(day.actual)]);
-  const forecastPoints = days.map((day, index) => [x(index), y(day.forecast)]);
-  const todayIndex = days.findIndex((day) => day.isToday);
-  const ticks = [0, 0.25, 0.5, 0.75, 1].map((share) => share * max);
+function ForecastChart() {
+  const W = 1000;
+  const H = 240;
+  const min = 60;
+  const max = 150;
+  const points = [...actualSeries, ...forecastSeries.slice(1)];
+  const split = actualSeries.length - 1;
+  const x = (index) => (index / (points.length - 1)) * W;
+  const y = (value) => ((max - value) / (max - min)) * H;
+  const path = (from, to) => points.slice(from, to + 1).map((value, i) => `${i ? "L" : "M"}${x(from + i).toFixed(1)} ${y(value).toFixed(1)}`).join(" ");
 
   return (
-    <svg viewBox={`0 0 ${CHART.width} ${CHART.height}`} className="h-auto w-full min-w-[640px]" role="img" aria-label="Actual and forecast daily sales">
-      {ticks.map((tick) => (
-        <g key={tick}>
-          <line x1={CHART.left} x2={CHART.width - CHART.right} y1={y(tick)} y2={y(tick)} stroke="#EEECEC" />
-          <text x={CHART.left - 8} y={y(tick) + 4} textAnchor="end" fill="#6F6F6F" fontSize="11">{sar(tick)}</text>
-        </g>
+    <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="h-[240px] w-full" role="img" aria-label="Actual sales Oct 11–31 and forecast Nov 1–14">
+      {[0.25, 0.5, 0.75].map((share) => (
+        <line key={share} x1="0" x2={W} y1={H * share} y2={H * share} stroke="#E2DFDF" strokeDasharray="6 6" vectorEffect="non-scaling-stroke" />
       ))}
-      <rect x={x(todayIndex)} y={CHART.top} width={x(days.length - 1) - x(todayIndex)} height={innerH} fill="#4280A7" opacity="0.05" />
-      <line x1={x(todayIndex)} x2={x(todayIndex)} y1={CHART.top} y2={CHART.top + innerH} stroke="#4280A7" strokeDasharray="3 3" />
-      <text x={x(todayIndex) + 4} y={CHART.top + 10} fill="#4280A7" fontSize="11">Today</text>
-      <path d={line(forecastPoints)} fill="none" stroke="#4280A7" strokeWidth="1.5" strokeDasharray="5 4" />
-      <path d={`${line(actualPoints)} L ${actualPoints[actualPoints.length - 1][0].toFixed(1)} ${CHART.top + innerH} L ${actualPoints[0][0].toFixed(1)} ${CHART.top + innerH} Z`} fill="#4280A7" opacity="0.08" />
-      <path d={line(actualPoints)} fill="none" stroke="#173046" strokeWidth="2" />
-      {days.map((day, index) =>
-        index % 7 === 0 || index === days.length - 1 ? (
-          <text key={day.key} x={x(index)} y={CHART.height - 6} textAnchor={index === days.length - 1 ? "end" : "middle"} fill="#6F6F6F" fontSize="11">
-            {shortDate(day.date)}
-          </text>
-        ) : null,
-      )}
+      <path d={`${path(0, split)} L${x(split)} ${H} L0 ${H} Z`} fill="#E3ECF2" opacity="0.6" />
+      <line x1={x(split)} x2={x(split)} y1="0" y2={H} stroke="#D9D9D9" vectorEffect="non-scaling-stroke" />
+      <path d={path(split, points.length - 1)} fill="none" stroke="#4280A7" strokeWidth="2" strokeDasharray="6 5" vectorEffect="non-scaling-stroke" />
+      <path d={path(0, split)} fill="none" stroke="#173046" strokeWidth="2" vectorEffect="non-scaling-stroke" />
     </svg>
   );
 }
 
 export default function ForecastView({ branch, openMenu, setOpenMenu, setBranch, menusRef }) {
-  const [toast, showToast] = useToast();
-  const today = useMemo(() => {
-    const now = new Date();
-    return new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  }, []);
-
-  const days = useMemo(() => {
-    const rows = branch === "All branches" ? performanceRows : performanceRows.filter((row) => row.name === branch);
-    return buildDays(rows, today);
-  }, [branch, today]);
-
-  const past = days.filter((day) => !day.future);
-  const future = days.filter((day) => day.future);
-  const last7 = past.slice(-7);
-  const avgLast7 = last7.reduce((sum, day) => sum + day.actual, 0) / last7.length;
-  const tomorrow = future[0];
-  const next7 = future.slice(0, 7);
-  const next7Total = next7.reduce((sum, day) => sum + day.forecast, 0);
-  const last7Total = last7.reduce((sum, day) => sum + day.actual, 0);
-  const avgOrders7 = last7.reduce((sum, day) => sum + day.orders, 0) / last7.length;
-  const error = past.reduce((sum, day) => sum + Math.abs(day.forecast - day.actual) / day.actual, 0) / past.length * 100;
-
-  const peak = next7.reduce((best, day) => (day.forecast > best.forecast ? day : best), next7[0]);
-  const quiet = next7.reduce((low, day) => (day.forecast < low.forecast ? day : low), next7[0]);
-  const avgNext7 = next7Total / next7.length;
-  const upcoming = future.filter((day) => day.occasion);
-  const ordersPerStaff = 45;
-
-  const busiest = [...next7].sort((a, b) => b.forecast - a.forecast).slice(0, 2);
-  const payday = upcoming.find((day) => day.occasion?.toLowerCase().includes("payday"));
-  const notes = [
-    {
-      title: "Prep & Kitchen",
-      text: `Increase top-seller prep by ${pct((peak.forecast / avgNext7 - 1) * 100)} ahead of ${busiest.map((day) => weekday(day.date)).join(" & ")} peaks; next 7 days need stock for about SAR ${formatNumber(next7Total)} of sales.`,
-    },
-    {
-      title: "Peak Staffing",
-      text: `Plan about ${Math.ceil(peak.orders / ordersPerStaff)} staff on shift${branch === "All branches" ? " across branches" : ""} on ${weekday(peak.date)} ${shortDate(peak.date)} between 6:30 PM – 11:30 PM. ${weekday(quiet.date)} is the lightest day (${pct((quiet.forecast / avgNext7 - 1) * 100)}).`,
-    },
-    {
-      title: "Supply Buffer",
-      text: payday
-        ? `${shortDate(payday.date)} is a payday period; place dairy & produce POs 24h earlier.`
-        : upcoming.length
-          ? `${[...new Set(upcoming.map((day) => day.occasion))].join(", ")} coming up (first on ${shortDate(upcoming[0].date)}); place dairy & produce POs 24h earlier.`
-          : "No special occasions in the next 14 days; keep the usual order cycle.",
-    },
-  ];
-
-  // Figma labels Thu/Fri as weekend peaks and the mid-week high as its own tag.
-  const occasionTag = (day) => {
-    if (day.occasion) return day.occasion.toLowerCase().includes("payday") ? "Payday Week" : day.occasion;
-    const dow = day.date.getDay();
-    if (dow === 4 || dow === 5) return "Weekend Peak";
-    if (dow === 3) return "Mid-week Peak";
-    return null;
-  };
-
-  function downloadForecast() {
-    downloadCsv("sales-forecast.csv", [["Date", "Day", "Forecast Sales (SAR)", "Forecast Orders", "Occasion"], ...future.map((day) => [day.key, weekday(day.date), day.forecast, day.orders, occasionTag(day) ?? ""])]);
-    showToast("Forecast exported successfully");
-  }
-
-  const changeSales = (tomorrow.forecast / avgLast7 - 1) * 100;
-  const change7 = (next7Total / last7Total - 1) * 100;
-  const dataUpTo = past[past.length - 1].date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+  const row = performanceRows.find((item) => item.name === branch);
+  const share = row ? row.salesSar / totalSales : 1;
+  const days = next14.map((day) => ({ ...day, sales: Math.round(day.sales * share), orders: Math.round(day.orders * share) }));
+  const next7 = days.slice(0, 7).reduce((sum, day) => sum + day.sales, 0);
 
   return (
     <div className="flex flex-col gap-6">
       <div ref={menusRef} className="flex flex-wrap items-center gap-3">
         <Filter id="branch" value={branch} options={["All branches", ...branchNames]} onChange={setBranch} openMenu={openMenu} setOpenMenu={setOpenMenu} />
-        <p className="ml-auto text-[12px] leading-[1.5] text-muted">Data up to {dataUpTo}</p>
-        <Button icon="download" onClick={downloadForecast}>
-          Export Forecast
-        </Button>
+        <p className="ml-auto text-[12px] leading-[1.5] text-muted">Data up to 31 Oct 2026</p>
       </div>
 
       <section className="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-4">
-        <KpiCard label="Tomorrow's Sales" prefix="SAR" value={formatNumber(tomorrow.forecast)} icon="cash" note={`${changeSales >= 0 ? "▲" : "▼"} ${Math.abs(changeSales).toFixed(1)}% vs weekly avg`} tone={changeSales >= 0 ? "up" : "down"} />
-        <KpiCard label="Tomorrow's Orders" value={formatNumber(tomorrow.orders)} icon="box" note="Expected · all channels" />
-        <KpiCard label="Next 7 Days" prefix="SAR" value={sar(next7Total)} icon="calendar" note={`${change7 >= 0 ? "▲" : "▼"} ${Math.abs(change7).toFixed(1)}% vs prior 7d`} tone={change7 >= 0 ? "up" : "down"} />
-        <KpiCard label="Forecast Error (MAPE)" value={`${error.toFixed(1)}%`} icon="chart" note={`Last ${HISTORY_DAYS} days · ${error < 5 ? "high" : "good"} accuracy`} tone={error < 5 ? "up" : "warn"} />
+        <KpiCard boxed label="Tomorrow's Sales" prefix="SAR" value={formatNumber(days[0].sales)} icon="moneybag" note={<><span className="text-danger">▼ 11.4%</span> vs weekly avg</>} />
+        <KpiCard boxed label="Tomorrow's Orders" value={formatNumber(days[0].orders)} icon="layers" note="Expected · all channels" />
+        <KpiCard boxed label="Next 7 Days" prefix="SAR" value={`${(next7 / 1000).toFixed(2)}K`} icon="calendar" note={<><span className="text-success">▲ 3.4%</span> vs prior 7d</>} />
+        <KpiCard boxed label="Forecast Error (MAPE)" value="4.6%" icon="chart" note={<><span className="text-success">Last 28 days</span> · high accuracy</>} />
       </section>
 
       <Card
@@ -239,22 +83,20 @@ export default function ForecastView({ branch, openMenu, setOpenMenu, setBranch,
         action={
           <div className="flex items-center gap-4 text-[12px] leading-4 text-muted">
             <span className="inline-flex items-center gap-1.5">
-              <span className="h-0.5 w-4 bg-primary" />
-              Actual ({shortDate(past[0].date)} – {shortDate(past[past.length - 1].date)})
+              <span className="h-0.5 w-3 bg-primary" />
+              Actual (Oct 11–31)
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="w-4 border-t-2 border-dashed border-secondary" />
-              Forecast ({shortDate(future[0].date)} – {shortDate(future[future.length - 1].date)})
+              <span className="w-3 border-t-2 border-dashed border-secondary" />
+              Forecast (Nov 1–14)
             </span>
           </div>
         }
       >
-        <div className="overflow-x-auto">
-          <ForecastChart days={days} />
-        </div>
+        <ForecastChart />
       </Card>
 
-      <section className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(280px,1fr)_minmax(0,2fr)]">
+      <section className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(280px,1fr)_minmax(0,2fr)]">
         <Card title="Planning Notes">
           <ul className="flex flex-col gap-3">
             {notes.map((note) => (
@@ -265,25 +107,23 @@ export default function ForecastView({ branch, openMenu, setOpenMenu, setBranch,
             ))}
           </ul>
         </Card>
-        <Card title={`Next ${FUTURE_DAYS} Days Forecast`}>
-          <Table head={["Day", "Sales", "Orders", "Occasion"]} minWidth={480}>
-            {future.map((day) => {
-              const tag = occasionTag(day);
-              return (
-                <tr key={day.key} className={tr}>
-                  <td className={`${td} font-medium`}>
-                    {weekday(day.date)}, {shortDate(day.date)}
-                  </td>
-                  <td className={td}>SAR {formatNumber(day.forecast)}</td>
-                  <td className={td}>{formatNumber(day.orders)}</td>
-                  <td className={td}>{tag ? <Pill tone="info">{tag}</Pill> : <span className="text-muted">—</span>}</td>
-                </tr>
-              );
-            })}
-          </Table>
+        <Card title="Next 14 Days Forecast" bodyClassName="flex flex-1 flex-col">
+          <div className="relative min-h-[260px] flex-1">
+            <div className="absolute inset-0 overflow-y-auto">
+              <Table head={["Day", "Sales", "Orders", "Occasion"]} minWidth={480}>
+                {days.map((day) => (
+                  <tr key={day.day} className={tr}>
+                    <td className={`${td} whitespace-nowrap`}>{day.day}</td>
+                    <td className={`${td} whitespace-nowrap`}>SAR {formatNumber(day.sales)}</td>
+                    <td className={td}>{formatNumber(day.orders)}</td>
+                    <td className={td}>{day.occasion ? <Pill tone="neutral">{day.occasion}</Pill> : <span className="text-muted">–</span>}</td>
+                  </tr>
+                ))}
+              </Table>
+            </div>
+          </div>
         </Card>
       </section>
-      {toast}
     </div>
   );
 }

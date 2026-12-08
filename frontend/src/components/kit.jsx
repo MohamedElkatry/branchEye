@@ -15,6 +15,8 @@ const paths = {
   store: "M4 10h16 M5 10V20h14V10 M4 10l2-6h12l2 6 M10 20v-5h4v5",
   check: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M8 12l3 3 5-6",
   sync: "M20 11a8 8 0 0 0-14.6-4.5L4 8 M4 4v4h4 M4 13a8 8 0 0 0 14.6 4.5L20 16 M20 20v-4h-4",
+  layers: "M12 3l9 4.5-9 4.5-9-4.5z M3 12l9 4.5 9-4.5 M3 16.5l9 4.5 9-4.5",
+  moneybag: "M9 3h6l-1.5 3h-3z M10.5 6C6 8 4 12 4 15a6 6 0 0 0 6 6h4a6 6 0 0 0 6-6c0-3-2-7-6.5-9 M12 10v8 M14 11.5h-2.5a1.5 1.5 0 0 0 0 3h1a1.5 1.5 0 0 1 0 3H10",
   cash: "M3 7h18v10H3z M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M6 10v4 M18 10v4",
   plus: "M12 5v14 M5 12h14",
   search: "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14z M20 20l-4-4",
@@ -69,13 +71,13 @@ export function Card({ title, subtitle, action, children, className = "", bodyCl
 const noteTone = { up: "text-success", down: "text-danger", warn: "text-warning", muted: "text-muted" };
 
 // note: [tone, text] or plain text
-export function KpiCard({ label, value, unit, prefix, icon, note, tone = "muted", children }) {
+export function KpiCard({ label, value, unit, prefix, icon, note, tone = "muted", boxed = false, children }) {
   return (
     <article className="flex min-w-0 flex-col gap-2 rounded-[20px] bg-white/80 p-5">
       <div className="flex items-start justify-between gap-3">
         <p className="text-sm font-medium leading-[1.5] text-ink">{label}</p>
         {icon && (
-          <span className="flex size-8 items-center justify-center rounded-full text-subtle">
+          <span className={`flex size-8 items-center justify-center ${boxed ? "rounded-lg bg-[#E3ECF2] text-primary" : "rounded-full text-subtle"}`}>
             <Icon name={icon} className="size-5" />
           </span>
         )}
