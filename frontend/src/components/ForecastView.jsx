@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import Menu from "./Menu";
+import { Button, Card, Filter, KpiCard, Pill, Table, downloadCsv, td, tr, useToast } from "./kit";
 import { formatNumber, performanceRows } from "../dashboardData";
 
 // Mock forecast until the backend model exists: each day is the branch's
@@ -109,18 +109,6 @@ function pct(value) {
   return `${sign}${value.toFixed(1)}%`;
 }
 
-function Delta({ value, suffix }) {
-  const positive = value >= 0;
-  return (
-    <span className="inline-flex items-center gap-2 text-[12px] leading-[1.5] text-ink">
-      <span>
-        <span className={positive ? "text-[#2B792E]" : "text-danger"}>{pct(value)}</span> {suffix}
-      </span>
-      <img src={positive ? "/figma/arrow-rise.svg" : "/figma/arrow-fall.svg"} alt="" className="size-4 max-w-none" />
-    </span>
-  );
-}
-
 const CHART = { width: 760, height: 240, top: 16, right: 12, bottom: 28, left: 44 };
 
 function ForecastChart({ days }) {
@@ -148,7 +136,8 @@ function ForecastChart({ days }) {
       <line x1={x(todayIndex)} x2={x(todayIndex)} y1={CHART.top} y2={CHART.top + innerH} stroke="#4280A7" strokeDasharray="3 3" />
       <text x={x(todayIndex) + 4} y={CHART.top + 10} fill="#4280A7" fontSize="11">Today</text>
       <path d={line(forecastPoints)} fill="none" stroke="#4280A7" strokeWidth="1.5" strokeDasharray="5 4" />
-      <path d={line(actualPoints)} fill="none" stroke="#32607D" strokeWidth="2" />
+      <path d={`${line(actualPoints)} L ${actualPoints[actualPoints.length - 1][0].toFixed(1)} ${CHART.top + innerH} L ${actualPoints[0][0].toFixed(1)} ${CHART.top + innerH} Z`} fill="#4280A7" opacity="0.08" />
+      <path d={line(actualPoints)} fill="none" stroke="#173046" strokeWidth="2" />
       {days.map((day, index) =>
         index % 7 === 0 || index === days.length - 1 ? (
           <text key={day.key} x={x(index)} y={CHART.height - 6} textAnchor={index === days.length - 1 ? "end" : "middle"} fill="#6F6F6F" fontSize="11">
@@ -161,6 +150,7 @@ function ForecastChart({ days }) {
 }
 
 export default function ForecastView({ branch, openMenu, setOpenMenu, setBranch, menusRef }) {
+  const [toast, showToast] = useToast();
   const today = useMemo(() => {
     const now = new Date();
     return new Date(now.getFullYear(), now.getMonth(), now.getDate());
@@ -188,156 +178,112 @@ export default function ForecastView({ branch, openMenu, setOpenMenu, setBranch,
   const upcoming = future.filter((day) => day.occasion);
   const ordersPerStaff = 45;
 
+  const busiest = [...next7].sort((a, b) => b.forecast - a.forecast).slice(0, 2);
+  const payday = upcoming.find((day) => day.occasion?.toLowerCase().includes("payday"));
   const notes = [
     {
-      title: "Purchasing",
-      text: `Next 7 days need stock for about SAR ${formatNumber(next7Total)} of sales (${pct((next7Total / last7Total - 1) * 100)} vs last week). Adjust the usual order by the same amount.`,
+      title: "Prep & Kitchen",
+      text: `Increase top-seller prep by ${pct((peak.forecast / avgNext7 - 1) * 100)} ahead of ${busiest.map((day) => weekday(day.date)).join(" & ")} peaks; next 7 days need stock for about SAR ${formatNumber(next7Total)} of sales.`,
     },
     {
-      title: "Staff",
-      text: `Busiest day is ${weekday(peak.date)} ${shortDate(peak.date)} (${pct((peak.forecast / avgNext7 - 1) * 100)} vs the week's average): plan about ${Math.ceil(peak.orders / ordersPerStaff)} staff on shift${branch === "All branches" ? " across branches" : ""}.`,
+      title: "Peak Staffing",
+      text: `Plan about ${Math.ceil(peak.orders / ordersPerStaff)} staff on shift${branch === "All branches" ? " across branches" : ""} on ${weekday(peak.date)} ${shortDate(peak.date)} between 6:30 PM – 11:30 PM. ${weekday(quiet.date)} is the lightest day (${pct((quiet.forecast / avgNext7 - 1) * 100)}).`,
     },
     {
-      title: "Quiet day",
-      text: `${weekday(quiet.date)} ${shortDate(quiet.date)} is the lightest day (${pct((quiet.forecast / avgNext7 - 1) * 100)}): a good day for a lighter shift, deep cleaning or training.`,
-    },
-    upcoming.length > 0 && {
-      title: "Occasions",
-      text: `${[...new Set(upcoming.map((day) => day.occasion))].join(", ")} in the next 14 days (first on ${shortDate(upcoming[0].date)}). Already included in the forecast.`,
-    },
-  ].filter(Boolean);
-
-  function downloadForecast() {
-    const lines = [["Date", "Day", "Forecast Sales (SAR)", "Forecast Orders", "Occasion"]];
-    for (const day of future) lines.push([day.key, weekday(day.date), day.forecast, day.orders, day.occasion ?? ""]);
-    const blob = new Blob([lines.map((line) => line.join(",")).join("\n")], { type: "text/csv;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "sales-forecast.csv";
-    link.click();
-    URL.revokeObjectURL(url);
-  }
-
-  const cards = [
-    {
-      label: "Tomorrow's Sales",
-      value: `SAR ${formatNumber(tomorrow.forecast)}`,
-      delta: <Delta value={(tomorrow.forecast / avgLast7 - 1) * 100} suffix="vs 7-day avg" />,
-    },
-    {
-      label: "Tomorrow's Orders",
-      value: formatNumber(tomorrow.orders),
-      delta: <Delta value={(tomorrow.orders / avgOrders7 - 1) * 100} suffix="vs 7-day avg" />,
-    },
-    {
-      label: "Next 7 Days",
-      value: `SAR ${formatNumber(next7Total)}`,
-      delta: <Delta value={(next7Total / last7Total - 1) * 100} suffix="vs last 7 days" />,
-    },
-    {
-      label: "Average Error",
-      value: `±${error.toFixed(1)}%`,
-      delta: <span className="text-[12px] leading-[1.5] text-black/50">Forecast vs actual, last {HISTORY_DAYS} days</span>,
+      title: "Supply Buffer",
+      text: payday
+        ? `${shortDate(payday.date)} is a payday period; place dairy & produce POs 24h earlier.`
+        : upcoming.length
+          ? `${[...new Set(upcoming.map((day) => day.occasion))].join(", ")} coming up (first on ${shortDate(upcoming[0].date)}); place dairy & produce POs 24h earlier.`
+          : "No special occasions in the next 14 days; keep the usual order cycle.",
     },
   ];
 
+  // Figma labels Thu/Fri as weekend peaks and the mid-week high as its own tag.
+  const occasionTag = (day) => {
+    if (day.occasion) return day.occasion.toLowerCase().includes("payday") ? "Payday Week" : day.occasion;
+    const dow = day.date.getDay();
+    if (dow === 4 || dow === 5) return "Weekend Peak";
+    if (dow === 3) return "Mid-week Peak";
+    return null;
+  };
+
+  function downloadForecast() {
+    downloadCsv("sales-forecast.csv", [["Date", "Day", "Forecast Sales (SAR)", "Forecast Orders", "Occasion"], ...future.map((day) => [day.key, weekday(day.date), day.forecast, day.orders, occasionTag(day) ?? ""])]);
+    showToast("Forecast exported successfully");
+  }
+
+  const changeSales = (tomorrow.forecast / avgLast7 - 1) * 100;
+  const change7 = (next7Total / last7Total - 1) * 100;
+  const dataUpTo = past[past.length - 1].date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+
   return (
-    <div className="flex flex-col">
-      <div ref={menusRef} className="flex flex-wrap items-center gap-4">
-        <Menu
-          open={openMenu === "branch"}
-          label={branch}
-          onToggle={() => setOpenMenu(openMenu === "branch" ? null : "branch")}
-          options={["All branches", ...branchNames]}
-          onSelect={(value) => {
-            setBranch(value);
-            setOpenMenu(null);
-          }}
-        />
-        <p className="text-[12px] leading-[1.5] text-black/50">Based on past sales, weekdays and seasons</p>
-        <button type="button" onClick={downloadForecast} className="ml-auto inline-flex h-11 items-center gap-2 rounded-xl border border-primary bg-[#F8F6F6] p-3 text-sm font-medium text-primary">
+    <div className="flex flex-col gap-6">
+      <div ref={menusRef} className="flex flex-wrap items-center gap-3">
+        <Filter id="branch" value={branch} options={["All branches", ...branchNames]} onChange={setBranch} openMenu={openMenu} setOpenMenu={setOpenMenu} />
+        <p className="ml-auto text-[12px] leading-[1.5] text-muted">Data up to {dataUpTo}</p>
+        <Button icon="download" onClick={downloadForecast}>
           Export Forecast
-          <img src="/figma/download.svg" alt="" className="size-[22px] max-w-none" />
-        </button>
+        </Button>
       </div>
 
-      <section className="mt-6 grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-4">
-        {cards.map((card, index) => (
-          <article key={card.label} className={`flex flex-col gap-2 rounded-[20px] border-[0.2px] border-[#E2DFDF] px-4 py-6 ${index % 2 === 0 ? "bg-[#E3ECF2]" : "bg-[#ECF2F6]"}`}>
-            <p className="text-sm font-medium leading-[1.5] text-ink">{card.label}</p>
-            <p className="whitespace-nowrap text-[clamp(18px,1.5vw,24px)] font-semibold leading-[1.5]">{card.value}</p>
-            {card.delta}
-          </article>
-        ))}
+      <section className="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-4">
+        <KpiCard label="Tomorrow's Sales" prefix="SAR" value={formatNumber(tomorrow.forecast)} icon="cash" note={`${changeSales >= 0 ? "▲" : "▼"} ${Math.abs(changeSales).toFixed(1)}% vs weekly avg`} tone={changeSales >= 0 ? "up" : "down"} />
+        <KpiCard label="Tomorrow's Orders" value={formatNumber(tomorrow.orders)} icon="box" note="Expected · all channels" />
+        <KpiCard label="Next 7 Days" prefix="SAR" value={sar(next7Total)} icon="calendar" note={`${change7 >= 0 ? "▲" : "▼"} ${Math.abs(change7).toFixed(1)}% vs prior 7d`} tone={change7 >= 0 ? "up" : "down"} />
+        <KpiCard label="Forecast Error (MAPE)" value={`${error.toFixed(1)}%`} icon="chart" note={`Last ${HISTORY_DAYS} days · ${error < 5 ? "high" : "good"} accuracy`} tone={error < 5 ? "up" : "warn"} />
       </section>
 
-      <article className="mt-6 rounded-[20px] bg-white/80 p-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-sm font-semibold leading-[1.5]">Actual vs Forecast Sales</h2>
-          <div className="flex items-center gap-4 text-[12px] leading-4 text-ink">
+      <Card
+        title="Actual vs Forecast"
+        action={
+          <div className="flex items-center gap-4 text-[12px] leading-4 text-muted">
             <span className="inline-flex items-center gap-1.5">
-              <span className="h-0.5 w-4 bg-[#32607D]" />
-              Actual
+              <span className="h-0.5 w-4 bg-primary" />
+              Actual ({shortDate(past[0].date)} – {shortDate(past[past.length - 1].date)})
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="w-4 border-t-2 border-dashed border-[#4280A7]" />
-              Forecast
+              <span className="w-4 border-t-2 border-dashed border-secondary" />
+              Forecast ({shortDate(future[0].date)} – {shortDate(future[future.length - 1].date)})
             </span>
           </div>
-        </div>
-        <div className="mt-4 overflow-x-auto">
+        }
+      >
+        <div className="overflow-x-auto">
           <ForecastChart days={days} />
         </div>
-      </article>
+      </Card>
 
-      <section className="mt-6 grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,723fr)_minmax(280px,421fr)]">
-        <article className="min-w-0 rounded-[20px] bg-white/80 p-6">
-          <h2 className="text-sm font-semibold leading-[1.5]">Next {FUTURE_DAYS} Days</h2>
-          <div className="mt-4 overflow-x-auto">
-            <table className="w-full min-w-[520px] border-separate border-spacing-0 text-left text-sm">
-              <thead>
-                <tr className="text-[12px] font-medium text-black/50">
-                  <th className="h-10 border-b border-[#E2DFDF] pr-3 font-medium">Date</th>
-                  <th className="h-10 border-b border-[#E2DFDF] px-3 font-medium">Forecast Sales (SAR)</th>
-                  <th className="h-10 border-b border-[#E2DFDF] px-3 font-medium">Forecast Orders</th>
-                  <th className="h-10 border-b border-[#E2DFDF] px-3 font-medium">Occasion</th>
-                </tr>
-              </thead>
-              <tbody>
-                {future.map((day) => (
-                  <tr key={day.key} className={day.date.getDay() === 4 || day.date.getDay() === 5 ? "bg-[#F6F9FB]" : ""}>
-                    <td className="h-11 border-b border-[#F0EEEE] pr-3 font-medium">
-                      {weekday(day.date)}, {shortDate(day.date)}
-                    </td>
-                    <td className="h-11 border-b border-[#F0EEEE] px-3">{formatNumber(day.forecast)}</td>
-                    <td className="h-11 border-b border-[#F0EEEE] px-3">{formatNumber(day.orders)}</td>
-                    <td className="h-11 border-b border-[#F0EEEE] px-3">
-                      {day.occasion ? (
-                        <span className="rounded-lg bg-[#FFF5E6] px-2 py-0.5 text-[12px] text-[#BF7200]">{day.occasion}</span>
-                      ) : (
-                        <span className="text-black/30">-</span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </article>
-
-        <article className="flex min-w-0 flex-col gap-4 rounded-[20px] bg-white/80 p-6">
-          <h2 className="text-sm font-semibold leading-[1.5]">Planning Notes</h2>
+      <section className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(280px,1fr)_minmax(0,2fr)]">
+        <Card title="Planning Notes">
           <ul className="flex flex-col gap-3">
             {notes.map((note) => (
-              <li key={note.title} className="rounded-xl border border-[#E2DFDF] p-4">
+              <li key={note.title} className="rounded-xl bg-secondary-soft/60 p-4">
                 <p className="text-[12px] font-semibold leading-[1.5] text-primary">{note.title}</p>
-                <p className="mt-1 text-sm leading-[1.5] text-[#4E505A]">{note.text}</p>
+                <p className="mt-1 text-[12px] leading-[1.5] text-subtle">{note.text}</p>
               </li>
             ))}
           </ul>
-        </article>
+        </Card>
+        <Card title={`Next ${FUTURE_DAYS} Days Forecast`}>
+          <Table head={["Day", "Sales", "Orders", "Occasion"]} minWidth={480}>
+            {future.map((day) => {
+              const tag = occasionTag(day);
+              return (
+                <tr key={day.key} className={tr}>
+                  <td className={`${td} font-medium`}>
+                    {weekday(day.date)}, {shortDate(day.date)}
+                  </td>
+                  <td className={td}>SAR {formatNumber(day.forecast)}</td>
+                  <td className={td}>{formatNumber(day.orders)}</td>
+                  <td className={td}>{tag ? <Pill tone="info">{tag}</Pill> : <span className="text-muted">—</span>}</td>
+                </tr>
+              );
+            })}
+          </Table>
+        </Card>
       </section>
+      {toast}
     </div>
   );
 }

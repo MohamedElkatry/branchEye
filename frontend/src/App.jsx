@@ -1,20 +1,28 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ColumnSizer, ResizableTh, columnTableWidth, useResizableColumns } from "./components/columnResize";
 import Icon from "./components/Icon";
-import AdminPermissionsView from "./components/AdminPermissionsView";
 import AlertsView from "./components/AlertsView";
 import BudgetsView from "./components/BudgetsView";
+import BranchesView from "./components/BranchesView";
+import PeakHoursView from "./components/PeakHoursView";
+import MenuEngineeringView from "./components/MenuEngineeringView";
+import InsightsView from "./components/InsightsView";
+import InventoryView from "./components/InventoryView";
+import WasteView from "./components/WasteView";
+import PurchaseRequestsView from "./components/PurchaseRequestsView";
+import PurchaseOrdersView from "./components/PurchaseOrdersView";
+import SuppliersView from "./components/SuppliersView";
+import CostCentersView from "./components/CostCentersView";
+import ReconciliationView from "./components/ReconciliationView";
 import EmptyPage from "./components/EmptyPage";
 import ForecastView from "./components/ForecastView";
 import FinancialsView from "./components/FinancialsView";
 import Menu from "./components/Menu";
 import PerformanceView from "./components/PerformanceView";
 import ReportsView from "./components/ReportsView";
-import RoleSwitcher from "./components/RoleSwitcher";
 import SalesView from "./components/SalesView";
 import SettingsView from "./components/SettingsView";
-import { useAccess } from "./auth/AccessContext";
-import { ownerPages, pages } from "./auth/pages";
+import { pages, sections } from "./auth/pages";
 import {
   alerts,
   branches,
@@ -24,22 +32,11 @@ import {
   periods,
 } from "./dashboardData";
 
-const notifications = [
-  {
-    title: "Critical Alert: Riyadh 01 Waste",
-    body: "Food waste exceeded 5.0% threshold (8.4% actual).",
-    time: "15m ago",
-  },
-  {
-    title: "Weekly Alerts Summary Ready",
-    body: "4 active critical anomalies across branches for week of Nov...",
-    time: "Sunday, 09:00 AM",
-  },
-  {
-    title: "Report Shared With You",
-    body: 'Operations Manager shared "Daily Sales Snapshot"',
-    time: "Nov 01, 2026",
-  },
+// Open alerts shown in the bell popover (mock until the alerts API exists).
+const openAlerts = [
+  { id: "pos-dammam", title: "POS sync delayed · Dammam 01", body: "No POS sales received for 3 hours", level: "Critical", time: "15m ago" },
+  { id: "waste-riyadh", title: "Food waste above threshold · Riyadh 01", body: "8.4% actual vs 5.0% approved threshold", level: "Critical", time: "1h ago" },
+  { id: "stock-bun", title: "Brioche Burger Bun out of stock · Riyadh 01", body: "Below minimum · purchase request suggested", level: "Warning", time: "2h ago" },
 ];
 
 const alertTabs = [
@@ -102,11 +99,25 @@ function useMediaQuery(query) {
   return matches;
 }
 
+// Pages that share the same props; the rest are wired one by one below.
+const pageViews = {
+  "peak-hours": PeakHoursView,
+  branches: BranchesView,
+  menu: MenuEngineeringView,
+  insights: InsightsView,
+  inventory: InventoryView,
+  waste: WasteView,
+  "purchase-requests": PurchaseRequestsView,
+  "purchase-orders": PurchaseOrdersView,
+  suppliers: SuppliersView,
+  "cost-centers": CostCentersView,
+  reconciliation: ReconciliationView,
+};
+
 export default function App() {
   const isDesktop = useMediaQuery("(min-width: 1024px)");
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
-  const { role, setRole, isOwner, canSee } = useAccess();
   const [selectedNav, setActiveNav] = useState("overview");
   const [period, setPeriod] = useState(periods[0]);
   const [branch, setBranch] = useState("All branches");
@@ -117,6 +128,7 @@ export default function App() {
   const [collapsedPreference, setSidebarCollapsed] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [notesOpen, setNotesOpen] = useState(false);
+  const [bellAlerts, setBellAlerts] = useState(openAlerts);
   const menusRef = useRef(null);
   const notesRef = useRef(null);
   const summaryColumns = useResizableColumns(5);
@@ -145,22 +157,13 @@ export default function App() {
 
   const sidebarCollapsed = collapsedPreference && isDesktop;
 
-  // The sidebar only lists what the current role may see. If the selected
-  // page is not allowed (e.g. after switching role), fall back to the first one.
-  const sidebarItems = isOwner ? ownerPages : pages.filter((item) => canSee(item.id));
-  const activeNav = sidebarItems.some((item) => item.id === selectedNav) ? selectedNav : sidebarItems[0]?.id ?? null;
-  const showSettings = canSee("settings");
-  const showAi = canSee("ask-ai");
-  const current = sidebarItems.find((item) => item.id === activeNav);
+  // Like the Figma sidebar: every page, grouped in its three sections.
+  const activeNav = selectedNav;
+  const current = pages.find((item) => item.id === activeNav);
 
   useEffect(() => {
     document.title = activeNav === "performance" ? "Branches Performance" : "BranchEye";
   }, [activeNav]);
-
-  useEffect(() => {
-    if (!showSettings) setSettingsOpen(false);
-    if (!showAi) setAiOpen(false);
-  }, [showSettings, showAi]);
 
   const visibleBranches = useMemo(() => {
     return branches.filter((item) => {
@@ -219,7 +222,7 @@ export default function App() {
     ? selectedBranch.sales
     : branches.reduce((sum, item) => sum + item.sales, 0);
 
-  const pageTitle = current ? current.title ?? current.label : "BranchEye";
+  const pageTitle = settingsOpen ? "Settings" : current ? current.title ?? current.label : "BranchEye";
 
   function downloadOverview() {
     const metricLines = cards.map((card) => `${card.label},"${card.value}"`);
@@ -248,9 +251,16 @@ export default function App() {
               </p>
             )}
           </div>
-          <nav className={`flex min-h-0 flex-col gap-2 overflow-y-auto px-3 pb-2 ${sidebarCollapsed ? "items-center" : "w-full"}`}>
-            {sidebarItems.map((item) => {
-              const active = item.id === activeNav;
+          <nav className={`flex min-h-0 flex-col gap-1.5 overflow-y-auto px-3 pb-2 ${sidebarCollapsed ? "items-center" : "w-full"}`}>
+            {sections.map((section, index) => (
+              <div key={section} className={`flex flex-col gap-0.5 ${sidebarCollapsed ? "items-center" : ""}`}>
+                {sidebarCollapsed ? (
+                  index > 0 && <span aria-hidden="true" className="my-1 h-px w-8 bg-line" />
+                ) : (
+                  <p className="px-3 pt-1 text-[12px] font-medium leading-[1.5] text-muted">{section}</p>
+                )}
+                {pages.filter((item) => item.section === section).map((item) => {
+              const active = item.id === activeNav && !settingsOpen;
               return (
                 <button
                   key={item.id}
@@ -261,19 +271,20 @@ export default function App() {
                     setMobileNavOpen(false);
                     setActiveNav(item.id);
                   }}
-                  className={`flex h-[41px] shrink-0 items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-medium ${
+                  className={`flex min-h-[34px] shrink-0 items-center gap-3 rounded-lg px-3 py-1 text-left text-[13px] font-medium leading-[1.3] ${
                     sidebarCollapsed ? "w-10 justify-center px-0" : "w-full"
                   } ${active ? "bg-[#E3ECF2] text-primary" : "text-[#4E505A] hover:bg-[#F6F6F6]"}`}
                 >
                   <NavIcon src={item.icon} />
-                  {!sidebarCollapsed && <span className="min-w-0 truncate">{item.label}</span>}
+                  {!sidebarCollapsed && <span className="min-w-0">{item.label}</span>}
                 </button>
               );
-            })}
+                })}
+              </div>
+            ))}
           </nav>
         </div>
         <div className="flex shrink-0 flex-col gap-4 pt-2">
-          {showSettings && (
           <button
             type="button"
             title="Settings"
@@ -288,7 +299,6 @@ export default function App() {
             <NavIcon src="/figma/nav-settings.svg" />
             {!sidebarCollapsed && "Settings"}
           </button>
-          )}
           <button
             type="button"
             title="Logout"
@@ -348,27 +358,57 @@ export default function App() {
             <img src="/figma/bell.svg" alt="" className="size-6 max-w-none" />
           </button>
           {notesOpen && (
-            <div className="absolute right-0 top-[60px] w-[360px] overflow-hidden rounded-2xl max-sm:fixed max-sm:inset-x-4 max-sm:top-[72px] max-sm:w-auto border border-line bg-white shadow-[0_12px_32px_rgba(23,48,70,0.12)]">
-              <div className="flex items-center justify-between px-4 py-3">
-                <p className="text-sm font-semibold text-ink">Notifications</p>
-                <button type="button" className="text-xs text-muted">
-                  Mark all as read
-                </button>
+            <div className="absolute right-0 top-[52px] z-40 w-[340px] overflow-hidden rounded-2xl border border-line bg-white p-4 shadow-[0_12px_32px_rgba(23,48,70,0.12)] max-sm:fixed max-sm:inset-x-4 max-sm:top-[72px] max-sm:w-auto">
+              <div className="flex items-center justify-between gap-3">
+                <p className="inline-flex items-center gap-2 text-sm font-semibold text-ink">
+                  <img src="/figma/bell.svg" alt="" className="size-[18px] max-w-none" />
+                  Open Alerts
+                </p>
+                <span className="rounded-full bg-[#FDECEE] px-2.5 py-0.5 text-[12px] font-medium text-danger">
+                  {bellAlerts.filter((item) => item.level === "Critical").length} Critical
+                </span>
               </div>
-              <ul>
-                {notifications.map((item) => (
-                  <li key={item.title} className="border-t border-line px-4 py-3">
-                    <p className="text-sm font-semibold leading-[21px] text-ink">{item.title}</p>
-                    <p className="mt-1 text-sm leading-[21px] text-muted">{item.body}</p>
-                    <p className="mt-1 text-xs leading-[18px] text-muted">{item.time}</p>
-                  </li>
-                ))}
-              </ul>
+              {bellAlerts.length ? (
+                <ul className="mt-3 flex flex-col gap-2">
+                  {bellAlerts.map((item) => (
+                    <li key={item.id} className="rounded-xl bg-[#F6F8FA] px-3 py-2.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <p className="text-[12px] font-semibold leading-[1.5] text-ink">{item.title}</p>
+                        <span className={`shrink-0 text-[11px] font-medium ${item.level === "Critical" ? "text-danger" : "text-warning"}`}>{item.level}</span>
+                      </div>
+                      <p className="text-[12px] leading-[1.5] text-muted">{item.body}</p>
+                      <p className="text-[11px] leading-[1.5] text-muted">{item.time}</p>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <div className="mt-3 rounded-xl bg-[#F3F6F9] px-3 py-4 text-center">
+                  <p className="text-[12px] font-semibold leading-[1.5] text-ink">All caught up</p>
+                  <p className="text-[12px] leading-[1.5] text-muted">No critical or warning alerts right now.</p>
+                </div>
+              )}
+              <div className="mt-3 flex flex-col gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNotesOpen(false);
+                    setSettingsOpen(false);
+                    setActiveNav("alerts");
+                  }}
+                  className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-primary text-sm font-medium text-primary hover:bg-[#F8F6F6]"
+                >
+                  View All Alerts
+                </button>
+                {bellAlerts.length > 0 && (
+                  <button type="button" onClick={() => setBellAlerts([])} className="text-[12px] text-muted hover:text-ink">
+                    Mark all as read
+                  </button>
+                )}
+              </div>
             </div>
           )}
         </div>
-        <RoleSwitcher role={role} onChange={setRole} />
-        {showAi && (
+        <span aria-label="Mohammed Al-Qahtani" title="Mohammed Al-Qahtani" className="grid size-10 place-items-center rounded-xl bg-[#E3ECF2] text-sm font-semibold text-primary">MH</span>
         <button
           type="button"
           onClick={() => setAiOpen(true)}
@@ -378,18 +418,12 @@ export default function App() {
           <img src="/figma/ai.svg" alt="" className="size-[18px] max-w-none" />
           <span className="max-sm:hidden">Ask AI</span>
         </button>
-        )}
         </div>
       </header>
 
         <main className="min-w-0 flex-1 px-4 pb-6 pt-[23px] md:px-6">
-          {activeNav === "admin-permissions" ? (
-            <AdminPermissionsView />
-          ) : activeNav === null ? (
-            <EmptyPage
-              title="No pages enabled for this role"
-              message={showSettings ? "Use Settings in the sidebar, or ask the BranchEye owner to enable pages." : "Ask the BranchEye owner to enable pages."}
-            />
+          {settingsOpen ? (
+            <SettingsView />
           ) : activeNav === "performance" ? (
             <PerformanceView
               period={period}
@@ -434,6 +468,28 @@ export default function App() {
             <ForecastView branch={branch} openMenu={openMenu} setOpenMenu={setOpenMenu} setBranch={setBranch} menusRef={menusRef} />
           ) : activeNav === "budgets" ? (
             <BudgetsView openMenu={openMenu} setOpenMenu={setOpenMenu} menusRef={menusRef} />
+          ) : pageViews[activeNav] ? (
+            (() => {
+              const View = pageViews[activeNav];
+              return (
+                <View
+                  period={period}
+                  periods={periods}
+                  branch={branch}
+                  search={search}
+                  openMenu={openMenu}
+                  setOpenMenu={setOpenMenu}
+                  setPeriod={setPeriod}
+                  setBranch={setBranch}
+                  menusRef={menusRef}
+                  onAskAi={() => setAiOpen(true)}
+                  onOpenPerformance={(name) => {
+                    setBranch(name);
+                    setActiveNav("performance");
+                  }}
+                />
+              );
+            })()
           ) : activeNav !== "overview" ? (
             <EmptyPage title={pageTitle} />
           ) : (
@@ -660,24 +716,29 @@ export default function App() {
         </main>
       </div>
       {aiOpen && <AiDrawer onClose={() => setAiOpen(false)} />}
-      {settingsOpen && <SettingsView onClose={() => setSettingsOpen(false)} />}
     </div>
   );
 }
 
-const aiSuggestions = ["Which branch wastes most?", "Forecast tomorrow"];
+// Suggested questions from the Figma "Ask AI Right Drawer" frame.
+const aiSuggestions = [
+  { title: "Why did waste increase in Riyadh 01?", hint: "Analyze overproduction & prep logs this week" },
+  { title: "Which menu items should we reprice?", hint: "Show Stars & Puzzles with highest margin upside" },
+  { title: "Summarize Dammam 01 POS sync issue", hint: "Check impact on today's revenue & reconciliation" },
+  { title: "Staffing plan for Thursday peak hour", hint: "Recommend shift coverage for 9–10 PM rush" },
+];
+
+// Canned answers until the AI backend exists.
+const aiAnswers = {
+  "Why did waste increase in Riyadh 01?": ["Overproduction is 41% of waste; Brioche buns were over-prepped by ~48 pcs/night.", "Fresh Romaine expired twice this week (FIFO not followed).", "Suggestion: cut evening bun prep by 15% on Sun–Wed."],
+  "Which menu items should we reprice?": ["Truffle Burger (Puzzle): high margin, low volume — promote, keep price.", "Classic Fries (Plowhorse): +SAR 1 keeps it below competitors.", "Chicken Wrap (Dog): review or remove."],
+  "Summarize Dammam 01 POS sync issue": ["No POS sales received for 3 hours (offline sync batch pending).", "Gap vs ERP today: −SAR 6,400.", "Reconcile once the Foodics batch lands; Z-report already verified."],
+  "Staffing plan for Thursday peak hour": ["Thursday 9–10 PM is the busiest hour (14.2% of daily orders).", "Add 2 staff in Jeddah 01 and Dammam 01 between 6:30 PM and 11:30 PM.", "Riyadh 01 and Riyadh 02 are already optimal."],
+};
 
 function AiDrawer({ onClose }) {
   const [draft, setDraft] = useState("");
-  const [wide, setWide] = useState(false);
-  const [messages, setMessages] = useState([
-    { role: "user", text: "Why did profit decrease this week?" },
-    {
-      role: "assistant",
-      text: "Profit is down 8.4% this week.",
-      reasons: ["Food cost up 4.2%", "Waste up 1.8%", "Average order value down 3.5%/week."],
-    },
-  ]);
+  const [messages, setMessages] = useState([]);
 
   useEffect(() => {
     function onKey(event) {
@@ -693,113 +754,73 @@ function AiDrawer({ onClose }) {
     setMessages((current) => [
       ...current,
       { role: "user", text: value },
-      {
-        role: "assistant",
-        text: "I’ll break that down from this month’s branch data.",
-        reasons: ["Jeddah 01 is still the largest share of sales.", "Riyadh 01 is the branch currently in loss."],
-      },
+      { role: "assistant", points: aiAnswers[value] ?? ["I'll break that down from this month's branch data.", "Jeddah 01 is still the largest share of sales.", "Riyadh 01 is the branch currently under budget."] },
     ]);
     setDraft("");
   }
 
   return (
-    <aside className={`fixed inset-y-0 right-0 z-40 flex flex-col bg-[#F8F6F6] shadow-[-12px_0_32px_rgba(23,48,70,0.06)] max-sm:w-full ${wide ? "w-[480px]" : "w-[316px]"}`}>
-      <div className="flex h-16 shrink-0 items-center justify-between border-b border-[#EDEAEA] px-5">
-        <div className="flex items-center gap-2 text-sm font-semibold text-ink">
-          <Icon name="spark" className="h-[18px] w-[18px] text-primary" />
-          Ask AI
+    <aside role="dialog" aria-label="Ask BranchEye AI" className="fixed inset-y-0 right-0 z-40 flex w-[400px] flex-col bg-white shadow-[-12px_0_32px_rgba(23,48,70,0.08)] max-sm:w-full">
+      <div className="flex shrink-0 items-start justify-between gap-3 border-b border-line px-5 py-4">
+        <div>
+          <p className="inline-flex items-center gap-2 text-sm font-semibold text-ink">
+            <Icon name="spark" className="h-[18px] w-[18px] text-primary" />
+            Ask BranchEye AI
+          </p>
+          <p className="mt-0.5 text-[12px] leading-[1.5] text-muted">Suggested questions based on your live data</p>
         </div>
-        <div className="flex items-center gap-0.5 text-ink">
-          <button type="button" onClick={() => setWide((value) => !value)} className="grid h-8 w-8 place-items-center rounded-lg hover:bg-black/5" aria-label={wide ? "Shrink" : "Expand"}>
-            {wide ? (
-              <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" aria-hidden="true">
-                <path d="M13 4V7.00002C13 8.88563 13.0001 9.82843 13.5858 10.4142C14.1716 11 15.1144 11 17 11H20" stroke="#262626" strokeWidth="1.5" strokeMiterlimit="16" strokeLinecap="round" strokeLinejoin="round" />
-                <path d="M11 20L10.9999 17C10.9999 15.1144 10.9999 14.1715 10.4141 13.5858C9.82837 13 8.88557 13 6.99996 13H4" stroke="#262626" strokeWidth="1.5" strokeMiterlimit="16" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            ) : (
-              <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" aria-hidden="true">
-                <path d="M19 12V8.99996C19 7.11435 18.9999 6.17155 18.4142 5.58577C17.8284 4.99999 16.8856 4.99999 15 5L12 5.00001" stroke="#262626" strokeWidth="1.5" strokeMiterlimit="16" strokeLinecap="round" strokeLinejoin="round" />
-                <path d="M5 12L5.00003 15C5.00004 16.8856 5.00005 17.8284 5.58584 18.4142C6.17163 19 7.11443 19 9.00004 19H12" stroke="#262626" strokeWidth="1.5" strokeMiterlimit="16" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            )}
-          </button>
-          <button type="button" onClick={onClose} className="grid h-8 w-8 place-items-center rounded-lg hover:bg-black/5" aria-label="Close">
-            <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
-              <path d="M7 7l10 10M17 7L7 17" />
-            </svg>
-          </button>
-        </div>
+        <button type="button" onClick={onClose} className="grid h-8 w-8 place-items-center rounded-lg text-ink hover:bg-black/5" aria-label="Close">
+          <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
+            <path d="M7 7l10 10M17 7L7 17" />
+          </svg>
+        </button>
       </div>
 
-      <div className="flex min-h-0 flex-1 flex-col gap-[18px] overflow-y-auto px-5 pb-4 pt-[52px]">
+      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-5 py-4">
         {messages.map((message, index) =>
           message.role === "user" ? (
-            <p key={index} className="ml-auto w-fit max-w-full rounded-[10px] bg-secondary px-[13px] py-[11px] text-sm leading-[21px] text-white">
+            <p key={index} className="ml-auto w-fit max-w-[85%] rounded-xl bg-primary px-3 py-2 text-[12px] leading-[1.5] text-white">
               {message.text}
             </p>
           ) : (
-            <div key={index} className="flex items-end gap-2">
-              <Icon name="spark" className="mb-1.5 h-[18px] w-[18px] shrink-0 text-primary" />
-              <div className="min-w-0 flex-1 rounded-xl border border-[#EFEDED] bg-white px-3.5 py-3 shadow-[0_1px_2px_rgba(38,38,38,0.04)]">
-                <p className="text-sm font-medium leading-[21px] text-ink">{message.text}</p>
-                {message.reasons && (
-                  <>
-                    <p className="mt-3 text-xs leading-[18px] text-muted">Main reasons</p>
-                    <ol className="mt-1.5 list-decimal space-y-1 pl-4 text-sm leading-[21px] text-ink marker:text-ink">
-                      {message.reasons.map((reason) => (
-                        <li key={reason} className="pl-1">{reason}</li>
-                      ))}
-                    </ol>
-                  </>
-                )}
-              </div>
+            <div key={index} className="rounded-xl border border-line bg-white px-3.5 py-3">
+              <ul className="flex list-disc flex-col gap-1 pl-4 text-[12px] leading-[1.5] text-ink">
+                {message.points.map((point) => (
+                  <li key={point}>{point}</li>
+                ))}
+              </ul>
             </div>
           ),
         )}
-        <div className="flex flex-col items-start gap-2.5">
-          {aiSuggestions.map((suggestion) => (
-            <button
-              key={suggestion}
-              type="button"
-              onClick={() => send(suggestion)}
-              className="rounded-[10px] border border-[#E4E1E1] bg-transparent px-3 py-[10px] text-left text-sm leading-[21px] text-subtle hover:bg-white"
-            >
-              {suggestion}
-            </button>
-          ))}
+        <div className="flex flex-col gap-2.5">
+          {aiSuggestions
+            .filter((item) => !messages.some((message) => message.text === item.title))
+            .map((item) => (
+              <button key={item.title} type="button" onClick={() => send(item.title)} className="rounded-xl bg-[#EEF3F7] px-3.5 py-2.5 text-left hover:bg-[#E3ECF2]">
+                <span className="block text-[12px] font-semibold leading-[1.5] text-ink">{item.title}</span>
+                <span className="block text-[12px] leading-[1.5] text-muted">{item.hint}</span>
+              </button>
+            ))}
         </div>
       </div>
 
       <form
-        className="shrink-0 px-4 pb-5"
+        className="flex shrink-0 items-center gap-2 border-t border-line px-5 py-4"
         onSubmit={(event) => {
           event.preventDefault();
           send(draft);
         }}
       >
-        <div className="rounded-2xl bg-white px-4 pb-3 pt-3.5 shadow-[0_8px_24px_rgba(66,128,167,0.18)]">
-          <input
-            value={draft}
-            onChange={(event) => setDraft(event.target.value)}
-            placeholder="Ask about Sales, Costs, branches..."
-            aria-label="Ask about Sales, Costs, branches..."
-            className="w-full bg-transparent text-sm leading-[21px] text-ink outline-none placeholder:text-[#9A9A9E]"
-          />
-          <div className="mt-3 flex items-center justify-end gap-2">
-            <button type="button" className="grid h-10 w-10 place-items-center rounded-[10px] border border-[#E4E1E1] text-ink" aria-label="Voice">
-              <svg viewBox="0 0 24 24" className="h-[18px] w-[18px]" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
-                <rect x="9" y="3" width="6" height="11" rx="3" />
-                <path d="M6 11a6 6 0 0 0 12 0M12 17v3" />
-              </svg>
-            </button>
-            <button type="submit" className="inline-flex h-10 items-center gap-1.5 rounded-[10px] bg-primary px-3.5 text-sm font-medium text-white hover:bg-primary-hover">
-              Send
-              <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" aria-hidden="true">
-                <path d="M5.2 3.2v9.6L13 8 5.2 3.2z" />
-              </svg>
-            </button>
-          </div>
-        </div>
+        <input
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+          placeholder="Ask anything about your branches..."
+          aria-label="Ask anything about your branches"
+          className="h-10 min-w-0 flex-1 rounded-xl border border-line px-3 text-[12px] text-ink outline-none placeholder:text-muted focus:border-secondary"
+        />
+        <button type="submit" disabled={!draft.trim()} className="inline-flex h-10 items-center rounded-xl bg-primary px-4 text-sm font-medium text-white hover:bg-primary-hover disabled:opacity-50">
+          Send
+        </button>
       </form>
     </aside>
   );

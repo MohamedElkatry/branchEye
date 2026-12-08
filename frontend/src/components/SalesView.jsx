@@ -1,12 +1,17 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Menu from "./Menu";
 import { branches } from "../dashboardData";
+import { AllItemsView, ItemDrawer, ShareBar, scaleItems } from "./SalesItems";
+
+const LOADING_MS = 600; // mock fetch time, so the skeleton shows on each filter change
 
 // Mock data until the client sends real POS data. Every name below (channels,
-// payment methods, categories, products) is data, not layout, so a different
+// payment methods, categories, items) is data, not layout, so a different
 // sector (any business with a point of sale) only changes this block.
 const NET_SALES = 5040000; // same total as Overview / Financials
-const PREVIOUS_NET = 4500000; // previous period, +12% like Overview
+const ORDERS = 43500; // same as Overview "Total Orders"
+const DISCOUNT_RATE = 0.0461; // discounts as a share of net sales
+const RETURN_RATE = 0.0096; // returns as a share of net sales
 
 const periodFactor = {
   "This Month": 1,
@@ -18,281 +23,766 @@ const periodFactor = {
   "Custom Range": 1,
 };
 
-// share = % of net sales; prev = share in the previous period
+// Change of each KPI against the comparison period, in %.
+const compareOptions = {
+  "vs Last Month": { label: "vs last month", gross: 8.5, net: 8.2, orders: 5.1, ticket: 2.9, discounts: 3.4, returns: 0.8 },
+  "vs Last Year": { label: "vs last year", gross: 12.4, net: 12, orders: 8.2, ticket: 3.5, discounts: -1.2, returns: 2.1 },
+  "No comparison": null,
+};
+
 const channels = [
-  { name: "In-store", share: 44, prev: 47, color: "#173046" },
-  { name: "Takeaway", share: 20, prev: 19, color: "#4280A7" },
-  { name: "Own delivery", share: 10, prev: 11, color: "#8DB3CC" },
-  { name: "Delivery apps", share: 26, prev: 23, color: "#C4D8E4" },
+  { name: "Dine-in", share: 41, color: "#173046" },
+  { name: "Takeaway", share: 19, color: "#4280A7" },
+  { name: "Delivery", share: 14, color: "#C4D8E4" },
+  { name: "Delivery Apps", share: 26, color: "#E8B4C0" },
 ];
 
 const payments = [
-  { name: "Cash", share: 22, prev: 26, color: "#173046" },
-  { name: "Card", share: 34, prev: 33, color: "#4280A7" },
-  { name: "Mada", share: 30, prev: 29, color: "#8DB3CC" },
-  { name: "App payments", share: 14, prev: 12, color: "#C4D8E4" },
+  { name: "Mada", share: 46 },
+  { name: "Visa / Mastercard", share: 27 },
+  { name: "Cash", share: 14 },
+  { name: "Apple Pay", share: 9 },
+  { name: "STC Pay", share: 4 },
 ];
 
 const categories = [
-  { name: "Sandwiches", share: 32, prev: 30, color: "#173046" },
-  { name: "Beverages", share: 24, prev: 25, color: "#4280A7" },
-  { name: "Main dishes", share: 22, prev: 23, color: "#8DB3CC" },
-  { name: "Desserts", share: 12, prev: 11, color: "#C4D8E4" },
-  { name: "Sides", share: 10, prev: 11, color: "#E2DFDF" },
+  { name: "Burgers", share: 26 },
+  { name: "Mains", share: 22 },
+  { name: "Grills", share: 19 },
+  { name: "Wraps & Sandwiches", share: 14 },
+  { name: "Beverages", share: 12 },
+  { name: "Desserts", share: 7 },
 ];
 
-// units / prevUnits for the whole chain in one month; price in SAR
-const products = [
-  { name: "Chicken Club Sandwich", category: "Sandwiches", price: 32, units: 15200, prevUnits: 13900 },
-  { name: "Iced Spanish Latte", category: "Beverages", price: 21, units: 19800, prevUnits: 20500 },
-  { name: "Mixed Grill Plate", category: "Main dishes", price: 58, units: 6100, prevUnits: 6400 },
-  { name: "Beef Burger", category: "Sandwiches", price: 36, units: 11200, prevUnits: 10100 },
-  { name: "Fresh Orange Juice", category: "Beverages", price: 16, units: 14900, prevUnits: 14200 },
-  { name: "Chicken Shawarma Meal", category: "Main dishes", price: 29, units: 9800, prevUnits: 10600 },
-  { name: "Pistachio Kunafa", category: "Desserts", price: 27, units: 8400, prevUnits: 7300 },
-  { name: "Halloumi Wrap", category: "Sandwiches", price: 24, units: 9100, prevUnits: 9400 },
-  { name: "Loaded Fries", category: "Sides", price: 18, units: 12600, prevUnits: 12100 },
-  { name: "Cheesecake Slice", category: "Desserts", price: 22, units: 6900, prevUnits: 7200 },
+// Last month's net sales per branch, for the "vs Last Mo" column.
+const branchPrevious = { "Jeddah 01": 2015000, "Riyadh 02": 1460000, "Dammam 01": 887000, "Riyadh 01": 531000 };
+
+// Relative order volume per hour (Nov 2026), and which daypart it belongs to.
+const hours = [
+  { label: "10a", value: 22, part: "Breakfast" },
+  { label: "12p", value: 38, part: "Lunch" },
+  { label: "2p", value: 56, part: "Lunch" },
+  { label: "4p", value: 40, part: "Lunch" },
+  { label: "6p", value: 64, part: "Dinner" },
+  { label: "8p", value: 92, part: "Dinner" },
+  { label: "10p", value: 100, part: "Dinner" },
+  { label: "12a", value: 42, part: "Late Night" },
+];
+const dayparts = [
+  { name: "Breakfast", share: 12 },
+  { name: "Lunch", share: 34 },
+  { name: "Dinner", share: 42 },
+  { name: "Late Night", share: 12 },
 ];
 
-// Refunds match "Refunds - 30 K" on Financials. Voids never became sales.
-const returns = {
-  refunded: { value: 30000, count: 186, prevCount: 171 },
-  voided: { value: 12400, count: 95, prevCount: 112 },
-};
+// Daily shape of the month: weekend (Thu-Sat) peaks plus a slow rise.
+const DAYS = 30;
+const dayWeights = Array.from({ length: DAYS }, (_, index) => {
+  const weekday = index % 7; // Nov 1 2026 is a Sunday
+  const weekend = weekday === 4 || weekday === 5 || weekday === 6 ? 0.18 : 0;
+  return 0.85 + index * 0.008 + weekend + Math.sin(index * 1.7) * 0.05;
+});
+const weightSum = dayWeights.reduce((sum, value) => sum + value, 0);
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 const branchOptions = ["All branches", ...branches.map((item) => item.name)];
+const channelOptions = ["All Channels", ...channels.map((item) => item.name)];
+const exportOptions = ["Export as PDF Report", "Export as Excel (.xlsx)", "Export as CSV"];
 
-function sar(value) {
-  if (value >= 1000000) return `${(value / 1000000).toFixed(2)} M`;
-  if (value >= 1000) return `${Math.round(value / 1000).toLocaleString("en-US")} K`;
+const BLUE = "#4280A7";
+const TRACK = "#E3ECF2";
+
+function money(value) {
   return Math.round(value).toLocaleString("en-US");
 }
 
-function count(value) {
-  return Math.round(value).toLocaleString("en-US");
+function short(value) {
+  if (value >= 1000000) return `${(value / 1000000).toFixed(2)}M`;
+  if (value >= 1000) return `${Math.round(value / 1000)}K`;
+  return `${Math.round(value)}`;
 }
 
-// points = show the difference (for shares), otherwise % change.
-function Delta({ now, before, invert = false, points = false }) {
-  const change = points ? now - before : before ? ((now - before) / before) * 100 : 0;
-  const suffix = points ? " pt" : "%";
-  const good = invert ? change < 0 : change > 0;
-  const tone = points || Math.abs(change) < 0.05 ? "text-muted" : good ? "text-success" : "text-danger";
+function Arrow({ up }) {
   return (
-    <span className={`text-[12px] leading-[1.5] ${tone}`}>
-      {change > 0 ? "+" : ""}
-      {change.toFixed(1)}
-      {suffix}
-    </span>
+    <svg viewBox="0 0 12 12" className="size-3 shrink-0" aria-hidden="true">
+      <path d={up ? "M2 9 L6 5 L7.5 6.5 L10 3.5 M7.5 3.5 H10 V6" : "M2 3 L6 7 L7.5 5.5 L10 8.5 M7.5 8.5 H10 V6"} fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
   );
 }
 
-function SplitCard({ title, subtitle, items, total }) {
+// invert = a rise is bad (discounts, returns)
+function Change({ value, invert = false, label, note }) {
+  const good = invert ? value < 0 : value > 0;
   return (
-    <article className="flex min-w-0 flex-col gap-4 rounded-[20px] bg-white/80 p-6">
-      <div>
-        <h2 className="text-sm font-semibold leading-[1.5]">{title}</h2>
-        <p className="text-[12px] leading-[1.5] text-black/50">{subtitle}</p>
-      </div>
-      <div className="flex h-3 w-full overflow-hidden rounded-full" role="img" aria-label={`${title}: ${items.map((item) => `${item.name} ${item.share}%`).join(", ")}`}>
-        {items.map((item) => (
-          <span key={item.name} style={{ width: `${item.share}%`, backgroundColor: item.color }} />
-        ))}
-      </div>
-      <ul className="flex flex-col gap-3">
-        {items.map((item) => (
-          <li key={item.name} className="grid grid-cols-[minmax(88px,1fr)_auto_auto_52px] items-center gap-2 whitespace-nowrap text-[12px] leading-[1.5]">
-            <span className="inline-flex min-w-0 items-center gap-2 font-medium text-subtle">
-              <span className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: item.color }} />
-              <span className="truncate">{item.name}</span>
-            </span>
-            <span className="text-ink">SAR {sar((total * item.share) / 100)}</span>
-            <span className="w-10 text-right font-semibold text-ink">{item.share}%</span>
-            <span className="text-right">
-              <Delta now={item.share} before={item.prev} points />
-            </span>
-          </li>
-        ))}
-      </ul>
+    <p className="flex flex-wrap items-center gap-1 text-[12px] leading-[1.5] text-muted">
+      <span className={`inline-flex items-center gap-0.5 font-medium ${good ? "text-success" : "text-danger"}`}>
+        <Arrow up={value > 0} />
+        {value > 0 ? "+" : ""}
+        {value.toFixed(1)}%
+      </span>
+      {label}
+      {note && <span>· {note}</span>}
+    </p>
+  );
+}
+
+function Card({ title, subtitle, action, children, className = "" }) {
+  return (
+    <article className={`flex min-w-0 flex-col gap-4 rounded-[20px] bg-white/80 p-6 ${className}`}>
+      {(title || action) && (
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-semibold leading-[1.5] text-ink">{title}</h2>
+            {subtitle && <p className="text-[12px] leading-[1.5] text-muted">{subtitle}</p>}
+          </div>
+          {action}
+        </div>
+      )}
+      {children}
     </article>
   );
 }
 
-export default function SalesView({ period, periods, branch, search = "", openMenu, setOpenMenu, setPeriod, setBranch, menusRef }) {
-  const [sort, setSort] = useState({ key: "sales", dir: "desc" });
-
-  // Branch filter = that branch's share of the chain; period scales the month.
-  const branchShare = branch === "All branches" ? 1 : (branches.find((item) => item.name === branch)?.share ?? 0) / 100;
-  const scale = branchShare * (periodFactor[period] ?? 1);
-  const net = NET_SALES * scale;
-  const previousNet = PREVIOUS_NET * scale;
-
-  const rows = useMemo(() => {
-    const query = search.trim().toLowerCase();
-    const list = products
-      .map((item) => ({
-        ...item,
-        units: item.units * scale,
-        prevUnits: item.prevUnits * scale,
-        sales: item.units * item.price * scale,
-      }))
-      .filter((item) => !query || item.name.toLowerCase().includes(query) || item.category.toLowerCase().includes(query));
-    const direction = sort.dir === "asc" ? 1 : -1;
-    return list.sort((a, b) => {
-      const key = sort.key === "change" ? (x) => x.units / x.prevUnits : (x) => x[sort.key];
-      return (key(a) - key(b)) * direction;
-    });
-  }, [search, sort, scale]);
-
-  function toggleSort(key) {
-    setSort((current) => (current.key === key ? { key, dir: current.dir === "desc" ? "asc" : "desc" } : { key, dir: "desc" }));
-  }
-
-  function exportCsv() {
-    const lines = [["Product", "Category", "Units sold", "Sales (SAR)", "Change vs previous"]];
-    rows.forEach((item) => {
-      lines.push([item.name, item.category, Math.round(item.units), Math.round(item.sales), `${(((item.units - item.prevUnits) / item.prevUnits) * 100).toFixed(1)}%`]);
-    });
-    const blob = new Blob([lines.map((line) => line.join(",")).join("\n")], { type: "text/csv" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "sales-by-product.csv";
-    link.click();
-    URL.revokeObjectURL(url);
-  }
-
-  const totalReturns = returns.refunded.value + returns.voided.value;
-  const subtitle = `${period} · ${branch}`;
-
-  const sortHead = (key, label, align = "text-right") => (
-    <th className={`px-3 py-3 font-medium ${align}`}>
-      <button type="button" onClick={() => toggleSort(key)} className="inline-flex items-center gap-1 hover:text-ink">
-        {label}
-        <span aria-hidden="true" className={sort.key === key ? "text-ink" : "text-line-strong"}>
-          {sort.key === key && sort.dir === "asc" ? "▲" : "▼"}
-        </span>
-      </button>
-    </th>
+function BarList({ rows, total, active, onPick }) {
+  return (
+    <ul className="flex flex-col gap-3">
+      {rows.map((row) => {
+        const selected = active === row.name;
+        const dim = active && !selected;
+        return (
+          <li key={row.name}>
+            <button
+              type="button"
+              onClick={onPick ? () => onPick(row.name) : undefined}
+              disabled={!onPick}
+              aria-pressed={onPick ? selected : undefined}
+              className={`grid w-full grid-cols-[1fr_auto_40px] items-end gap-x-3 gap-y-1.5 text-left text-[12px] leading-[1.5] ${onPick ? "cursor-pointer" : "cursor-default"} ${dim ? "opacity-45" : ""}`}
+            >
+              <span className={`col-span-3 text-ink ${selected ? "font-semibold" : ""}`}>{row.name}</span>
+              <span className="h-1.5 w-full max-w-[300px] overflow-hidden rounded-full" style={{ backgroundColor: TRACK }}>
+                <span className="block h-full rounded-full" style={{ width: `${(row.share / rows[0].share) * 100}%`, backgroundColor: BLUE }} />
+              </span>
+              <span className="whitespace-nowrap text-ink">{money((total * row.share) / 100)} SAR</span>
+              <span className="text-right text-muted">{row.share}%</span>
+            </button>
+          </li>
+        );
+      })}
+    </ul>
   );
+}
+
+function TrendChart({ series, unit }) {
+  const [hover, setHover] = useState(null);
+  const W = 640;
+  const H = 230;
+  const pad = { top: 12, right: 8, bottom: 28, left: 40 };
+  const max = Math.max(...series);
+  const step = 10 ** Math.floor(Math.log10(max / 4));
+  const tick = Math.ceil(max / 4 / step) * step;
+  const top = tick * 4;
+  const x = (index) => pad.left + (index / (series.length - 1)) * (W - pad.left - pad.right);
+  const y = (value) => pad.top + (1 - value / top) * (H - pad.top - pad.bottom);
+  const line = series.map((value, index) => `${index ? "L" : "M"} ${x(index).toFixed(1)} ${y(value).toFixed(1)}`).join(" ");
+  const fill = `${line} L ${x(series.length - 1)} ${y(0)} L ${x(0)} ${y(0)} Z`;
+
+  function onMove(event) {
+    const box = event.currentTarget.getBoundingClientRect();
+    const px = ((event.clientX - box.left) / box.width) * W;
+    const index = Math.round(((px - pad.left) / (W - pad.left - pad.right)) * (series.length - 1));
+    setHover(Math.min(series.length - 1, Math.max(0, index)));
+  }
+
+  const tipLeft = hover === null ? 0 : (x(hover) / W) * 100;
+  return (
+    <div className="relative">
+      <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full" onMouseMove={onMove} onMouseLeave={() => setHover(null)} role="img" aria-label={`Daily ${unit} for November 2026`}>
+        <defs>
+          <linearGradient id="salesTrendFill" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor={BLUE} stopOpacity="0.14" />
+            <stop offset="100%" stopColor={BLUE} stopOpacity="0" />
+          </linearGradient>
+        </defs>
+        {[0, 1, 2, 3, 4].map((index) => (
+          <g key={index}>
+            <line x1={pad.left} x2={W - pad.right} y1={y(tick * index)} y2={y(tick * index)} stroke="#EEF0F2" />
+            <text x={pad.left - 8} y={y(tick * index) + 4} textAnchor="end" fontSize="11" fill="#6F6F6F">
+              {index === 0 ? "0" : short(tick * index)}
+            </text>
+          </g>
+        ))}
+        {[0, 7, 14, 21, 28].map((index) => (
+          <text key={index} x={x(index)} y={H - 8} textAnchor="middle" fontSize="11" fill="#6F6F6F">
+            Nov {index + 1}
+          </text>
+        ))}
+        <path d={fill} fill="url(#salesTrendFill)" />
+        <path d={line} fill="none" stroke={BLUE} strokeWidth="1.6" strokeLinejoin="round" />
+        {hover !== null && (
+          <g>
+            <line x1={x(hover)} x2={x(hover)} y1={pad.top} y2={y(0)} stroke="#C8C9CC" strokeDasharray="3 3" />
+            <circle cx={x(hover)} cy={y(series[hover])} r="4.5" fill="#fff" stroke={BLUE} strokeWidth="2" />
+          </g>
+        )}
+      </svg>
+      {hover !== null && (
+        <div
+          className="pointer-events-none absolute top-0 -translate-x-1/2 rounded-lg bg-white px-3 py-1.5 text-[12px] leading-[1.5] shadow-[0_4px_16px_rgba(38,38,38,0.12)]"
+          style={{ left: `${Math.min(88, Math.max(12, tipLeft))}%` }}
+        >
+          <p className="text-muted">
+            {WEEKDAYS[hover % 7]}, Nov {hover + 1}
+          </p>
+          <p className="font-semibold text-ink">{unit === "sales" ? `SAR ${money(series[hover])}` : `${money(series[hover])} orders`}</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Donut({ rows, total, active, onPick }) {
+  const [hover, setHover] = useState(null);
+  const size = 180;
+  const r = 70;
+  const stroke = 30;
+  const circumference = 2 * Math.PI * r;
+  const gap = 3;
+  let offset = 0;
+  const focus = rows.find((row) => row.name === (hover ?? active)) ?? rows[rows.length - 1];
+  const focusStart = rows.slice(0, rows.indexOf(focus)).reduce((sum, row) => sum + row.share, 0);
+  const angle = ((focusStart + focus.share / 2) / 100) * 2 * Math.PI - Math.PI / 2;
+  return (
+    <div className="relative mx-auto" style={{ width: size, height: size }}>
+      <svg viewBox={`0 0 ${size} ${size}`} className="size-full -rotate-90" role="img" aria-label={rows.map((row) => `${row.name} ${row.share}%`).join(", ")}>
+        {rows.map((row) => {
+          const length = (row.share / 100) * circumference;
+          const segment = (
+            <circle
+              key={row.name}
+              cx={size / 2}
+              cy={size / 2}
+              r={r}
+              fill="none"
+              stroke={row.color}
+              strokeWidth={stroke}
+              strokeDasharray={`${Math.max(0, length - gap)} ${circumference}`}
+              strokeDashoffset={-offset}
+              opacity={active && active !== row.name ? 0.35 : 1}
+              className="cursor-pointer"
+              onMouseEnter={() => setHover(row.name)}
+              onMouseLeave={() => setHover(null)}
+              onClick={() => onPick(row.name)}
+            />
+          );
+          offset += length;
+          return segment;
+        })}
+      </svg>
+      <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+        <span className="text-[12px] leading-[1.5] text-muted">Net Sales</span>
+        <span className="text-sm font-semibold leading-[1.5] text-ink">{short(total)} SAR</span>
+      </div>
+      <span
+        className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary px-2 py-0.5 text-[11px] font-semibold leading-[1.5] text-white"
+        style={{ left: size / 2 + Math.cos(angle) * (r + 6), top: size / 2 + Math.sin(angle) * (r + 6) }}
+      >
+        {focus.share}%
+      </span>
+    </div>
+  );
+}
+
+function Bone({ className = "" }) {
+  return <span className={`block animate-pulse rounded-md bg-[#E4E7EB] ${className}`} />;
+}
+
+function SalesSkeleton() {
+  return (
+    <div className="flex flex-col" aria-busy="true" aria-label="Loading sales">
+      <section className="mt-6 grid grid-cols-1 gap-x-6 gap-y-8 rounded-[20px] bg-white/80 p-6 sm:grid-cols-2 xl:grid-cols-3">
+        {Array.from({ length: 6 }, (_, index) => (
+          <div key={index} className="flex flex-col gap-2">
+            <div className="flex items-center justify-between">
+              <Bone className="h-3 w-24" />
+              <Bone className="size-5" />
+            </div>
+            <Bone className="h-7 w-40" />
+            <Bone className="h-3 w-32" />
+          </div>
+        ))}
+      </section>
+      <section className="mt-6 grid grid-cols-1 gap-6 xl:grid-cols-[1.65fr_1fr]">
+        <article className="flex flex-col gap-4 rounded-[20px] bg-white/80 p-6">
+          <Bone className="h-3 w-28" />
+          <Bone className="h-[200px] w-full rounded-xl" />
+        </article>
+        <article className="flex flex-col gap-4 rounded-[20px] bg-white/80 p-6">
+          <Bone className="h-3 w-24" />
+          <Bone className="mx-auto size-[150px] rounded-full" />
+          <Bone className="h-3 w-full" />
+          <Bone className="h-3 w-2/3" />
+        </article>
+      </section>
+      <article className="mt-6 flex flex-col gap-5 rounded-[20px] bg-white/80 p-6">
+        <Bone className="h-3 w-32" />
+        {Array.from({ length: 4 }, (_, index) => (
+          <div key={index} className="grid grid-cols-[2fr_1fr_1fr_2fr_1fr] gap-4">
+            {Array.from({ length: 5 }, (__, cell) => (
+              <Bone key={cell} className="h-3" />
+            ))}
+          </div>
+        ))}
+      </article>
+    </div>
+  );
+}
+
+function EmptyState({ branch, period }) {
+  return (
+    <section className="mt-6 flex min-h-[420px] flex-col items-center justify-center gap-2 rounded-[20px] bg-white/80 p-10 text-center">
+      <span className="mb-2 flex size-12 items-center justify-center rounded-full bg-[#EEF2F5]" aria-hidden="true">
+        <svg viewBox="0 0 24 24" className="size-6 text-subtle">
+          <path d="M4 19V5 M4 19H20 M8 15V11 M12 15V8 M16 15V12" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+        </svg>
+      </span>
+      <h2 className="text-base font-semibold leading-[1.5] text-ink">No sales recorded for this period</h2>
+      <p className="max-w-[420px] text-[12px] leading-[1.5] text-muted">
+        No POS transactions were received for {branch === "All branches" ? "any branch" : branch} during {period}. Check branch POS sync status or adjust your selected date range.
+      </p>
+    </section>
+  );
+}
+
+function download(name, type, content) {
+  const url = URL.createObjectURL(new Blob([content], { type }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+export default function SalesView({ period, periods, branch, search = "", openMenu, setOpenMenu, setPeriod, setBranch, menusRef }) {
+  const [compare, setCompare] = useState("vs Last Month");
+  const [channel, setChannel] = useState("All Channels");
+  const [category, setCategory] = useState(null);
+  const [metric, setMetric] = useState("sales");
+  const [daypart, setDaypart] = useState("Dinner");
+  const [view, setView] = useState("dashboard"); // or "all" = All Items page
+  const [openItem, setOpenItem] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [toast, setToast] = useState("");
+
+  // Mock request: every filter change "fetches" again and shows the skeleton.
+  useEffect(() => {
+    setLoading(true);
+    const timer = setTimeout(() => setLoading(false), LOADING_MS);
+    return () => clearTimeout(timer);
+  }, [period, branch, channel, category, compare]);
+
+  // Mock: "Custom Range" has no date picker yet, so it returns no sales.
+  const noData = period === "Custom Range";
+
+  useEffect(() => {
+    if (!toast) return undefined;
+    const timer = setTimeout(() => setToast(""), 3000);
+    return () => clearTimeout(timer);
+  }, [toast]);
+
+  // Branch = that branch's share of the chain; period scales the month;
+  // channel and category filters keep only their share of sales.
+  const branchShare = branch === "All branches" ? 1 : (branches.find((item) => item.name === branch)?.share ?? 0) / 100;
+  const channelShare = channel === "All Channels" ? 1 : channels.find((item) => item.name === channel).share / 100;
+  const categoryShare = category ? categories.find((item) => item.name === category).share / 100 : 1;
+  const scale = branchShare * (periodFactor[period] ?? 1);
+  const filterScale = scale * channelShare * categoryShare;
+
+  const net = NET_SALES * filterScale;
+  const discounts = net * DISCOUNT_RATE;
+  const returnsValue = net * RETURN_RATE;
+  const gross = net + discounts + returnsValue;
+  const orders = ORDERS * filterScale;
+  const ticket = orders ? net / orders : 0;
+  const deltas = compareOptions[compare];
+
+  const kpis = [
+    { label: "Gross Sales", value: money(gross), unit: "SAR", key: "gross" },
+    { label: "Net Sales", value: money(net), unit: "SAR", key: "net" },
+    { label: "Orders", value: money(orders), key: "orders" },
+    { label: "Avg Ticket", value: ticket.toFixed(1), unit: "SAR", key: "ticket" },
+    { label: "Discounts", value: money(discounts), unit: "SAR", key: "discounts", invert: true, note: `${(DISCOUNT_RATE * 100).toFixed(1)}% of sales` },
+    { label: "Returns", value: money(returnsValue), unit: "SAR", key: "returns", invert: true, note: `${(RETURN_RATE * 100).toFixed(1)}% of sales` },
+  ];
+
+  const trend = useMemo(() => {
+    const total = metric === "sales" ? net : orders;
+    return dayWeights.map((weight) => (total / (periodFactor[period] ?? 1)) * (weight / weightSum));
+  }, [metric, net, orders, period]);
+
+  // Breakdown by branch ignores the branch filter (it compares branches).
+  const branchRows = branches.map((item) => {
+    const sales = NET_SALES * (item.share / 100) * (periodFactor[period] ?? 1) * channelShare * categoryShare;
+    const branchOrders = item.orders * (periodFactor[period] ?? 1) * channelShare * categoryShare;
+    return {
+      name: item.name,
+      sales,
+      share: item.share,
+      orders: branchOrders,
+      ticket: sales / branchOrders,
+      change: ((item.sales - branchPrevious[item.name]) / branchPrevious[item.name]) * 100,
+      selected: branch === item.name,
+    };
+  });
+
+  const itemRows = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    return scaleItems(scale * channelShare)
+      .filter((item) => !category || item.category === category)
+      .filter((item) => !query || item.name.toLowerCase().includes(query) || item.category.toLowerCase().includes(query))
+      .sort((a, b) => b.sales - a.sales);
+  }, [search, category, scale, channelShare]);
+  const visibleItems = itemRows.slice(0, 5);
+  const itemsTotal = NET_SALES * scale * channelShare;
+  const maxShare = itemRows.length ? (itemRows[0].sales / itemsTotal) * 100 : 1;
+
+  function toggleMenu(name) {
+    setOpenMenu(openMenu === name ? null : name);
+  }
+
+  function exportReport(option) {
+    setOpenMenu(null);
+    if (option === "Export as PDF Report") {
+      window.print();
+      setToast("Sales report ready to save as PDF");
+      return;
+    }
+    exportItems(itemRows, option === "Export as CSV" ? "csv" : "xls");
+  }
+
+  function exportItems(list, format) {
+    const header = ["Item", "Category", "Units Sold", "Net Sales (SAR)", "Share of Sales", "Avg Price (SAR)", deltas ? deltas.label : "Change"];
+    const lines = list.map((item) => [item.name, item.category, Math.round(item.units), Math.round(item.sales), `${((item.sales / itemsTotal) * 100).toFixed(1)}%`, item.price.toFixed(1), `${item.change.toFixed(1)}%`]);
+    if (format === "csv") {
+      download("sales-report.csv", "text/csv", [header, ...lines].map((line) => line.map((cell) => `"${cell}"`).join(",")).join("\n"));
+    } else {
+      // An HTML table saved as .xls opens directly in Excel.
+      const cells = (line, tag) => `<tr>${line.map((cell) => `<${tag}>${cell}</${tag}>`).join("")}</tr>`;
+      download("sales-report.xls", "application/vnd.ms-excel", `<table>${cells(header, "th")}${lines.map((line) => cells(line, "td")).join("")}</table>`);
+    }
+    setToast("Sales report exported successfully");
+  }
+
+  const filters = [
+    channel !== "All Channels" && { label: `Channel: ${channel}`, clear: () => setChannel("All Channels") },
+    category && { label: `Category: ${category}`, clear: () => setCategory(null) },
+  ].filter(Boolean);
+
+  const overlays = (
+    <>
+      {openItem && <ItemDrawer item={openItem} channels={channels} dayWeights={dayWeights} onClose={() => setOpenItem(null)} />}
+      {toast && (
+        <div role="status" className="fixed bottom-6 right-6 z-40 inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-[12px] font-medium leading-[1.5] text-white shadow-lg">
+          <span className="size-2 rounded-full bg-[#4ADE80]" aria-hidden="true" />
+          {toast}
+        </div>
+      )}
+    </>
+  );
+
+  if (view === "all") {
+    return (
+      <div ref={menusRef}>
+        <AllItemsView
+          rows={scaleItems(scale * channelShare)}
+          total={itemsTotal}
+          categories={categories.map((item) => item.name)}
+          onBack={() => setView("dashboard")}
+          onOpenItem={setOpenItem}
+          onExport={(list) => exportItems(list, "csv")}
+          openMenu={openMenu}
+          setOpenMenu={setOpenMenu}
+        />
+        {overlays}
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-col">
-      <div ref={menusRef} className="flex flex-wrap items-center gap-4">
-        <Menu
-          open={openMenu === "period"}
-          label={period}
-          onToggle={() => setOpenMenu(openMenu === "period" ? null : "period")}
-          options={periods}
-          onSelect={(value) => {
-            setPeriod(value);
-            setOpenMenu(null);
-          }}
-        />
-        <Menu
-          open={openMenu === "branch"}
-          label={branch}
-          onToggle={() => setOpenMenu(openMenu === "branch" ? null : "branch")}
-          options={branchOptions}
-          onSelect={(value) => {
-            setBranch(value);
-            setOpenMenu(null);
-          }}
-        />
-        <button type="button" onClick={exportCsv} className="ml-auto inline-flex h-11 items-center gap-2 rounded-xl border border-primary bg-[#F8F6F6] p-3 text-sm font-medium text-primary">
-          Export Report
-          <img src="/figma/download.svg" alt="" className="size-[22px] max-w-none" />
-        </button>
+      <div ref={menusRef} className="flex flex-wrap items-center gap-3">
+        <Menu open={openMenu === "period"} label={period} onToggle={() => toggleMenu("period")} options={periods} onSelect={(value) => { setPeriod(value); setOpenMenu(null); }} />
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => toggleMenu("compare")}
+            aria-expanded={openMenu === "compare"}
+            className="inline-flex h-11 items-center gap-2 rounded-xl border border-primary bg-white px-3 text-sm font-medium leading-[1.5] text-primary"
+          >
+            <span aria-hidden="true" className="text-lg leading-none">+</span>
+            Compare: {compare}
+          </button>
+          {openMenu === "compare" && (
+            <ul className="absolute left-0 top-[52px] z-30 w-max min-w-full rounded-xl bg-white py-2 shadow-[0_8px_24px_rgba(38,38,38,0.08)]">
+              {Object.keys(compareOptions).map((option) => (
+                <li key={option}>
+                  <button type="button" onClick={() => { setCompare(option); setOpenMenu(null); }} className="block w-full whitespace-nowrap px-4 py-2.5 text-left text-sm leading-[1.5] text-subtle hover:bg-[#F6F6F6]">
+                    {option}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+        <Menu open={openMenu === "branch"} label={branch} onToggle={() => toggleMenu("branch")} options={branchOptions} onSelect={(value) => { setBranch(value); setOpenMenu(null); }} />
+        <Menu open={openMenu === "channel"} label={channel} onToggle={() => toggleMenu("channel")} options={channelOptions} onSelect={(value) => { setChannel(value); setOpenMenu(null); }} />
+
+        <div className="ml-auto flex items-center gap-3">
+          <span className="inline-flex items-center gap-1.5 rounded-lg bg-white/80 px-2.5 py-1.5 text-[12px] leading-[1.5] text-muted">
+            <span className="size-2 rounded-full bg-success" aria-hidden="true" />
+            Last POS sync: 5 mins ago
+          </span>
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => toggleMenu("export")}
+              aria-expanded={openMenu === "export"}
+              className="inline-flex h-11 items-center gap-2 rounded-xl border border-primary bg-[#F8F6F6] p-3 text-sm font-medium text-primary"
+            >
+              Export
+              <img src="/figma/download.svg" alt="" className="size-[22px] max-w-none" />
+            </button>
+            {openMenu === "export" && (
+              <ul className="absolute right-0 top-[52px] z-30 w-max rounded-xl bg-white py-2 shadow-[0_8px_24px_rgba(38,38,38,0.08)]">
+                {exportOptions.map((option) => (
+                  <li key={option}>
+                    <button type="button" onClick={() => exportReport(option)} className="block w-full whitespace-nowrap px-4 py-2.5 text-left text-sm leading-[1.5] text-subtle hover:bg-[#F6F6F6]">
+                      {option}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </div>
       </div>
 
-      <section className="mt-6 grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-4">
-        {[
-          { label: "Net Sales", value: `SAR ${sar(net)}`, delta: <Delta now={net} before={previousNet} /> },
-          { label: "Invoices", value: count(43500 * scale), delta: <Delta now={43500} before={40200} /> },
-          { label: "Average Invoice", value: `SAR ${(NET_SALES / 43500).toFixed(1)}`, delta: <Delta now={NET_SALES / 43500} before={PREVIOUS_NET / 40200} /> },
-          { label: "Returns & Voids", value: `SAR ${sar(totalReturns * scale)}`, delta: <Delta now={returns.refunded.count + returns.voided.count} before={returns.refunded.prevCount + returns.voided.prevCount} invert /> },
-        ].map((item) => (
-          <article key={item.label} className="flex flex-col gap-1 rounded-[20px] bg-white/80 p-6">
-            <p className="text-[12px] font-medium leading-[1.5] text-muted">{item.label}</p>
-            <p className="text-[22px] font-semibold leading-[1.5] text-ink">{item.value}</p>
-            <p className="text-[12px] leading-[1.5] text-ink">
-              {item.delta} <span className="text-black/50">vs previous period</span>
+      {filters.length > 0 && (
+        <div className="mt-3 flex flex-wrap items-center gap-2 text-[12px] leading-[1.5]">
+          <span className="text-muted">Filtered by:</span>
+          {filters.map((filter) => (
+            <span key={filter.label} className="inline-flex items-center gap-1 rounded-md bg-secondary-soft px-2 py-1 font-medium text-primary">
+              {filter.label}
+              <button type="button" onClick={filter.clear} aria-label={`Remove ${filter.label}`} className="leading-none text-primary/70 hover:text-primary">
+                ×
+              </button>
+            </span>
+          ))}
+          <button type="button" onClick={() => { setChannel("All Channels"); setCategory(null); }} className="font-medium text-secondary hover:underline">
+            Clear all
+          </button>
+        </div>
+      )}
+
+      {loading ? (
+        <SalesSkeleton />
+      ) : noData ? (
+        <EmptyState branch={branch} period={period} />
+      ) : (
+      <>
+      <section className="mt-6 grid grid-cols-1 gap-x-6 gap-y-8 rounded-[20px] bg-white/80 p-6 sm:grid-cols-2 xl:grid-cols-3">
+        {kpis.map((kpi) => (
+          <div key={kpi.label} className="flex flex-col gap-1">
+            <p className="text-sm font-medium leading-[1.5] text-subtle">{kpi.label}</p>
+            <p className="text-[28px] font-semibold leading-[1.3] text-ink">
+              {kpi.value}
+              {kpi.unit && <span className="ml-1.5 text-[12px] font-medium text-muted">{kpi.unit}</span>}
             </p>
-          </article>
+            {deltas && <Change value={deltas[kpi.key]} invert={kpi.invert} label={deltas.label} note={kpi.note} />}
+          </div>
         ))}
       </section>
 
-      <section className="mt-6 grid grid-cols-1 items-start gap-6 md:grid-cols-2 xl:grid-cols-3">
-        <SplitCard title="Sales by Channel" subtitle={subtitle} items={channels} total={net} />
-        <SplitCard title="Sales by Payment Method" subtitle={subtitle} items={payments} total={net} />
-        <SplitCard title="Sales by Category" subtitle={subtitle} items={categories} total={net} />
+      <section className="mt-6 grid grid-cols-1 gap-6 xl:grid-cols-[1.65fr_1fr]">
+        <Card
+          title="Sales Trend"
+          subtitle={`Daily ${metric === "sales" ? "net sales (SAR)" : "orders"} · Nov 2026`}
+          action={
+            <div className="flex gap-1" role="group" aria-label="Trend metric">
+              {[["sales", "Sales"], ["orders", "Orders"]].map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setMetric(key)}
+                  aria-pressed={metric === key}
+                  className={`rounded-lg border px-3 py-1 text-[12px] font-medium leading-[1.5] ${metric === key ? "border-line bg-[#F1F1F1] text-ink" : "border-line bg-white text-subtle"}`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          }
+        >
+          <TrendChart series={trend} unit={metric} />
+        </Card>
+
+        <Card title="By Channel">
+          <Donut rows={channels} total={NET_SALES * scale * categoryShare} active={channel === "All Channels" ? null : channel} onPick={(name) => setChannel(channel === name ? "All Channels" : name)} />
+          <ul className="flex flex-col gap-2.5">
+            {channels.map((row) => (
+              <li key={row.name}>
+                <button
+                  type="button"
+                  onClick={() => setChannel(channel === row.name ? "All Channels" : row.name)}
+                  aria-pressed={channel === row.name}
+                  className={`grid w-full grid-cols-[1fr_auto_40px] items-center gap-3 text-left text-[12px] leading-[1.5] ${channel !== "All Channels" && channel !== row.name ? "opacity-45" : ""}`}
+                >
+                  <span className="inline-flex items-center gap-2 text-ink">
+                    <span className="size-2.5 rounded-full" style={{ backgroundColor: row.color }} />
+                    {row.name}
+                  </span>
+                  <span className="text-ink">{money((NET_SALES * scale * categoryShare * row.share) / 100)} SAR</span>
+                  <span className="text-right text-muted">{row.share}%</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </Card>
       </section>
 
-      <section className="mt-6 grid grid-cols-1 items-start gap-6 xl:grid-cols-[1fr_320px]">
-        <article className="flex min-w-0 flex-col gap-4 rounded-[20px] bg-white/80 p-6">
-          <div>
-            <h2 className="text-sm font-semibold leading-[1.5]">Products</h2>
-            <p className="text-[12px] leading-[1.5] text-black/50">Ranked by sales · change in units sold vs previous period</p>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[620px] border-collapse text-[12px] leading-[1.5]">
+      <section className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <Card title="By Payment Method">
+          <BarList rows={payments} total={net} />
+        </Card>
+        <Card title="By Category">
+          <BarList rows={categories} total={NET_SALES * scale * channelShare} active={category} onPick={(name) => setCategory(category === name ? null : name)} />
+        </Card>
+      </section>
+
+      <section className="mt-6 grid grid-cols-1 gap-8 rounded-[20px] bg-white/80 p-6 xl:grid-cols-[1.2fr_1fr]">
+        <div className="min-w-0">
+          <h2 className="text-sm font-semibold leading-[1.5] text-ink">Branch Sales Breakdown</h2>
+          <div className="mt-4 overflow-x-auto">
+            <table className="w-full min-w-[520px] border-collapse text-left text-[12px] leading-[1.5]">
               <thead>
-                <tr className="border-b border-line text-left text-muted">
-                  <th className="w-10 px-3 py-3 font-medium">#</th>
-                  <th className="px-3 py-3 font-medium">Product</th>
-                  <th className="px-3 py-3 font-medium">Category</th>
-                  {sortHead("units", "Units Sold")}
-                  {sortHead("sales", "Sales (SAR)")}
-                  {sortHead("change", "Change")}
+                <tr className="border-b border-line text-muted">
+                  <th className="py-2.5 pr-3 font-medium">Branch</th>
+                  <th className="px-3 py-2.5 font-medium">Net Sales</th>
+                  <th className="px-3 py-2.5 font-medium">% Share</th>
+                  <th className="px-3 py-2.5 font-medium">Orders</th>
+                  <th className="px-3 py-2.5 font-medium">Avg Ticket</th>
+                  <th className="py-2.5 pl-3 font-medium">vs Last Mo</th>
                 </tr>
               </thead>
               <tbody>
-                {rows.map((item, index) => (
-                  <tr key={item.name} className="border-b border-line/70 last:border-0">
-                    <td className="px-3 py-3 text-muted">{index + 1}</td>
-                    <td className="px-3 py-3 font-medium text-ink">{item.name}</td>
-                    <td className="px-3 py-3 text-subtle">{item.category}</td>
-                    <td className="px-3 py-3 text-right text-ink">{count(item.units)}</td>
-                    <td className="px-3 py-3 text-right text-ink">{sar(item.sales)}</td>
-                    <td className="px-3 py-3 text-right">
-                      <Delta now={item.units} before={item.prevUnits} />
+                {branchRows.map((row) => (
+                  <tr key={row.name} className={`border-b border-line/70 last:border-0 ${row.selected ? "bg-secondary-soft/60" : ""}`}>
+                    <td className="py-3 pr-3 font-medium text-ink">{row.name}</td>
+                    <td className="px-3 py-3 text-ink">{money(row.sales)} SAR</td>
+                    <td className="px-3 py-3 text-ink">{row.share.toFixed(1)}%</td>
+                    <td className="px-3 py-3 text-ink">{money(row.orders)}</td>
+                    <td className="px-3 py-3 text-ink">{row.ticket.toFixed(1)} SAR</td>
+                    <td className="py-3 pl-3">
+                      <span className={`inline-block rounded-full px-2.5 py-0.5 font-medium ${row.change >= 0 ? "bg-success-soft text-success" : "bg-danger text-white"}`}>
+                        {row.change > 0 ? "+" : ""}
+                        {row.change.toFixed(1)}%
+                      </span>
                     </td>
                   </tr>
                 ))}
-                {rows.length === 0 && (
-                  <tr>
-                    <td colSpan={6} className="px-3 py-8 text-center text-muted">No products match "{search}".</td>
-                  </tr>
-                )}
               </tbody>
             </table>
           </div>
-        </article>
+        </div>
 
-        <article className="flex flex-col gap-4 rounded-[20px] bg-white/80 p-6">
-          <div>
-            <h2 className="text-sm font-semibold leading-[1.5]">Returns</h2>
-            <p className="text-[12px] leading-[1.5] text-black/50">{subtitle}</p>
+        <div className="flex min-w-0 flex-col">
+          <h2 className="text-sm font-semibold leading-[1.5] text-ink">Peak Hours &amp; Dayparting</h2>
+          <div className="mt-4 flex h-[150px] items-end justify-between gap-2" role="img" aria-label={`Orders by hour, ${daypart} highlighted`}>
+            {hours.map((hour) => (
+              <div key={hour.label} className="flex h-full flex-1 flex-col items-center justify-end gap-1.5">
+                <span
+                  className="w-full max-w-[22px] rounded-t-[4px] transition-colors"
+                  style={{ height: `${hour.value}%`, backgroundColor: hour.part === daypart ? "#173046" : BLUE }}
+                />
+                <span className="text-[11px] leading-none text-muted">{hour.label}</span>
+              </div>
+            ))}
           </div>
-          {[
-            { label: "Refunded invoices", data: returns.refunded, note: "Deducted from gross sales" },
-            { label: "Voided invoices", data: returns.voided, note: "Cancelled before payment" },
-          ].map(({ label, data, note }) => (
-            <div key={label} className="flex flex-col gap-1 rounded-xl border border-line p-4">
-              <p className="text-[12px] font-medium leading-[1.5] text-muted">{label}</p>
-              <p className="text-[20px] font-semibold leading-[1.5] text-ink">SAR {sar(data.value * scale)}</p>
-              <p className="text-[12px] leading-[1.5] text-ink">
-                {count(data.count * scale)} invoices · <Delta now={data.count} before={data.prevCount} invert />
-              </p>
-              <p className="text-[12px] leading-[1.5] text-black/50">{note}</p>
-            </div>
-          ))}
-          <p className="text-[12px] leading-[1.5] text-black/50">
-            Refunds are {((returns.refunded.value / NET_SALES) * 100).toFixed(1)}% of net sales.
-          </p>
-        </article>
+          <div className="mt-4 flex flex-wrap gap-2">
+            {dayparts.map((part) => (
+              <button
+                key={part.name}
+                type="button"
+                onClick={() => setDaypart(part.name)}
+                aria-pressed={daypart === part.name}
+                className={`rounded-full px-3 py-1 text-[12px] font-medium leading-[1.5] ${daypart === part.name ? "bg-primary text-white" : "bg-secondary-soft text-primary"}`}
+              >
+                {part.name} {part.share}%
+              </button>
+            ))}
+          </div>
+        </div>
       </section>
+
+      <Card
+        className="mt-6"
+        title="Top Selling Items"
+        action={
+          <button type="button" onClick={() => setView("all")} className="text-[12px] font-medium leading-[1.5] text-secondary hover:underline">
+            View All Items
+          </button>
+        }
+      >
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[720px] border-collapse text-left text-[12px] leading-[1.5]">
+            <thead>
+              <tr className="border-b border-line text-muted">
+                <th className="py-2.5 pr-3 font-medium">Item</th>
+                <th className="px-3 py-2.5 font-medium">Units Sold</th>
+                <th className="px-3 py-2.5 font-medium">Net Sales (SAR)</th>
+                <th className="px-3 py-2.5 font-medium">Share of Sales</th>
+                <th className="px-3 py-2.5 font-medium">Avg Price (SAR)</th>
+                <th className="py-2.5 pl-3 font-medium">{deltas ? compare : "Change"}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {visibleItems.map((item, index) => {
+                const share = (item.sales / itemsTotal) * 100;
+                return (
+                  <tr key={item.name} onClick={() => setOpenItem(item)} className="cursor-pointer border-b border-line/70 last:border-0 hover:bg-[#F6F6F6]">
+                    <td className="py-2.5 pr-3">
+                      <button type="button" onClick={(event) => { event.stopPropagation(); setOpenItem(item); }} className="text-left font-semibold text-ink hover:underline">
+                        {index + 1}. {item.name}
+                      </button>
+                      <p className="text-muted">{item.category}</p>
+                    </td>
+                    <td className="px-3 py-2.5 text-ink">{money(item.units)}</td>
+                    <td className="px-3 py-2.5 text-ink">{money(item.sales)}</td>
+                    <td className="px-3 py-2.5">
+                      <ShareBar share={share} max={maxShare} />
+                    </td>
+                    <td className="px-3 py-2.5 text-ink">{item.price.toFixed(1)}</td>
+                    <td className={`py-2.5 pl-3 font-medium ${item.change >= 0 ? "text-success" : "text-danger"}`}>
+                      {item.change > 0 ? "+" : ""}
+                      {item.change.toFixed(1)}%
+                    </td>
+                  </tr>
+                );
+              })}
+              {visibleItems.length === 0 && (
+                <tr>
+                  <td colSpan={6} className="py-8 text-center text-muted">
+                    No items match{search ? ` "${search}"` : " these filters"}.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </Card>
+      </>
+      )}
+
+      {overlays}
     </div>
   );
 }

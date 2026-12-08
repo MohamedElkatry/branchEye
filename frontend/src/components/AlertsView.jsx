@@ -1,375 +1,540 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Button, Drawer, Field, Filter, Icon, Modal, Pill, SearchBox, Tabs, branchFull, downloadCsv, inputClass, useToast } from "./kit";
 
-const feed = [
+// Mock alerts until the backend sends real ones. "Ahmed Ali" plays the
+// signed-in user, so "Assigned to Me" has something to show.
+const ME = "Ahmed Ali";
+const MANAGER = "Tariq Saad";
+const owners = ["Ahmed Ali", "Omar K.", "Sara M.", "Khalid R."];
+const slaOptions = ["2 hours", "4 hours", "8 hours", "24 hours"];
+
+const typeInsights = {
+  "Inventory & Waste": {
+    ai: "Evening chicken prep shows a recurring variance pattern. Over-preparation before the dinner shift may be contributing to reported waste.",
+    factors: ["Duplicate waste entries across shift handovers", "Freezer #2 stock adjustments or temperature issues", "Prep quantities not aligned with evening demand"],
+    plan: ["Reconcile POS waste entries against the inventory log", "Check freezer #2 temperature and stock adjustments", "Compare evening chicken prep with sales demand", "Verify duplicate logs and attach supporting evidence"],
+  },
+  "POS Sync": {
+    ai: "The terminal stopped sending batches right after a router restart. A dropped internet connection is the most likely cause.",
+    factors: ["Branch internet outage or router restart", "Foodics terminal logged out after an update", "Sync queue stuck on a failed transaction"],
+    plan: ["Call the branch to confirm the terminal is online", "Trigger a manual sync from the Foodics console", "Compare the cash drawer total with today's synced sales", "Record the outage window in the branch log"],
+  },
+  "Food Cost": {
+    ai: "Chicken breast prices rose from the main supplier while menu prices stayed the same, pushing the food cost ratio up.",
+    factors: ["Supplier price increase on chicken breast", "Higher portion sizes on the grill line", "Promotions on high-cost items"],
+    plan: ["Compare the last 3 invoices from Al-Watania", "Request quotes from alternative suppliers", "Audit grill portion sizes during peak hours", "Review promotion mix with the menu team"],
+  },
+  Reconciliation: {
+    ai: "One Mada card settlement batch appears in POS but has not been posted to the ERP yet.",
+    factors: ["Settlement batch posted late by the bank", "Manual journal entry missing in ERP", "Refund recorded in POS only"],
+    plan: ["Download the Mada settlement report for the day", "Match each batch against ERP journal entries", "Post the missing entry or attach the bank note", "Re-run reconciliation for the day"],
+  },
+  Sales: {
+    ai: "Weekday dine-in traffic dropped after a nearby competitor opened. Delivery orders held steady.",
+    factors: ["New competitor opened within 1 km", "Lunch promotion ended last week", "Fewer staff on weekday shifts"],
+    plan: ["Compare daily covers with the same weeks last year", "Review weekday staffing against forecast", "Test a lunch offer for two weeks", "Share findings with the area manager"],
+  },
+};
+
+const seed = [
   {
-    id: "waste",
-    type: "Critical",
-    branch: "Riyadh 01",
-    time: "Nov 15, 2026 · 09:30 AM",
+    id: "ALT-101", severity: "Critical", type: "POS Sync", branch: "Dammam 01", assignee: "Omar K.", ago: "3 hours ago", status: "New",
+    title: "No POS sales received from Foodics terminal for 3 consecutive hours",
+    desc: "Last synced transaction was at 10:15 AM (SAR 17,160 today). Verify branch internet connection or trigger manual sync.",
+    impact: "-9,800", detected: "0 transactions since 10:15 AM", threshold: "Sync gap ≤ 60 minutes", source: "Foodics POS Sync Log",
+    period: "Nov 28, 2026 · 10:15 AM – 01:15 PM", captured: "Nov 28, 2026 · 01:15 PM", updated: "Nov 28, 2026 · 01:20 PM",
+  },
+  {
+    id: "ALT-104", severity: "Critical", type: "Inventory & Waste", branch: "Riyadh 01", assignee: ME, ago: "5 hours ago", status: "In Progress",
     title: "Food Waste Exceeded Approved Threshold",
-    body: "Weekly waste cost reached 31,400 SAR (8.4% of net sales), driven by higher kitchen prep variance.",
-    value: "8.4% Actual",
-    target: "Target: ≤ 5.0%",
-    criticalValue: true,
-    detail: {
-      changed: (
-        <>
-          Food waste cost in <span className="font-bold">Riyadh 01</span> reached <span className="font-bold">260,000 SAR</span> this month (52.0% of net sales), exceeding the approved 25.0% threshold by +27.0 percentage points.
-        </>
-      ),
-      impact: "-21,000 SAR",
-      impactNote: "Net operating loss recorded in Riyadh 01 for Nov 2026 due to excessive food waste.",
-      impactCritical: true,
-      evidence: [
-        ["Detected Value", "52.0% (260,000 SAR)", true],
-        ["Approved Threshold", "≤ 25.0% of Net Sales", false],
-        ["Evaluation Period", "Nov 01 – Nov 30, 2026", false],
-      ],
-    },
+    desc: "Food waste reached 52.0% of Net Sales, exceeding the approved ≤ 25.0% threshold by 27.0 percentage points.",
+    impact: "-21,000", detected: "52.0% (260,000 SAR)", threshold: "≤ 25.0% of Net Sales", source: "Foodics POS & Inventory Log",
+    period: "Nov 01 – Nov 30, 2026", captured: "Nov 28, 2026 · 01:45 AM", updated: "Nov 28, 2026 · 03:10 AM",
+    audit: [
+      { label: "Generated", note: "Detected by BranchEye rules engine", time: "Nov 28 · 01:45 AM" },
+      { label: `Assigned to ${ME}`, note: `by ${MANAGER} (SLA: 4h)`, time: "Nov 28 · 02:00 AM" },
+      { label: "Acknowledged", note: `by ${ME}`, time: "Nov 28 · 02:20 AM" },
+      { label: "In Progress", note: `by ${ME}`, time: "Nov 28 · 02:35 AM" },
+      { label: "Progress update", note: `by ${ME}: reconciling waste entries for the evening shift`, time: "Nov 28 · 03:10 AM" },
+    ],
   },
   {
-    id: "weekly-14",
-    type: "Weekly Summary",
-    branch: "All Branches",
-    time: "Nov 14, 2026 · 04:15 PM",
-    title: "Weekly Net Sales",
-    body: "Branch weekly revenue declined by 14.5% following lower weekday dine-in traffic.",
-    value: "-14.5% vs Target",
-    target: "Target: 2,260K SAR",
-    criticalValue: false,
+    id: "ALT-102", severity: "Warning", type: "Food Cost", branch: "Jeddah 01", assignee: ME, ago: "Yesterday", status: "Assigned",
+    title: "Food cost ratio climbed to 33.8% this week",
+    desc: "Above the 31.0% target, driven by a 6.2% increase in chicken breast prices from Al-Watania.",
+    impact: "-14,200", detected: "33.8% of Net Sales", threshold: "≤ 31.0% of Net Sales", source: "ERP Purchase Invoices",
+    period: "Nov 21 – Nov 27, 2026", captured: "Nov 27, 2026 · 11:00 PM", updated: "Nov 28, 2026 · 08:00 AM",
   },
   {
-    id: "margin",
-    type: "Critical",
-    branch: "All Branches",
-    time: "Nov 13, 2026 · 04:15 PM",
-    title: "Consolidated Net Operating Margin Contraction",
-    body: "Total company operating margin dropped by 3.1% across all active branches compared to Q3 average.",
-    value: "20.9% Net Margin",
-    target: "Target: ≥ 24.0%",
-    criticalValue: true,
+    id: "ALT-103", severity: "Warning", type: "Reconciliation", branch: "Riyadh 02", assignee: null, ago: "Yesterday", status: "New",
+    title: "POS vs ERP variance of SAR 6,400 on Nov 27",
+    desc: "Card settlement batch missing from ERP. Match the Mada batch report before closing the day.",
+    impact: "-6,400", detected: "SAR 6,400 unmatched", threshold: "Variance ≤ SAR 500 / day", source: "Foodics POS & ERP Ledger",
+    period: "Nov 27, 2026", captured: "Nov 28, 2026 · 02:00 AM", updated: "Nov 28, 2026 · 02:00 AM",
   },
   {
-    id: "weekly-12",
-    type: "Weekly Summary",
-    branch: "All Branches",
-    time: "Nov 12, 2026 · 04:15 PM",
-    title: "Weekly Net Sales",
-    body: "Weekly net sales reached 1,180K SAR across all branches, trailing the weekly target by 6.3%.",
-    value: "-6.3% vs Target",
-    target: "Target: 1,260K SAR",
-    criticalValue: false,
+    id: "ALT-105", severity: "Critical", type: "Sales", branch: "Riyadh 02", assignee: "Sara M.", ago: "2 days ago", status: "Needs Review",
+    title: "Net sales 18% below forecast for 3 consecutive days",
+    desc: "Weekday dine-in covers dropped while delivery stayed flat. Review staffing and local promotions.",
+    impact: "-32,500", detected: "-18.2% vs forecast", threshold: "Within ±10% of forecast", source: "Foodics POS & Forecast Model",
+    period: "Nov 24 – Nov 26, 2026", captured: "Nov 26, 2026 · 11:30 PM", updated: "Nov 27, 2026 · 04:00 PM",
+    resolution: { by: "Sara M.", cause: "Competitor opening", summary: "Weekday covers fell after a nearby opening; lunch offer approved for a two-week test." },
   },
-];
+  {
+    id: "ALT-098", severity: "Warning", type: "Inventory & Waste", branch: "Jeddah 01", assignee: ME, ago: "Nov 20", status: "Closed",
+    title: "Chicken breast stock below minimum level",
+    desc: "On-hand stock covered 0.8 days against a 2-day minimum. Emergency PR raised and received.",
+    impact: "-2,100", detected: "0.8 days of cover", threshold: "≥ 2.0 days of cover", source: "Inventory Log",
+    period: "Nov 20, 2026", captured: "Nov 20, 2026 · 07:00 AM", updated: "Nov 21, 2026 · 10:00 AM",
+    closure: { by: MANAGER, note: "Emergency PR received and stock restored. Resolution reviewed; alert archived.", time: "Nov 21, 2026 · 10:00 AM" },
+  },
+  {
+    id: "ALT-095", severity: "Critical", type: "POS Sync", branch: "Riyadh 01", assignee: "Omar K.", ago: "Nov 18", status: "Closed",
+    title: "Foodics terminal offline during lunch peak",
+    desc: "Terminal 2 stopped syncing between 12:10 PM and 01:40 PM. Sales were re-synced manually.",
+    impact: "-4,300", detected: "90 minutes without sync", threshold: "Sync gap ≤ 60 minutes", source: "Foodics POS Sync Log",
+    period: "Nov 18, 2026", captured: "Nov 18, 2026 · 01:40 PM", updated: "Nov 18, 2026 · 03:00 PM",
+    closure: { by: MANAGER, note: "Router replaced and all transactions re-synced. Resolution reviewed; alert archived.", time: "Nov 18, 2026 · 03:45 PM" },
+  },
+].map((alert) => ({ ...alert, audit: alert.audit ?? [{ label: "Generated", note: "Detected by BranchEye rules engine", time: alert.captured.replace(", 2026", "") }] }));
 
-const archive = [
-  {
-    id: "archive-oct-14",
-    type: "Weekly Summary",
-    branch: "All Branches",
-    time: "Oct 14, 2026 · 04:15 PM",
-    title: "Weekly Net Sales",
-    body: "Weekly net sales reached 1,180K SAR across all branches, trailing the weekly target by 6.3%.",
-    value: "-6.3% vs Target",
-    target: "Target: 1,260K SAR",
-    criticalValue: false,
-  },
-  {
-    id: "archive-oct-7",
-    type: "Weekly Summary",
-    branch: "All Branches",
-    time: "Oct 7, 2026 · 04:15 PM",
-    title: "Weekly Net Sales",
-    body: "Weekly net sales reached 800K SAR across all branches, trailing the weekly target by 14.5%.",
-    value: "-14.5% vs Target",
-    target: "Target: 1,000K SAR",
-    criticalValue: false,
-  },
-  {
-    id: "archive-waste",
-    type: "Critical",
-    branch: "Riyadh 01",
-    time: "Oct 5, 2026 · 09:30 AM",
-    title: "Food Waste Exceeded Approved Threshold",
-    body: "Weekly waste cost reached 31,400 SAR (8.4% of net sales), driven by higher kitchen prep variance.",
-    value: "8.4% Actual",
-    target: "Target: ≤ 5.0%",
-    criticalValue: true,
-    detail: feed[0].detail,
-  },
-  {
-    id: "archive-margin",
-    type: "Critical",
-    branch: "All Branches",
-    time: "Sep 27, 2026 · 04:15 PM",
-    title: "Consolidated Net Operating Margin Contraction",
-    body: "Total company operating margin dropped by 3.1% across all active branches compared to Q3 average.",
-    value: "20.9% Net Margin",
-    target: "Target: ≥ 24.0%",
-    criticalValue: true,
-  },
-];
+const statusPill = {
+  New: { tone: "dark", label: "New" },
+  Assigned: { tone: "info", label: "Assigned" },
+  "In Progress": { tone: "warning", label: "In Progress" },
+  "Needs Review": { tone: "success", label: "Resolved · Needs Review" },
+  Closed: { tone: "neutral", label: "Closed · Resolved" },
+};
 
-const branches = ["All Branches", "Jeddah 01", "Riyadh 02", "Dammam 01", "Riyadh 01"];
-const types = ["All Types", "Critical", "Weekly Summary"];
+const nowStamp = () => new Date().toLocaleString("en-US", { month: "short", day: "2-digit", hour: "2-digit", minute: "2-digit" }).replace(",", " ·");
 
-function FilterMenu({ label, options, value, onChange }) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef(null);
+function SeverityPill({ severity }) {
+  return <Pill tone={severity === "Critical" ? "danger" : "warning"}>{severity}</Pill>;
+}
 
-  useEffect(() => {
-    if (!open) return undefined;
-    function onPointerDown(event) {
-      if (!ref.current?.contains(event.target)) setOpen(false);
-    }
-    window.addEventListener("pointerdown", onPointerDown);
-    return () => window.removeEventListener("pointerdown", onPointerDown);
-  }, [open]);
-
+function Select({ value, onChange, options }) {
   return (
-    <div ref={ref} className="relative">
-      <button
-        type="button"
-        onClick={() => setOpen((current) => !current)}
-        aria-expanded={open}
-        className={`inline-flex h-9 items-center justify-center gap-2 rounded-xl border border-[#E2DFDF] px-3 text-sm font-medium leading-[1.5] text-[#4E505A] ${open ? "bg-white" : "bg-transparent"}`}
-      >
-        <span className="whitespace-nowrap">{value}</span>
-        <img src="/figma/chevron.svg" alt="" className={`size-[22px] max-w-none ${open ? "rotate-180" : ""}`} />
-      </button>
-      {open && (
-        <ul className="absolute right-0 top-[44px] z-30 w-max min-w-full rounded-xl bg-white py-2 shadow-[0_8px_24px_rgba(38,38,38,0.08)]">
-          {options.map((option) => (
-            <li key={option}>
-              <button
-                type="button"
-                onClick={() => {
-                  onChange(option);
-                  setOpen(false);
-                }}
-                className="block w-full whitespace-nowrap px-4 py-2.5 text-left text-sm leading-[1.5] text-[#4E505A] hover:bg-[#F6F6F6]"
-              >
-                {option}
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
+    <select value={value} onChange={(event) => onChange(event.target.value)} className={`${inputClass} appearance-none bg-[url('/figma/chevron.svg')] bg-[length:20px] bg-[right_12px_center] bg-no-repeat pr-10`}>
+      {options.map((option) => <option key={option}>{option}</option>)}
+    </select>
   );
 }
 
-export default function AlertsView() {
-  const [tab, setTab] = useState("all");
-  const [query, setQuery] = useState("");
-  const [branch, setBranch] = useState("All Branches");
-  const [type, setType] = useState("All Types");
-  const [selected, setSelected] = useState(null);
-  const criticalCount = feed.filter((item) => item.type === "Critical").length;
+const textareaClass = "min-h-[84px] w-full resize-y rounded-xl border border-line bg-white px-3 py-2.5 text-sm text-ink outline-none focus:border-secondary";
 
-  const source = tab === "archive" ? archive : feed;
+export default function AlertsView({ readOnly = false }) {
+  const [alerts, setAlerts] = useState(seed);
+  const [tab, setTab] = useState("open");
+  const [query, setQuery] = useState("");
+  const [severity, setSeverity] = useState("All Severities");
+  const [type, setType] = useState("All Types");
+  const [branch, setBranch] = useState("All Branches");
+  const [who, setWho] = useState("Anyone");
+  const [openMenu, setOpenMenu] = useState(null);
+  const [selectedId, setSelectedId] = useState(null);
+  const [dialog, setDialog] = useState(null); // { kind, id }
+  const [toast, notify] = useToast();
+  const menusRef = useRef(null);
+
+  useEffect(() => {
+    if (!openMenu) return undefined;
+    const close = (event) => !menusRef.current?.contains(event.target) && setOpenMenu(null);
+    window.addEventListener("pointerdown", close);
+    return () => window.removeEventListener("pointerdown", close);
+  }, [openMenu]);
+
+  const open = alerts.filter((alert) => alert.status !== "Closed");
+  const source = tab === "open" ? open : alerts.filter((alert) => alert.status === "Closed");
+  const counts = {
+    critical: open.filter((alert) => alert.severity === "Critical").length,
+    warnings: open.filter((alert) => alert.severity === "Warning").length,
+    mine: open.filter((alert) => alert.assignee === ME).length,
+  };
 
   const rows = useMemo(() => {
     const text = query.trim().toLowerCase();
-    return source.filter((item) => {
-      const matchesBranch = branch === "All Branches" || item.branch === branch;
-      const matchesType = type === "All Types" || item.type === type;
-      const matchesQuery = !text || `${item.title} ${item.body} ${item.branch} ${item.type}`.toLowerCase().includes(text);
-      return matchesBranch && matchesType && matchesQuery;
-    });
-  }, [source, query, branch, type]);
+    return source.filter((alert) =>
+      (severity === "All Severities" || alert.severity === severity) &&
+      (type === "All Types" || alert.type === type) &&
+      (branch === "All Branches" || alert.branch === branch) &&
+      (who === "Anyone" || alert.assignee === ME) &&
+      (!text || `${alert.id} ${alert.title} ${alert.desc} ${alert.branch} ${alert.type}`.toLowerCase().includes(text)));
+  }, [source, query, severity, type, branch, who]);
 
-  useEffect(() => {
-    if (!selected) return undefined;
-    function onKey(event) {
-      if (event.key === "Escape") setSelected(null);
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [selected]);
+  const selected = alerts.find((alert) => alert.id === selectedId);
+  const dialogAlert = dialog && alerts.find((alert) => alert.id === dialog.id);
 
-  function exportFeed() {
-    const lines = [
-      ["Type", "Branch", "Time", "Title", "Detail", "Value", "Target"],
-      ...rows.map((item) => [item.type, item.branch, item.time, item.title, item.body, item.value, item.target]),
-    ];
-    const csv = lines.map((line) => line.map((cell) => `"${cell}"`).join(",")).join("\n");
-    const blob = new Blob([csv], { type: "text/csv" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "alerts.csv";
-    link.click();
-    URL.revokeObjectURL(url);
+  function update(id, changes, entry, message) {
+    setAlerts((list) => list.map((alert) => (alert.id === id ? { ...alert, ...changes, audit: entry ? [...alert.audit, { ...entry, time: nowStamp() }] : alert.audit } : alert)));
+    if (message) notify(message);
   }
 
+  const act = {
+    acknowledge: (id) => update(id, { status: "In Progress", assignee: alerts.find((a) => a.id === id).assignee ?? ME }, { label: "Acknowledged", note: `by ${ME}` }, `${id} acknowledged`),
+    progress: (id) => update(id, { status: "In Progress" }, { label: "In Progress", note: `by ${ME}` }, `${id} marked In Progress`),
+    open: (kind, id) => setDialog({ kind, id }),
+  };
+
+  function confirm(kind, values) {
+    const id = dialog.id;
+    if (kind === "assign") update(id, { assignee: values.owner, status: "Assigned", sla: values.sla }, { label: `Assigned to ${values.owner}`, note: `by ${MANAGER} (SLA: ${values.sla.replace(" hours", "h").replace(" hour", "h")})` }, `${id} assigned to ${values.owner}`);
+    if (kind === "resolve") update(id, { status: "Needs Review", resolution: { by: ME, cause: values.cause, summary: values.summary } }, { label: "Resolution submitted", note: `by ${ME}: ${values.cause}` }, "Resolution sent to the Ops Manager for review");
+    if (kind === "dismiss") update(id, { dismissRequested: true }, { label: "Dismissal requested", note: `by ${ME}: ${values.category}` }, "Dismissal request submitted for review");
+    if (kind === "close") {
+      update(id, { status: "Closed", closure: { by: MANAGER, note: values.note, time: nowStamp() } }, { label: "Closed & archived", note: `by ${MANAGER}` }, `${id} closed and archived`);
+      setSelectedId(null);
+    }
+    if (kind === "reopen") update(id, { status: "In Progress", closure: null, resolution: null }, { label: "Reopened", note: `by ${MANAGER}: ${values.reason}` }, `${id} reopened`);
+    setDialog(null);
+  }
+
+  const filterProps = { openMenu, setOpenMenu };
+
   return (
-    <div className="flex flex-col">
+    <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
-        <div className="flex h-11 items-start gap-6 border-b border-[#E2DFDF]">
-          <button type="button" onClick={() => setTab("all")} className="relative flex h-11 items-center gap-1 px-0.5 pt-[11px] pb-3">
-            <span className={`text-sm font-medium leading-[1.5] ${tab === "all" ? "text-primary" : "text-[#4E505A]"}`}>All Alerts</span>
-            {tab === "all" && <span className="grid size-[22px] min-w-[19px] place-items-center rounded-full bg-[#C4D8E4] px-1.5 text-[12px] font-medium leading-[1.5] text-primary">{criticalCount}</span>}
-            {tab === "all" && <span className="absolute inset-x-0 -bottom-px h-0.5 rounded-sm bg-primary" />}
-          </button>
-          <button type="button" onClick={() => setTab("archive")} className="relative flex h-11 items-center px-0.5 pt-[11px] pb-3 text-sm font-medium leading-[1.5]">
-            <span className={tab === "archive" ? "text-primary" : "text-[#4E505A]"}>Archive</span>
-            {tab === "archive" && <span className="absolute inset-x-0 -bottom-px h-0.5 rounded-sm bg-primary" />}
-          </button>
+        <div role="tablist" className="flex h-11 items-start gap-6 border-b border-line">
+          {[["open", `Open Alerts (${open.length})`], ["archive", "Archive"]].map(([id, label]) => (
+            <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className={`relative h-11 px-0.5 pt-[11px] pb-3 text-sm font-medium leading-[1.5] ${tab === id ? "text-primary" : "text-subtle"}`}>
+              {label}
+              {tab === id && <span className="absolute inset-x-0 -bottom-px h-0.5 rounded-sm bg-primary" />}
+            </button>
+          ))}
         </div>
-        <button type="button" onClick={exportFeed} className="inline-flex h-11 items-center gap-2 rounded-xl border border-primary bg-[#F8F6F6] p-3 text-sm font-medium text-primary">
-          Export Report
-          <img src="/figma/download.svg" alt="" className="size-[22px] max-w-none" />
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Pill tone="danger">{counts.critical} Critical</Pill>
+          <Pill tone="warning">{counts.warnings} Warnings</Pill>
+          <Pill tone="info">Assigned to Me: {counts.mine}</Pill>
+        </div>
       </div>
 
-      <article className="mt-6 flex min-h-0 flex-col justify-between rounded-[20px] border border-[#E2DFDF] bg-white/80 p-4 md:min-h-[765px] md:p-6">
-        <div className="flex flex-col gap-4">
-          <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-4">
-            <h2 className="text-sm font-semibold leading-[1.5]">{tab === "archive" ? "Archive" : "Critical Alerts & Weekly Summary Feed"}</h2>
-            <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center sm:gap-4">
-              <label className="flex h-9 w-full items-center gap-3 overflow-hidden rounded-xl border border-[#E2DFDF] bg-white px-2 sm:w-[198px]">
-                <img src="/figma/search.svg" alt="" className="size-[18px] max-w-none" />
-                <input
-                  value={query}
-                  onChange={(event) => setQuery(event.target.value)}
-                  placeholder="Search"
-                  className="w-full bg-transparent text-sm font-medium leading-[1.5] text-[#4E505A] outline-none placeholder:text-[#4E505A]"
-                />
-              </label>
-              <div className="flex flex-wrap items-center gap-2 sm:gap-4">
-                <FilterMenu label="All Branches" options={branches} value={branch} onChange={setBranch} />
-                <FilterMenu label="All Types" options={types} value={type} onChange={setType} />
-              </div>
-            </div>
-          </div>
+      <div ref={menusRef} className="flex flex-wrap items-center gap-3">
+        <SearchBox value={query} onChange={setQuery} placeholder="Search alerts..." className="w-full sm:w-[260px]" />
+        <Filter id="severity" value={severity} onChange={setSeverity} options={["All Severities", "Critical", "Warning"]} {...filterProps} />
+        <Filter id="type" value={type} onChange={setType} options={["All Types", ...Object.keys(typeInsights)]} {...filterProps} />
+        <Filter id="branch" value={branch} onChange={setBranch} options={["All Branches", "Jeddah 01", "Riyadh 01", "Riyadh 02", "Dammam 01"]} {...filterProps} />
+        <Filter id="who" value={who} onChange={setWho} options={["Anyone", "Assigned to Me"]} {...filterProps} />
+      </div>
 
-          <div className="flex flex-col gap-3">
-            {rows.map((item) => (
-              <article
-                key={item.id}
-                className="flex flex-col gap-4 rounded-xl border border-[#E2DFDF] px-4 py-4 lg:flex-row lg:items-center lg:gap-6 lg:px-5"
-              >
-                <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className={`rounded-lg px-2 py-0.5 text-[12px] font-medium leading-[1.5] ${tab === "archive" ? "bg-[#F6F6F6] text-ink" : item.type === "Critical" ? "bg-[#F7E6E9] text-[#B00020]" : "bg-[#E3ECF2] text-[#32607D]"}`}>
-                      {item.type}
-                    </span>
-                    <span className="rounded-lg bg-[#F6F6F6] px-2 py-0.5 text-[12px] font-medium leading-[1.5] text-[#4E505A]">{item.branch}</span>
-                    <span className="text-[12px] leading-[1.5] text-black/50">{item.time}</span>
-                  </div>
-                  <h3 className="text-sm font-semibold leading-[1.5]">{item.title}</h3>
-                  <p className="text-[12px] leading-[1.5] text-black/50">{item.body}</p>
-                </div>
-                <div className="flex w-full items-center justify-between gap-3 border-t border-[#E2DFDF] pt-3 lg:w-auto lg:justify-start lg:gap-5 lg:border-t-0 lg:pt-0">
-                  <div className="flex min-w-0 flex-col gap-0.5 text-left lg:min-w-[120px] lg:items-end lg:text-right">
-                    <p className={`text-sm font-semibold leading-normal ${tab === "archive" || !item.criticalValue ? "text-ink" : "text-[#B00020]"}`}>{item.value}</p>
-                    <p className="text-[12px] leading-[1.5] text-black/50">{item.target}</p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setSelected(item)}
-                    className="inline-flex h-10 shrink-0 items-center justify-center rounded-xl border border-[#E2DFDF] bg-white px-3 text-sm font-medium leading-[1.5] text-[#4E505A] lg:h-9"
-                  >
-                    View Details
-                  </button>
-                </div>
-              </article>
-            ))}
-            {rows.length === 0 && <p className="py-8 text-center text-sm text-muted">No alerts match this filter.</p>}
+      <div className="flex flex-col gap-3">
+        {rows.map((alert) => <AlertCard key={alert.id} alert={alert} readOnly={readOnly} onOpen={() => setSelectedId(alert.id)} act={act} />)}
+        {rows.length === 0 && (
+          <div className="flex min-h-[360px] flex-col items-center justify-center gap-2 rounded-[20px] bg-white/80 p-10 text-center">
+            <span className="mb-1 grid size-12 place-items-center rounded-full bg-success-soft text-success"><Icon name="check" className="size-6" /></span>
+            <h2 className="text-base font-semibold leading-[1.5] text-ink">{source.length > 0 ? "No alerts match these filters" : tab === "open" ? "No open alerts" : "No archived alerts"}</h2>
+            {source.length === 0 && tab === "open" && <p className="text-[12px] leading-[1.5] text-muted">Checked every hour · All branches operating within normal thresholds</p>}
           </div>
-        </div>
+        )}
+      </div>
 
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 pt-3 pb-1 md:mt-0">
-          <p className="text-[12px] leading-[1.5] text-black/50">Showing {rows.length} of {source.length} alerts</p>
-          <div className="flex items-center gap-2">
-            <span className="grid size-8 place-items-center rounded-lg border-[0.5px] border-[#E2DFDF]">
-              <img src="/figma/arrow-left.svg" alt="" className="size-[22px] max-w-none" />
-            </span>
-            <span className="grid size-8 place-items-center rounded-lg bg-primary text-sm font-medium leading-[1.5] text-white">1</span>
-            <span className="grid size-8 place-items-center rounded-lg border-[0.5px] border-[#E2DFDF]">
-              <img src="/figma/arrow-right.svg" alt="" className="size-[22px] max-w-none" />
-            </span>
-          </div>
-        </div>
-      </article>
-      {selected && <AlertDrawer alert={selected} neutral={tab === "archive"} onClose={() => setSelected(null)} />}
+      {selected && <AlertDrawer alert={selected} readOnly={readOnly} onClose={() => setSelectedId(null)} act={act} onExport={() => { exportAlert(selected); notify(`${selected.id} exported`); }} />}
+      {dialogAlert && <ActionDialog kind={dialog.kind} alert={dialogAlert} onClose={() => setDialog(null)} onConfirm={(values) => confirm(dialog.kind, values)} />}
+      {toast}
     </div>
   );
 }
 
-function fallbackDetail(alert) {
-  return {
-    changed: alert.body,
-    impact: alert.value,
-    impactNote: alert.target,
-    impactCritical: alert.criticalValue || alert.value.startsWith("-"),
-    evidence: [
-      ["Detected Value", alert.value, alert.criticalValue || alert.value.startsWith("-")],
-      ["Approved Threshold", alert.target.replace("Target: ", ""), false],
-      ["Evaluation Period", alert.time.split(" · ")[0], false],
-    ],
-  };
+function exportAlert(alert) {
+  downloadCsv(`${alert.id}.csv`, [
+    ["Field", "Value"],
+    ["Alert", `${alert.id} · ${alert.title}`],
+    ["Severity", alert.severity], ["Status", statusPill[alert.status].label], ["Branch", branchFull(alert.branch)], ["Type", alert.type],
+    ["Assignee", alert.assignee ?? "Unassigned"], ["Estimated Impact (SAR)", alert.impact],
+    ["Detected Value", alert.detected], ["Approved Threshold", alert.threshold], ["Evaluation Period", alert.period],
+    ["Data Source", alert.source], ["Last Updated", alert.updated],
+    ...alert.audit.map((entry) => [`Audit · ${entry.time}`, `${entry.label} ${entry.note}`]),
+  ]);
 }
 
-function AlertDrawer({ alert, neutral = false, onClose }) {
-  const detail = alert.detail ?? fallbackDetail(alert);
+function AlertCard({ alert, readOnly, onOpen, act }) {
+  const stop = (fn) => (event) => { event.stopPropagation(); fn(); };
+  const canWork = !readOnly && (alert.status === "New" || alert.status === "Assigned");
+  return (
+    <article onClick={onOpen} className="flex cursor-pointer flex-col gap-3 rounded-[20px] bg-white/80 p-5 transition hover:bg-white">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <SeverityPill severity={alert.severity} />
+          <Pill tone="neutral">{alert.type}</Pill>
+          {alert.status !== "New" && <Pill tone={statusPill[alert.status].tone}>{statusPill[alert.status].label}</Pill>}
+          <span className="text-[12px] leading-[1.5] text-muted">{branchFull(alert.branch)}</span>
+        </div>
+        <span className="text-[12px] leading-[1.5] text-muted">Assignee: <span className="font-medium text-ink">{alert.assignee ?? "Unassigned"}</span> · {alert.ago}</span>
+      </div>
+      <div>
+        <h3 className="text-sm font-semibold leading-[1.5] text-ink">{alert.title}</h3>
+        <p className="mt-0.5 text-[12px] leading-[1.5] text-muted">{alert.desc}</p>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        {canWork && (
+          <>
+            <Button variant="primary" className="!h-9 !px-3" onClick={stop(() => act.acknowledge(alert.id))}>Acknowledge</Button>
+            <Button variant="ghost" className="!h-9 !px-3" onClick={stop(() => act.progress(alert.id))}>In Progress</Button>
+          </>
+        )}
+        {!readOnly && (alert.status === "New" || alert.status === "Assigned" || alert.status === "In Progress") && (
+          <>
+            <Button variant={alert.status === "In Progress" ? "primary" : "ghost"} className="!h-9 !px-3" onClick={stop(() => act.open("resolve", alert.id))}>Resolve</Button>
+            <button type="button" onClick={stop(() => act.open("dismiss", alert.id))} className="px-2 text-sm font-medium text-muted hover:text-ink">Dismiss</button>
+          </>
+        )}
+        {(readOnly || alert.status === "Needs Review" || alert.status === "Closed") && (
+          <Button variant="ghost" className="!h-9 !px-3" onClick={stop(onOpen)}>{alert.status === "Needs Review" && !readOnly ? "Review" : "View Details"}</Button>
+        )}
+      </div>
+    </article>
+  );
+}
 
-  function exportDetail() {
-    const lines = [alert.title, alert.type, alert.branch, detail.impact, detail.impactNote, ...detail.evidence.map((row) => row.slice(0, 2).join(": "))];
-    const blob = new Blob([lines.join("\n")], { type: "text/plain" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "alert-detail.txt";
-    link.click();
-    URL.revokeObjectURL(url);
-  }
+function AlertDrawer({ alert, readOnly, onClose, act, onExport }) {
+  const [tab, setTab] = useState("Info & AI Insights");
+  const [done, setDone] = useState([]);
+  const insight = typeInsights[alert.type];
+  const pill = statusPill[alert.status];
+
+  const exportBtn = <Button key="export" variant="ghost" icon="download" onClick={onExport}>Export</Button>;
+  const footers = {
+    New: [<Button key="a" variant="primary" onClick={() => act.open("assign", alert.id)}>Assign</Button>, exportBtn],
+    Assigned: [<Button key="a" variant="primary" onClick={() => act.acknowledge(alert.id)}>Acknowledge</Button>, <Button key="r" variant="ghost" onClick={() => act.open("assign", alert.id)}>Reassign</Button>, exportBtn],
+    "In Progress": [
+      <Button key="m" className="!border-0 !bg-success !text-white" onClick={() => act.open("resolve", alert.id)}>Mark Resolved</Button>,
+      <Button key="d" className="!border-danger !bg-white !text-danger" onClick={() => act.open("dismiss", alert.id)}>Dismiss</Button>,
+      <Button key="r" variant="ghost" onClick={() => act.open("assign", alert.id)}>Reassign</Button>,
+      exportBtn,
+    ],
+    "Needs Review": [<Button key="c" variant="primary" onClick={() => act.open("close", alert.id)}>Close &amp; Archive</Button>, <Button key="o" className="!border-danger !bg-white !text-danger" onClick={() => act.open("reopen", alert.id)}>Reopen</Button>, exportBtn],
+    Closed: [<Button key="o" variant="primary" onClick={() => act.open("reopen", alert.id)}>Reopen Alert</Button>, exportBtn],
+  };
+
+  const header = (
+    <div className="flex min-w-0 flex-col gap-1.5">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-[12px] font-medium leading-[1.5] text-muted">#{alert.id}</span>
+        <Pill tone={pill.tone}>{pill.label}</Pill>
+        <SeverityPill severity={alert.severity} />
+      </div>
+      <h2 className="text-base font-semibold leading-[1.5] text-ink">{alert.title}</h2>
+      <p className="text-[12px] leading-[1.5] text-muted">{alert.branch} · {alert.type}</p>
+    </div>
+  );
 
   return (
-    <div className="fixed inset-0 z-50 bg-[rgba(6,6,6,0.4)]" onClick={onClose}>
-      <aside
-        className="absolute top-0 right-0 flex h-full w-full flex-col rounded-tl-[20px] rounded-bl-[20px] bg-white shadow-[-12px_0_35px_rgba(0,0,0,0.05)] sm:w-[480px]"
-        onClick={(event) => event.stopPropagation()}
-      >
-        <div className="flex items-start justify-between gap-4 border-b border-[#E2DFDF] px-6 py-5">
-          <div className="flex min-w-0 flex-col gap-1.5">
-            <h2 className="text-[18px] font-semibold leading-[1.5]">{alert.title}</h2>
-            <div className="flex flex-wrap items-center gap-2">
-              <span className={`rounded-lg px-2 py-0.5 text-[12px] font-medium leading-[1.5] ${neutral ? "bg-[#F6F6F6] text-ink" : alert.type === "Critical" ? "bg-[#F7E6E9] text-[#B00020]" : "bg-[#E3ECF2] text-[#32607D]"}`}>{alert.type}</span>
-              <span className="rounded-lg bg-[#F6F6F6] px-2 py-0.5 text-[12px] font-medium leading-[1.5] text-[#4E505A]">{alert.branch}</span>
-            </div>
+    <Drawer title={alert.title} header={header} onClose={onClose} width={560} footer={readOnly ? exportBtn : footers[alert.status]}>
+      <div className="flex flex-col gap-5">
+        {readOnly && (
+          <div className="rounded-xl bg-[#F4F5F7] px-4 py-3 text-[12px] leading-[1.5] text-subtle">
+            <p><span className="font-semibold text-ink">Handled by:</span> {alert.assignee ?? "Unassigned"}</p>
+            <p>Assigned by: {MANAGER} · CEO read-only view</p>
           </div>
-          <button type="button" onClick={onClose} aria-label="Close" className="grid size-8 shrink-0 place-items-center">
-            <img src="/figma/close.svg" alt="" className="size-7 max-w-none" />
-          </button>
-        </div>
-        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-auto p-6">
-          <section className="flex flex-col gap-4 rounded-2xl p-4">
-            <h3 className="text-sm font-semibold leading-[1.5]">What Changed</h3>
-            <p className="text-sm leading-[1.5] text-[#4E505A]">{detail.changed}</p>
-            <div className="flex flex-col gap-2">
-              <h3 className="text-sm font-medium leading-[1.5]">Net Financial Impact</h3>
-              <p className={`text-[24px] font-semibold leading-[1.5] ${!neutral && detail.impactCritical ? "text-[#B00020]" : "text-ink"}`}>{detail.impact}</p>
-              <p className="text-[12px] leading-[1.5] text-black/50">{detail.impactNote}</p>
-            </div>
-          </section>
-          <section className="flex flex-col gap-2 rounded-xl border border-[#E2DFDF] bg-white p-4">
-            <h3 className="text-sm font-semibold leading-[1.5]">Evidence</h3>
-            {detail.evidence.map(([label, value, critical], index) => (
-              <div key={label} className={`flex min-h-11 items-center justify-between gap-4 py-[11px] ${index < detail.evidence.length - 1 ? "border-b border-[#E2DFDF]" : ""}`}>
-                <span className="text-[12px] leading-[1.5] text-black/50">{label}</span>
-                <span className={`text-right text-sm leading-[1.5] ${!neutral && critical ? "font-semibold text-[#B00020]" : "font-medium text-ink"}`}>{value}</span>
+        )}
+        {alert.status === "Closed" && alert.closure && (
+          <div className="rounded-xl bg-success-soft px-4 py-3 text-[12px] leading-[1.5] text-ink">
+            <p className="font-semibold text-success">Closed by {alert.closure.by}</p>
+            <p className="mt-1">Closure Note: {alert.closure.note}</p>
+          </div>
+        )}
+        {alert.dismissRequested && alert.status !== "Closed" && (
+          <div className="rounded-xl bg-warning-soft px-4 py-3 text-[12px] font-medium leading-[1.5] text-warning">Dismissal request pending review</div>
+        )}
+
+        <Tabs options={["Info & AI Insights", "Action Plan", "Audit Log"]} value={tab} onChange={setTab} label="Alert details" />
+
+        {tab === "Info & AI Insights" && (
+          <>
+            <section className="flex flex-col gap-3">
+              <h3 className="text-sm font-semibold leading-[1.5] text-ink">What Changed &amp; Financial Impact</h3>
+              <p className="text-[12px] leading-[1.5] text-subtle">{alert.desc}</p>
+              <div className="rounded-xl bg-[#FDECEE] px-4 py-3">
+                <p className="text-[12px] font-medium leading-[1.5] text-danger">Estimated Variance Impact</p>
+                <p className="text-2xl font-semibold leading-[1.4] text-danger">{alert.impact} <span className="text-sm">SAR</span></p>
+                <p className="text-[11px] leading-[1.5] text-danger/80">Estimate only · Not a confirmed loss. Validate source records before taking action.</p>
               </div>
-            ))}
+            </section>
+
+            <section className="rounded-xl border border-line">
+              <h3 className="border-b border-line px-4 py-3 text-sm font-semibold leading-[1.5] text-ink">Evidence &amp; Data Details</h3>
+              {[
+                ["Detected Value", alert.detected, true],
+                ["Approved Threshold", alert.threshold],
+                ["Evaluation Period", alert.period],
+                ["Data Captured At", alert.captured],
+                ["Data Source", alert.source],
+                ["Last Updated", alert.updated],
+              ].map(([label, value, strong]) => (
+                <div key={label} className="flex items-center justify-between gap-4 border-b border-line/70 px-4 py-2.5 last:border-0">
+                  <span className="text-[12px] leading-[1.5] text-muted">{label}</span>
+                  <span className={`text-right text-[12px] leading-[1.5] ${strong ? "font-semibold text-danger" : "font-medium text-ink"}`}>{value}</span>
+                </div>
+              ))}
+            </section>
+
+            <section className="rounded-xl bg-[#F3EFFB] px-4 py-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <Icon name="sparkle" className="size-4 text-[#6B4FBB]" />
+                <h3 className="text-sm font-semibold leading-[1.5] text-[#4B3592]">AI Root-Cause Analysis</h3>
+                <span className="rounded-full bg-white px-2 py-0.5 text-[11px] font-medium text-[#6B4FBB]">Hypothesis to Verify</span>
+              </div>
+              <p className="mt-2 text-[12px] leading-[1.5] text-ink">{insight.ai}</p>
+              <p className="mt-2 text-[12px] font-semibold leading-[1.5] text-ink">Possible contributing factors</p>
+              <ul className="mt-1 list-disc pl-5 text-[12px] leading-[1.6] text-subtle">
+                {insight.factors.map((factor) => <li key={factor}>{factor}</li>)}
+              </ul>
+            </section>
+          </>
+        )}
+
+        {tab === "Action Plan" && (
+          <section className="flex flex-col gap-2">
+            <h3 className="text-sm font-semibold leading-[1.5] text-ink">Recommended Action Plan</h3>
+            {insight.plan.map((step) => {
+              const checked = done.includes(step);
+              return (
+                <label key={step} className="flex cursor-pointer items-start gap-3 rounded-xl bg-success-soft/60 px-4 py-3 text-[12px] leading-[1.5] text-ink">
+                  <input type="checkbox" checked={checked} disabled={readOnly} onChange={() => setDone(checked ? done.filter((item) => item !== step) : [...done, step])} className="mt-0.5 size-4 accent-[#1E8E5A]" />
+                  <span className={checked ? "text-muted line-through" : ""}>{step}</span>
+                </label>
+              );
+            })}
+            <p className="text-[11px] leading-[1.5] text-muted">{done.length} of {insight.plan.length} steps done</p>
           </section>
-        </div>
-        <div className="flex h-[76px] items-center justify-end border-t border-[#E2DFDF] px-6 py-4">
-          <button type="button" onClick={exportDetail} className="inline-flex h-11 items-center justify-center rounded-xl border border-[#E2DFDF] px-3 text-sm font-medium text-[#4E505A]">
-            Export
-          </button>
-        </div>
-      </aside>
-    </div>
+        )}
+
+        {tab === "Audit Log" && (
+          <section className="flex flex-col">
+            <h3 className="mb-3 text-sm font-semibold leading-[1.5] text-ink">Audit &amp; Change Log</h3>
+            <ol className="relative flex flex-col gap-4 border-l border-line pl-5">
+              {alert.audit.map((entry, index) => {
+                const current = index === alert.audit.length - 1;
+                return (
+                  <li key={`${entry.label}-${index}`} className="relative">
+                    <span className={`absolute -left-[26px] top-1 size-3 rounded-full border-2 border-white ${current ? "bg-secondary ring-2 ring-secondary/30" : "bg-[#C9CED6]"}`} />
+                    <p className="text-[12px] font-semibold leading-[1.5] text-ink">{entry.label}{current && <span className="ml-2 text-[11px] font-medium text-secondary">Current</span>}</p>
+                    <p className="text-[12px] leading-[1.5] text-muted">{entry.note}</p>
+                    <p className="text-[11px] leading-[1.5] text-muted">{entry.time}</p>
+                  </li>
+                );
+              })}
+            </ol>
+          </section>
+        )}
+      </div>
+    </Drawer>
+  );
+}
+
+function ActionDialog({ kind, alert, onClose, onConfirm }) {
+  const [owner, setOwner] = useState(alert.assignee ?? ME);
+  const [sla, setSla] = useState("4 hours");
+  // Figma's sample text fits the waste alert only; other alerts start empty.
+  const sample = alert.type === "Inventory & Waste";
+  const [text, setText] = useState(!sample ? "" : {
+    assign: "Verify the waste log against POS records and check freezer #2.",
+    resolve: "Duplicate waste entry reconciled against Foodics POS and inventory records. Corrected log attached for verification.",
+    dismiss: "",
+    close: "Reviewed the reconciliation and verified the corrected waste log. Approved for closure and archiving.",
+    reopen: "",
+  }[kind]);
+  const [cause, setCause] = useState("Duplicate waste log");
+  const [category, setCategory] = useState("Duplicate record");
+  const [file, setFile] = useState(sample ? "waste-log-reconciliation.pdf" : "");
+  const [tried, setTried] = useState(false);
+  const required = kind === "dismiss" || kind === "reopen" || kind === "resolve";
+  const missing = required && !text.trim();
+
+  const config = {
+    assign: { title: "Assign / Reassign Alert", confirm: "Confirm Assign" },
+    resolve: { title: "Submit Resolution", confirm: "Submit Resolution" },
+    dismiss: { title: "Dismiss Request", confirm: "Submit Dismissal Request" },
+    close: { title: "Close & Archive", confirm: "Close & Archive" },
+    reopen: { title: "Reopen Alert", confirm: "Confirm Reopen" },
+  }[kind];
+
+  function submit() {
+    setTried(true);
+    if (missing) return;
+    onConfirm({ owner, sla, cause, category, summary: text, note: text, reason: text });
+  }
+
+  const footer = (
+    <>
+      <Button variant="outline" className="!rounded-full !border-line !bg-white !text-ink" onClick={onClose}>Cancel</Button>
+      <Button variant="primary" className="!rounded-full" onClick={submit}>{config.confirm}</Button>
+    </>
+  );
+  const error = tried && missing;
+
+  return (
+    <Modal title={config.title} subtitle={`#${alert.id} · ${alert.branch}`} onClose={onClose} footer={footer} width={560}>
+      <div className="flex flex-col gap-4">
+        {kind === "assign" && (
+          <>
+            <p className="text-sm leading-[1.5] text-subtle">Set the accountable owner and response deadline.</p>
+            <Field label="Owner*"><Select value={owner} onChange={setOwner} options={owners} /></Field>
+            <Field label="SLA*"><Select value={sla} onChange={setSla} options={slaOptions} /></Field>
+            <Field label="Instructions"><textarea value={text} onChange={(event) => setText(event.target.value)} className={textareaClass} /></Field>
+          </>
+        )}
+
+        {kind === "resolve" && (
+          <>
+            <Field label="Root Cause*"><Select value={cause} onChange={setCause} options={["Duplicate waste log", "Equipment failure", "Supplier price change", "Data sync issue", "Competitor opening", "Other"]} /></Field>
+            <Field label="Summary*"><textarea value={text} onChange={(event) => setText(event.target.value)} className={`${textareaClass} ${error ? "!border-danger" : ""}`} /></Field>
+            {error && <p className="-mt-3 text-[12px] text-danger">Resolution summary is required</p>}
+            <Field label="Evidence">
+              <span className={`${inputClass} flex cursor-pointer items-center bg-[#F6F6F6]`}>
+                {file || "Attach a file"}
+                <input type="file" className="sr-only" onChange={(event) => setFile(event.target.files?.[0]?.name ?? file)} />
+              </span>
+            </Field>
+            <p className="rounded-xl bg-[#F4F5F7] px-4 py-3 text-[12px] leading-[1.5] text-subtle">Sent to the Ops Manager for review. The alert stays open until the resolution is approved.</p>
+          </>
+        )}
+
+        {kind === "dismiss" && (
+          <>
+            <p className="text-sm leading-[1.5] text-subtle">Request dismissal only when the alert is invalid or duplicated. The request is subject to review.</p>
+            <Field label="Category*"><Select value={category} onChange={setCategory} options={["Duplicate record", "False positive", "Data source error", "Expected seasonal change"]} /></Field>
+            <Field label="Reason*">
+              <textarea value={text} onChange={(event) => setText(event.target.value)} placeholder="Explain why this alert should be dismissed." aria-invalid={error} className={`${textareaClass} ${error ? "!border-danger" : ""}`} />
+            </Field>
+            {error && <p className="-mt-3 text-[12px] text-danger">Dismissal reason is required</p>}
+          </>
+        )}
+
+        {kind === "close" && (
+          <>
+            <div className="rounded-xl bg-success-soft px-4 py-3 text-sm leading-[1.5] text-ink">
+              <p className="font-semibold">Resolution submitted by {alert.resolution?.by ?? alert.assignee ?? ME}</p>
+              <p className="mt-1">Root Cause: {alert.resolution?.cause ?? "Duplicate waste log"}</p>
+              <p>Summary: {alert.resolution?.summary ?? "Duplicate entry reconciled against POS and inventory records; supporting evidence attached."}</p>
+            </div>
+            <Field label="Closure Note"><textarea value={text} onChange={(event) => setText(event.target.value)} className={textareaClass} /></Field>
+            <p className="text-[12px] leading-[1.5] text-muted">The full audit trail and evidence remain available in the archive.</p>
+          </>
+        )}
+
+        {kind === "reopen" && (
+          <>
+            {alert.closure ? (
+              <div className="rounded-xl bg-[#F4F5F7] px-4 py-3 text-sm leading-[1.5] text-ink">
+                <p className="font-semibold">Previous closure</p>
+                <p className="mt-1">Closed · Resolved</p>
+                <p>Closed by {alert.closure.by} · {alert.closure.time}</p>
+                <p>Closure Note: {alert.closure.note}</p>
+              </div>
+            ) : (
+              <div className="rounded-xl bg-[#F4F5F7] px-4 py-3 text-sm leading-[1.5] text-ink">
+                <p className="font-semibold">Submitted resolution</p>
+                <p className="mt-1">{alert.resolution?.cause} · by {alert.resolution?.by}</p>
+              </div>
+            )}
+            <Field label="Reopening Reason*">
+              <textarea value={text} onChange={(event) => setText(event.target.value)} placeholder="New discrepancies were found during the follow-up inventory reconciliation." aria-invalid={error} className={`${textareaClass} ${error ? "!border-danger" : ""}`} />
+            </Field>
+            {error && <p className="-mt-3 text-[12px] text-danger">Reopening reason is required</p>}
+            <p className="text-[12px] leading-[1.5] text-muted">A reopening reason is mandatory and will be recorded in the audit trail.</p>
+          </>
+        )}
+      </div>
+    </Modal>
   );
 }
