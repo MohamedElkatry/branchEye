@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { branches } from "../dashboardData";
-import { Button, Card, Filter, KpiCard, Pill, downloadCsv, money, useToast } from "./kit";
+import { Button, Card, Filter, KpiCard, Pill, branchFull, downloadCsv, money, useToast } from "./kit";
 
 // Mock AI insights until the insights service exists.
 const initialInsights = [
@@ -110,7 +110,7 @@ export default function InsightsView({ period, periods, branch, setPeriod, setBr
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <Pill tone={typeTone[item.type]}>{item.type}</Pill>
                 <span className="text-[12px] text-muted">
-                  {item.branch === "All branches" ? "All Branches" : item.branch} · {item.when}
+                  {item.branch === "All branches" ? "All Branches" : branchFull(item.branch)} · {item.when}
                 </span>
               </div>
               <h3 className="text-sm font-semibold leading-[1.5] text-ink">{item.title}</h3>

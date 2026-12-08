@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { branches } from "../dashboardData";
-import { Bars, Button, Card, Filter, KpiCard, Legend, Pill, Table, downloadCsv, td, tr, useToast } from "./kit";
+import { Bars, Button, Card, Filter, KpiCard, Legend, Pill, Table, branchFull, downloadCsv, td, tr, useToast } from "./kit";
 
 // Mock data until POS hourly data arrives.
 const HOURS = ["12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "00", "01"];
@@ -30,10 +30,10 @@ const byHour = [
 ];
 
 const comparison = [
-  { branch: "Jeddah 01", peak: "9:00 – 10:00 PM", orders: 342, prep: 12.8, staff: 11, rec: "Add 2 Staff" },
-  { branch: "Riyadh 02", peak: "9:30 – 10:30 PM", orders: 298, prep: 10.2, staff: 12, rec: "Optimal" },
-  { branch: "Dammam 01", peak: "8:30 – 9:30 PM", orders: 274, prep: 11.9, staff: 9, rec: "Add 2 Staff" },
-  { branch: "Riyadh 01", peak: "9:00 – 10:00 PM", orders: 216, prep: 9.8, staff: 10, rec: "Optimal" },
+  { branch: "Riyadh 01", peak: "9:00 – 10:00 PM", orders: 342, prep: 12.8, staff: 11, rec: "Add 2 Staff" },
+  { branch: "Jeddah 01", peak: "9:30 – 10:30 PM", orders: 298, prep: 10.2, staff: 12, rec: "Optimal" },
+  { branch: "Riyadh 02", peak: "8:30 – 9:30 PM", orders: 274, prep: 11.9, staff: 9, rec: "Add 2 Staff" },
+  { branch: "Dammam 01", peak: "9:00 – 10:00 PM", orders: 216, prep: 9.8, staff: 10, rec: "Optimal" },
 ];
 
 const dayOptions = ["All Days", "Weekdays", "Weekends", ...DAYS];
@@ -113,7 +113,7 @@ export default function PeakHoursView({ period, periods, branch, setPeriod, setB
         <Table head={["Branch", "Peak Hour", "Peak Orders", "Prep Time", "Staff on Shift", "Recommendation"]} minWidth={720}>
           {rows.map((row) => (
             <tr key={row.branch} className={tr}>
-              <td className={`${td} font-medium`}>{row.branch}</td>
+              <td className={`${td} whitespace-nowrap font-medium`}>{branchFull(row.branch)}</td>
               <td className={td}>{row.peak}</td>
               <td className={td}>{row.orders}</td>
               <td className={td}>{row.prep.toFixed(1)} min</td>

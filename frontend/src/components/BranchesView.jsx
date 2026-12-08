@@ -3,10 +3,10 @@ import { Banner, Button, Card, Filter, InfoRows, KpiCard, Pill, SearchBox, Table
 
 // Mock branch directory until the ERP/POS master data arrives.
 export const directory = [
-  { name: "Jeddah 01", district: "Al Rawdah", city: "Jeddah", manager: "Nora S.", hours: "11a – 2a", status: "Open", lastSync: "1m ago", today: 58910, address: "Prince Sultan Rd, Al Rawdah, Jeddah", phone: "+966 12 664 2201", pos: "Foodics", erp: "BR-JED-01", opened: "06/2021", staff: 26, x: 22, y: 58 },
-  { name: "Riyadh 02", district: "Hittin", city: "Riyadh", manager: "Tariq H.", hours: "12p – 1a", status: "Open", lastSync: "4m ago", today: 31150, address: "Takhassusi St, Hittin, Riyadh", phone: "+966 11 482 7714", pos: "Foodics", erp: "BR-RYD-02", opened: "01/2022", staff: 21, x: 55, y: 62 },
-  { name: "Dammam 01", district: "Al Faisaliyah", city: "Dammam", manager: "Omar K.", hours: "11a – 12a", status: "Sync Issue", lastSync: "3h ago", today: 17360, address: "King Fahd Rd, Al Faisaliyah, Dammam", phone: "+966 13 847 9910", pos: "Foodics", erp: "BR-DMM-01", opened: "03/2023", staff: 18, x: 80, y: 40 },
-  { name: "Riyadh 01", district: "Al Olaya", city: "Riyadh", manager: "Fahad A.", hours: "11a – 1a", status: "Open", lastSync: "2m ago", today: 24000, address: "Olaya St, Al Olaya, Riyadh", phone: "+966 11 205 3390", pos: "Foodics", erp: "BR-RYD-01", opened: "09/2020", staff: 16, x: 50, y: 42 },
+  { name: "Riyadh 01", district: "Al Olaya", city: "Riyadh", manager: "Fahad A.", hours: "11a – 1a", status: "Open", lastSync: "2m ago", today: 44200, address: "Olaya St, Al Olaya, Riyadh", phone: "+966 11 205 3390", pos: "Foodics", erp: "BR-RYD-01", opened: "09/2020", staff: 16, x: 50, y: 42 },
+  { name: "Jeddah 01", district: "Al Rawdah", city: "Jeddah", manager: "Noura S.", hours: "11a – 2a", status: "Open", lastSync: "1m ago", today: 38910, address: "Prince Sultan Rd, Al Rawdah, Jeddah", phone: "+966 12 664 2201", pos: "Foodics", erp: "BR-JED-01", opened: "06/2021", staff: 26, x: 22, y: 58 },
+  { name: "Riyadh 02", district: "Hittin", city: "Riyadh", manager: "Tariq M.", hours: "12p – 1a", status: "Open", lastSync: "4m ago", today: 31150, address: "Takhassusi St, Hittin, Riyadh", phone: "+966 11 482 7714", pos: "Foodics", erp: "BR-RYD-02", opened: "01/2022", staff: 21, x: 55, y: 62 },
+  { name: "Dammam 01", district: "Al Faisaliyah", city: "Dammam", manager: "Omar K.", hours: "11a – 12a", status: "Sync Issue", lastSync: "3h ago", today: 17160, address: "King Fahd Rd, Al Faisaliyah, Dammam", phone: "+966 13 847 9910", pos: "Foodics", erp: "BR-DMM-01", opened: "03/2023", staff: 18, x: 80, y: 40 },
 ];
 
 export default function BranchesView({ openMenu, setOpenMenu, menusRef, onOpenPerformance }) {
@@ -26,6 +26,7 @@ export default function BranchesView({ openMenu, setOpenMenu, menusRef, onOpenPe
   });
   const current = directory.find((item) => item.name === selected);
   const issues = directory.filter((item) => item.status !== "Open");
+  const cell = `${td} whitespace-nowrap`;
   const label = (item) => `${item.name} - ${item.district}`;
 
   function exportCsv() {
@@ -51,21 +52,21 @@ export default function BranchesView({ openMenu, setOpenMenu, menusRef, onOpenPe
         <KpiCard label="Today's Sales" prefix="SAR" value={money(directory.reduce((sum, item) => sum + item.today, 0))} icon="cash" note="▲ 5.1% vs same day last week" tone="up" />
       </section>
 
-      <section className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[1.9fr_1fr]">
+      <section className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[2.6fr_1fr]">
         <Card title="Branches List">
-          <Table head={["Branch", "City", "Manager", "Hours", "Status", "Last Sync", "Today's Sales", "Details"]} minWidth={720}>
+          <Table head={["Branch", "City", "Manager", "Hours", "Status", "Last Sync", "Today's Sales", "Details"]} minWidth={0}>
             {rows.map((item) => (
               <tr key={item.name} className={`${tr} ${item.name === selected ? "bg-secondary-soft/50" : ""}`}>
-                <td className={`${td} font-medium`}>{label(item)}</td>
-                <td className={td}>{item.city}</td>
-                <td className={td}>{item.manager}</td>
-                <td className={td}>{item.hours}</td>
-                <td className={td}>
+                <td className={`${cell} font-medium`}>{label(item)}</td>
+                <td className={cell}>{item.city}</td>
+                <td className={cell}>{item.manager}</td>
+                <td className={cell}>{item.hours}</td>
+                <td className={cell}>
                   <Pill tone={item.status === "Open" ? "success" : "danger"}>{item.status}</Pill>
                 </td>
-                <td className={td}>{item.lastSync}</td>
-                <td className={td}>SAR {money(item.today)}</td>
-                <td className={td}>
+                <td className={cell}>{item.lastSync}</td>
+                <td className={cell}>SAR {money(item.today)}</td>
+                <td className={cell}>
                   <button type="button" onClick={() => setSelected(item.name)} className="font-medium text-secondary hover:underline">
                     View
                   </button>

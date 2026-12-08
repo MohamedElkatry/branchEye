@@ -47,7 +47,7 @@ const categoryOptions = ["All Categories", ...new Set(menu.map((item) => item.ca
 function Matrix({ items }) {
   const maxSold = Math.max(...items.map((item) => item.sold));
   return (
-    <div className="relative h-[230px] rounded-xl border border-line" role="img" aria-label="Menu matrix: popularity against profitability">
+    <div className="relative h-full min-h-[230px] rounded-xl border border-line" role="img" aria-label="Menu matrix: popularity against profitability">
       <span className="absolute inset-y-0 left-1/2 border-l border-line" />
       <span className="absolute inset-x-0 top-1/2 border-t border-line" />
       <span className="absolute left-2 top-2 text-[11px] font-medium text-warning">Puzzles ?</span>
@@ -123,7 +123,8 @@ export default function MenuEngineeringView({ period, periods, branch, setPeriod
             </div>
           }
         >
-          <Table head={["Item", "Category", "Price", "Cost", "Margin %", "Sold Qty", "Classification"]} minWidth={620}>
+          <div className="max-h-[244px] overflow-y-auto">
+          <Table head={["Item", "Category", "Price", "Cost", "Margin %", "Sold Qty", "Classification"]} minWidth={580}>
             {rows.map((item) => {
               const kind = classify(item);
               return (
@@ -150,9 +151,10 @@ export default function MenuEngineeringView({ period, periods, branch, setPeriod
               </tr>
             )}
           </Table>
+          </div>
         </Card>
 
-        <Card title="Menu Matrix" action={<span className="text-[12px] text-muted">Popularity vs Profitability</span>}>
+        <Card title="Menu Matrix" action={<span className="text-[12px] text-muted">Popularity vs Profitability</span>} bodyClassName="flex-1">
           <Matrix items={inCategory} />
         </Card>
       </section>

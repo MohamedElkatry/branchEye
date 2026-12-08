@@ -201,13 +201,13 @@ function useEscape(onClose) {
   }, [onClose]);
 }
 
-export function Modal({ title, subtitle, onClose, children, footer, width = 520 }) {
+export function Modal({ title, subtitle, onClose, children, footer, width = 520, plain = false }) {
   useEscape(onClose);
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <button type="button" aria-label="Close" onClick={onClose} className="absolute inset-0 bg-[#3C4A5A]/40" />
       <div role="dialog" aria-modal="true" aria-label={title} className="relative flex max-h-[90vh] w-full flex-col overflow-hidden rounded-[20px] bg-white shadow-[0_16px_40px_rgba(38,38,38,0.16)]" style={{ maxWidth: width }}>
-        <div className="flex items-start justify-between gap-3 border-b border-line px-6 py-4">
+        <div className={`flex items-start justify-between gap-3 px-6 ${plain ? "pt-6 pb-1" : "border-b border-line py-4"}`}>
           <div>
             <h2 className="text-base font-semibold leading-[1.5] text-ink">{title}</h2>
             {subtitle && <p className="text-[12px] leading-[1.5] text-muted">{subtitle}</p>}
@@ -217,7 +217,7 @@ export function Modal({ title, subtitle, onClose, children, footer, width = 520 
           </button>
         </div>
         <div className="flex-1 overflow-y-auto px-6 py-5">{children}</div>
-        {footer && <div className="flex justify-end gap-3 border-t border-line px-6 py-4">{footer}</div>}
+        {footer && <div className={`flex justify-end gap-3 px-6 ${plain ? "pt-1 pb-6" : "border-t border-line py-4"}`}>{footer}</div>}
       </div>
     </div>
   );

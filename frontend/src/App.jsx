@@ -22,7 +22,7 @@ import PerformanceView from "./components/PerformanceView";
 import ReportsView from "./components/ReportsView";
 import SalesView from "./components/SalesView";
 import SettingsView from "./components/SettingsView";
-import { pages, sections } from "./auth/pages";
+import { navIcons, pages, sections } from "./auth/pages";
 import {
   alerts,
   branches,
@@ -45,16 +45,11 @@ const alertTabs = [
   { id: "Weekly Alerts", label: "Weekly Alrets" },
 ];
 
-function NavIcon({ src }) {
+function NavIcon({ id }) {
   return (
-    <span
-      aria-hidden="true"
-      className="size-6 shrink-0 bg-current"
-      style={{
-        WebkitMask: `url(${src}) center / contain no-repeat`,
-        mask: `url(${src}) center / contain no-repeat`,
-      }}
-    />
+    <svg viewBox="0 0 24 24" className="size-6 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d={navIcons[id]} />
+    </svg>
   );
 }
 
@@ -275,7 +270,7 @@ export default function App() {
                     sidebarCollapsed ? "w-10 justify-center px-0" : "w-full"
                   } ${active ? "bg-[#E3ECF2] text-primary" : "text-[#4E505A] hover:bg-[#F6F6F6]"}`}
                 >
-                  <NavIcon src={item.icon} />
+                  <NavIcon id={item.id} />
                   {!sidebarCollapsed && <span className="min-w-0">{item.label}</span>}
                 </button>
               );
@@ -296,7 +291,7 @@ export default function App() {
               sidebarCollapsed ? "justify-center" : "px-6"
             } ${settingsOpen ? "bg-[#E3ECF2] text-primary" : "text-[#4E505A] hover:bg-[#F6F6F6]"}`}
           >
-            <NavIcon src="/figma/nav-settings.svg" />
+            <NavIcon id="settings" />
             {!sidebarCollapsed && "Settings"}
           </button>
           <button

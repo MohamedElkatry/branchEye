@@ -1,26 +1,24 @@
 import { useRef, useState } from "react";
 import Menu from "./Menu";
+import { branchFull } from "./kit";
 import { formatNumber, performanceRows } from "../dashboardData";
 
 // Monthly net-sales targets per branch. Mock storage in localStorage until the
 // backend exists.
-const STORAGE_KEY = "brancheye.budgets";
+const STORAGE_KEY = "brancheye.budgets.v2";
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const branchNames = performanceRows.map((row) => row.name);
+const branchNames = performanceRows.map((row) => row.name).sort();
 const thisYear = new Date().getFullYear();
 const years = [thisYear - 1, thisYear, thisYear + 1].map(String);
 
-// Ramadan/Eid and summer move sales, so the starting targets are not flat.
-const season = [0.95, 0.9, 1.05, 0.95, 1.0, 0.92, 0.88, 0.9, 1.0, 1.02, 1.0, 1.08];
+// Starting targets from the Figma "Budgets" frame (flat per month).
+const figmaMonthly = { "Dammam 01": 600000, "Jeddah 01": 1100000, "Riyadh 01": 1350000, "Riyadh 02": 900000 };
 
 function defaultYear() {
-  const result = {};
-  for (const row of performanceRows) {
-    const monthly = row.salesSar / (row.budget / 100);
-    result[row.name] = season.map((factor) => Math.round((monthly * factor) / 10000) * 10000);
-  }
-  return result;
+  return Object.fromEntries(branchNames.map((name) => [name, MONTHS.map(() => figmaMonthly[name] ?? 0)]));
 }
+
+const inK = (value) => (value ? `${formatNumber(Math.round(value / 1000))}K` : "");
 
 function loadAll() {
   try {
@@ -101,7 +99,8 @@ export default function BudgetsView({ openMenu, setOpenMenu, menusRef }) {
   }
 
   function setCell(name, month, text) {
-    const value = Number(text.replace(/[^\d]/g, "")) || 0;
+    // Cells show thousands ("600K"), so typed digits are thousands too.
+    const value = (Number(text.replace(/[^\d]/g, "")) || 0) * 1000;
     setDraft((current) => ({ ...current, [name]: current[name].map((old, index) => (index === month ? value : old)) }));
     setMessage(null);
   }
@@ -134,32 +133,24 @@ export default function BudgetsView({ openMenu, setOpenMenu, menusRef }) {
   const monthTotals = MONTHS.map((_, month) => sum(branchNames.map((name) => draft[name][month])));
   const grandTotal = sum(monthTotals);
 
+  const button = "inline-flex h-11 items-center gap-2 rounded-xl border border-primary bg-[#F8F6F6] px-3 text-sm font-medium text-primary hover:bg-white";
+
   return (
     <div className="flex flex-col">
       <div ref={menusRef} className="flex flex-wrap items-center gap-4">
-        <Menu
-          open={openMenu === "year"}
-          label={`Budget Year ${year}`}
-          onToggle={() => setOpenMenu(openMenu === "year" ? null : "year")}
-          options={years}
-          onSelect={chooseYear}
-        />
+        <Menu open={openMenu === "year"} label={year} onToggle={() => setOpenMenu(openMenu === "year" ? null : "year")} options={years} onSelect={chooseYear} />
+        <p className="text-[12px] leading-[1.5] text-muted">Monthly net sales target per branch in SAR (excl. VAT)</p>
         <div className="ml-auto flex flex-wrap items-center gap-3">
-          <button type="button" onClick={downloadTemplate} className="inline-flex h-11 items-center gap-2 rounded-xl border border-[#E2DFDF] bg-[#F8F6F6] p-3 text-sm font-medium text-[#4E505A]">
-            Download Template
+          <button type="button" onClick={downloadTemplate} className={button}>
+            Download Excel
             <img src="/figma/download.svg" alt="" className="size-[22px] max-w-none" />
           </button>
-          <button type="button" onClick={() => fileRef.current?.click()} className="inline-flex h-11 items-center gap-2 rounded-xl border border-primary bg-[#F8F6F6] p-3 text-sm font-medium text-primary">
-            Upload Filled Sheet
+          <button type="button" onClick={() => fileRef.current?.click()} className={button}>
+            Upload Excel
             <img src="/figma/download.svg" alt="" className="size-[22px] max-w-none rotate-180" />
           </button>
           <input ref={fileRef} type="file" accept=".csv,text/csv" className="hidden" onChange={upload} />
-          <button
-            type="button"
-            onClick={save}
-            disabled={!dirty}
-            className="inline-flex h-11 items-center rounded-xl bg-primary px-4 text-sm font-medium text-white hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-40"
-          >
+          <button type="button" onClick={save} disabled={!dirty} className="inline-flex h-11 items-center rounded-xl bg-primary px-4 text-sm font-medium text-white hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-60">
             Save Changes
           </button>
         </div>
@@ -172,54 +163,45 @@ export default function BudgetsView({ openMenu, setOpenMenu, menusRef }) {
       )}
 
       <article className="mt-6 rounded-[20px] bg-white/80 p-6">
-        <div className="flex flex-wrap items-baseline justify-between gap-3">
-          <div>
-            <h2 className="text-sm font-semibold leading-[1.5]">Monthly Net Sales Targets (SAR)</h2>
-            <p className="text-[12px] leading-[1.5] text-black/50">One row per branch, one column per month. Click a cell to edit.</p>
-          </div>
-          <p className="text-[12px] leading-[1.5] text-black/50">
-            {year} total: <span className="text-[18px] font-semibold text-ink">SAR {formatNumber(grandTotal)}</span>
-            {dirty && <span className="ml-3 rounded-lg bg-[#FFF5E6] px-2 py-0.5 text-[#BF7200]">Unsaved changes</span>}
-          </p>
-        </div>
+        <h2 className="text-sm font-semibold leading-[1.5]">{year} Monthly Branch Targets (SAR)</h2>
         <div className="mt-4 overflow-x-auto">
-          <table className="border-separate border-spacing-0 text-left text-sm">
+          <table className="w-full border-collapse text-left text-[12px]">
             <thead>
-              <tr className="text-[12px] font-medium text-black/50">
-                <th className="sticky left-0 z-10 h-10 min-w-[120px] border-b border-[#E2DFDF] bg-white pr-3 font-medium">Branch</th>
+              <tr className="border-b border-line text-muted">
+                <th className="h-10 pr-3 font-medium">Branch</th>
                 {MONTHS.map((month) => (
-                  <th key={month} className="h-10 border-b border-[#E2DFDF] px-1.5 font-medium">{month}</th>
+                  <th key={month} className="h-10 px-1 text-center font-medium">{month}</th>
                 ))}
-                <th className="h-10 border-b border-l border-[#E2DFDF] px-3 text-sm font-semibold text-ink">Year Total</th>
+                <th className="h-10 pl-3 text-right font-medium">Annual Total</th>
               </tr>
             </thead>
             <tbody>
               {branchNames.map((name) => (
-                <tr key={name}>
-                  <td className="sticky left-0 z-10 h-[52px] bg-white pr-3 font-semibold">{name}</td>
+                <tr key={name} className="border-b border-line/70">
+                  <td className="h-[52px] whitespace-nowrap pr-3 font-medium text-ink">{branchFull(name)}</td>
                   {draft[name].map((value, month) => (
-                    <td key={MONTHS[month]} className="h-[52px] px-1.5">
+                    <td key={MONTHS[month]} className="h-[52px] px-1">
                       <input
                         type="text"
                         inputMode="numeric"
-                        aria-label={`${name} ${MONTHS[month]} ${year} target`}
-                        value={value ? formatNumber(value) : ""}
-                        placeholder="0"
+                        aria-label={`${name} ${MONTHS[month]} ${year} target (thousands)`}
+                        value={inK(value)}
+                        placeholder="0K"
                         onChange={(event) => setCell(name, month, event.target.value)}
                         onFocus={(event) => event.target.select()}
-                        className="h-9 w-[96px] rounded-lg border border-[#E2DFDF] bg-white px-2 text-right tabular-nums outline-none focus:border-primary"
+                        className="h-8 w-[60px] rounded-lg border border-line bg-white text-center tabular-nums text-ink outline-none focus:border-primary"
                       />
                     </td>
                   ))}
-                  <td className="h-[52px] whitespace-nowrap border-l border-[#E2DFDF] px-3 text-right font-semibold tabular-nums">{formatNumber(sum(draft[name]))}</td>
+                  <td className="h-[52px] whitespace-nowrap pl-3 text-right font-medium tabular-nums text-ink">SAR {formatNumber(sum(draft[name]))}</td>
                 </tr>
               ))}
-              <tr className="text-[12px]">
-                <td className="sticky left-0 z-10 h-[52px] border-t border-[#E2DFDF] bg-white pr-3 text-sm font-semibold">Total</td>
+              <tr>
+                <td className="h-[52px] pr-3 font-semibold text-secondary">Total Network</td>
                 {monthTotals.map((total, month) => (
-                  <td key={MONTHS[month]} className="h-[52px] whitespace-nowrap border-t border-[#E2DFDF] px-1.5 text-right font-medium tabular-nums">{formatNumber(total)}</td>
+                  <td key={MONTHS[month]} className="h-[52px] px-1 text-center font-semibold tabular-nums text-secondary">{inK(total)}</td>
                 ))}
-                <td className="h-[52px] whitespace-nowrap border-l border-t border-[#E2DFDF] px-3 text-right text-sm font-semibold tabular-nums">{formatNumber(grandTotal)}</td>
+                <td className="h-[52px] whitespace-nowrap pl-3 text-right font-semibold tabular-nums text-secondary">SAR {formatNumber(grandTotal)}</td>
               </tr>
             </tbody>
           </table>

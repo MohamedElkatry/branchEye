@@ -192,12 +192,11 @@ export default function AlertsView({ readOnly = false }) {
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div role="tablist" className="flex h-11 items-start gap-6 border-b border-line">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div role="tablist" className="flex items-center gap-1 rounded-full bg-white p-1">
           {[["open", `Open Alerts (${open.length})`], ["archive", "Archive"]].map(([id, label]) => (
-            <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className={`relative h-11 px-0.5 pt-[11px] pb-3 text-sm font-medium leading-[1.5] ${tab === id ? "text-primary" : "text-subtle"}`}>
+            <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className={`rounded-full px-4 py-1.5 text-sm font-medium leading-[1.5] ${tab === id ? "bg-primary text-white" : "text-subtle hover:text-ink"}`}>
               {label}
-              {tab === id && <span className="absolute inset-x-0 -bottom-px h-0.5 rounded-sm bg-primary" />}
             </button>
           ))}
         </div>
@@ -255,7 +254,6 @@ function AlertCard({ alert, readOnly, onOpen, act }) {
         <div className="flex flex-wrap items-center gap-2">
           <SeverityPill severity={alert.severity} />
           <Pill tone="neutral">{alert.type}</Pill>
-          {alert.status !== "New" && <Pill tone={statusPill[alert.status].tone}>{statusPill[alert.status].label}</Pill>}
           <span className="text-[12px] leading-[1.5] text-muted">{branchFull(alert.branch)}</span>
         </div>
         <span className="text-[12px] leading-[1.5] text-muted">Assignee: <span className="font-medium text-ink">{alert.assignee ?? "Unassigned"}</span> · {alert.ago}</span>
@@ -310,7 +308,6 @@ function AlertDrawer({ alert, readOnly, onClose, act, onExport }) {
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-[12px] font-medium leading-[1.5] text-muted">#{alert.id}</span>
         <Pill tone={pill.tone}>{pill.label}</Pill>
-        <SeverityPill severity={alert.severity} />
       </div>
       <h2 className="text-base font-semibold leading-[1.5] text-ink">{alert.title}</h2>
       <p className="text-[12px] leading-[1.5] text-muted">{alert.branch} · {alert.type}</p>
@@ -463,7 +460,7 @@ function ActionDialog({ kind, alert, onClose, onConfirm }) {
   const error = tried && missing;
 
   return (
-    <Modal title={config.title} subtitle={`#${alert.id} · ${alert.branch}`} onClose={onClose} footer={footer} width={560}>
+    <Modal title={config.title} subtitle={`#${alert.id} · ${alert.branch}`} onClose={onClose} footer={footer} width={560} plain>
       <div className="flex flex-col gap-4">
         {kind === "assign" && (
           <>
