@@ -23,5 +23,10 @@ export default defineConfig({
   server: {
     host: "127.0.0.1",
     port: 5173,
+    // The .NET API (backend/) in development. Same origin as the app, so auth cookies just work.
+    proxy: {
+      "/api": "http://localhost:5080",
+      "/auth": "http://localhost:5080",
+    },
   },
 });
