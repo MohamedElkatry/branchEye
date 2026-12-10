@@ -2,7 +2,9 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 
-const base = process.env.GITHUB_PAGES === "true" ? "/branchEye/" : "/";
+// On GitHub Actions the repo name comes from GITHUB_REPOSITORY (owner/repo), so a rename or transfer keeps working.
+const repo = process.env.GITHUB_REPOSITORY?.split("/")[1] ?? "branchEye";
+const base = process.env.GITHUB_PAGES === "true" ? `/${repo}/` : "/";
 
 function rewritePublicPaths() {
   return {
