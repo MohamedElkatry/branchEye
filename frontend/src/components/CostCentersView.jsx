@@ -127,7 +127,7 @@ export default function CostCentersView({ period, periods, branch, setPeriod, se
                   <td className={td}>{row.actual.toLocaleString("en-US")}</td>
                   <td className={td}>{row.budget.toLocaleString("en-US")}</td>
                   <td className={`${td} font-medium ${gap > 0 ? "text-danger" : "text-success"}`}>{signed(gap)}</td>
-                  <td className={td}>{row.share}%</td>
+                  <td className={td}>{row.share.toFixed(1)}%</td>
                   <td className={td}>
                     <Pill tone={gap > 0 ? "danger" : "success"}>{gap > 0 ? "Over Budget" : "Within Budget"}</Pill>
                   </td>
@@ -139,10 +139,10 @@ export default function CostCentersView({ period, periods, branch, setPeriod, se
         {/* Figma groups this column in one white block with square corners. */}
         <div className="flex flex-col gap-6 bg-white">
           <Card flat title="By Branch (Actual vs Budget)">
-            <Bars data={byBranch} names={["Actual", "Budget"]} colors={["#173046", "#4280A7"]} height={150} highlight={branch === "All branches" ? undefined : (item) => item.label === branch} />
+            <Bars data={byBranch} names={["Actual", "Budget"]} colors={["#173046", "#4280A7"]} height={138} highlight={branch === "All branches" ? undefined : (item) => item.label === branch} />
           </Card>
           <Card flat title="Monthly Trend">
-            <LineChart lines={[{ values: monthly, color: "#173046" }]} labels={["Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]} height={140} grid={[0.25, 0.64]} format={(value) => value.toFixed(1)} />
+            <LineChart lines={[{ values: monthly, color: "#173046" }]} labels={["Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]} height={140} grid={[0.25, 0.64]} format={(value) => `SAR ${value.toFixed(1)}M`} />
           </Card>
         </div>
       </section>

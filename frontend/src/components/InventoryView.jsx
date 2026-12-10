@@ -41,7 +41,7 @@ function StocktakeModal({ onClose, onSubmit }) {
   const setActual = (index, value) => setLines((current) => current.map((line, i) => (i === index ? { ...line, actual: value } : line)));
 
   return (
-    <Modal title="New Stocktake" onClose={onClose} width={520}>
+    <Modal title="New Stocktake" onClose={onClose} width={520} gap={20}>
       <form
         className="flex flex-col gap-5"
         onSubmit={(event) => {

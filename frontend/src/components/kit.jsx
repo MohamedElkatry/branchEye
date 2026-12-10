@@ -82,11 +82,12 @@ export function Card({ title, subtitle, action, children, className = "", bodyCl
 const noteTone = { up: "text-success", down: "text-danger", warn: "text-warning", muted: "text-muted" };
 
 // note: [tone, text] or plain text
+// Figma KPI card: 154px tall (20 + 36 icon + 12 + 36 value + 12 + 18 note + 20).
 // small: the compact KPIs of POS vs ERP Reconciliation, which Figma groups in one white
 // strip (no card of their own, 18px padding, 12px label, 16px value, 32px icon box).
 export function KpiCard({ label, value, unit, prefix, icon, note, tone = "muted", small = false, children }) {
   return (
-    <article className={`flex min-w-0 flex-col ${small ? "gap-2.5 p-[18px]" : "gap-2 rounded-[20px] bg-white/80 p-5"}`}>
+    <article className={`flex min-w-0 flex-col ${small ? "gap-2.5 p-[18px]" : "gap-3 rounded-[20px] bg-white/80 p-5"}`}>
       <div className="flex items-center justify-between gap-3">
         <p className={`${small ? "text-[12px]" : "text-sm"} font-medium leading-[1.5] text-ink`}>{label}</p>
         {icon && (
@@ -95,7 +96,7 @@ export function KpiCard({ label, value, unit, prefix, icon, note, tone = "muted"
           </span>
         )}
       </div>
-      <p className={`${small ? "text-[16px] leading-[1.5]" : "text-[24px] leading-[1.3]"} font-semibold text-ink`}>
+      <p className={`${small ? "text-[16px] leading-[1.5]" : "text-[24px] leading-[1.5]"} font-semibold text-ink`}>
         {prefix && <span className="mr-1 text-[12px] font-medium text-muted">{prefix}</span>}
         {value}
         {unit && <span className="ml-1 text-[12px] font-medium text-muted">{unit}</span>}
@@ -168,6 +169,8 @@ export function Button({ children, onClick, variant = "outline", icon, className
     outline: "border border-primary bg-[#F8F6F6] text-primary hover:bg-white",
     primary: "bg-primary text-white hover:bg-primary-hover",
     ghost: "border border-line bg-white text-subtle hover:bg-[#F6F6F6]",
+    // Figma "button 40 medium" (Cancel in dialogs): white with a navy border.
+    secondary: "border border-primary bg-white text-primary hover:bg-[#F8F6F6]",
     danger: "bg-danger text-white hover:opacity-90",
   };
   return (
@@ -228,8 +231,8 @@ function useEscape(onClose) {
   }, [onClose]);
 }
 
-// Modal and drawer in the Figma style: no divider lines, 24px padding, an even 18px
-// gap between the title, the content and the buttons.
+// Modal and drawer in the Figma style: no divider lines, 24px padding and one even gap
+// between the title, the content and the buttons (16px in most Figma modals, 18 or 20 in a few).
 function DialogHead({ title, subtitle, header, onClose }) {
   return (
     <div className="flex items-start justify-between gap-3 px-6 pt-6">
@@ -246,15 +249,19 @@ function DialogHead({ title, subtitle, header, onClose }) {
   );
 }
 
-export function Modal({ title, subtitle, onClose, children, footer, width = 520 }) {
+export function Modal({ title, subtitle, onClose, children, footer, width = 520, gap = 16 }) {
   useEscape(onClose);
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <button type="button" aria-label="Close" onClick={onClose} className="absolute inset-0 bg-[#3C4A5A]/40" />
       <div role="dialog" aria-modal="true" aria-label={title} className="relative flex max-h-[90vh] w-full flex-col overflow-hidden rounded-[20px] border border-line bg-white shadow-[0_16px_40px_rgba(38,38,38,0.16)]" style={{ maxWidth: width }}>
-        <DialogHead title={title} subtitle={subtitle} onClose={onClose} />
-        <div className={`flex-1 overflow-y-auto px-6 pt-[18px] ${footer ? "pb-[18px]" : "pb-6"}`}>{children}</div>
-        {footer && <div className="flex justify-end gap-3 px-6 pb-6">{footer}</div>}
+        <DialogHead title={title} onClose={onClose} />
+        <div className="flex-1 overflow-y-auto px-6" style={{ paddingTop: gap, paddingBottom: footer ? gap : 24 }}>
+          {/* Figma puts the subtitle on its own row, one gap below the title. */}
+          {subtitle && <p className="text-[12px] leading-[1.5] text-muted" style={{ marginBottom: gap }}>{subtitle}</p>}
+          {children}
+        </div>
+        {footer && <div className="flex items-center justify-end gap-3 px-6 pb-6">{footer}</div>}
       </div>
     </div>
   );
@@ -463,12 +470,13 @@ export function Ring({ rows, size = 160, thickness = 26, center }) {
 }
 
 // Dashed upload box (front-end only: keeps the chosen file name).
-export function UploadBox({ label = "Upload file (optional)", hint = "PNG, JPG up to 5 MB", accept = "image/png,image/jpeg" }) {
+// Figma: #ECF2F6 fill, dashed #4280A7 border, 12px text; 78px tall with a hint line.
+export function UploadBox({ label = "Upload file (optional)", hint = "PNG, JPG up to 5 MB", accept = "image/png,image/jpeg", className = "" }) {
   const [file, setFile] = useState("");
   return (
-    <label className="flex cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-secondary/60 bg-secondary-soft/40 px-4 py-5 text-center">
-      <span className="text-[12px] font-medium leading-[1.5] text-ink">{file || label}</span>
-      <span className="text-[11px] leading-[1.5] text-muted">{hint}</span>
+    <label className={`flex cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-secondary bg-[#ECF2F6] px-4 py-[18px] text-center ${className}`}>
+      <span className="text-[12px] font-medium leading-[1.5] text-primary">{file || label}</span>
+      {hint && <span className="text-[12px] leading-[1.5] text-muted">{hint}</span>}
       <input type="file" accept={accept} className="sr-only" onChange={(event) => setFile(event.target.files?.[0]?.name ?? "")} />
     </label>
   );

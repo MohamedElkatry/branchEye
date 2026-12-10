@@ -41,7 +41,7 @@ function ChangePasswordModal({ onClose, onDone }) {
       width={420}
       footer={
         <>
-          <Button variant="ghost" onClick={onClose}>
+          <Button variant="secondary" className="!h-10" onClick={onClose}>
             Cancel
           </Button>
           <Button variant="primary" icon="check" disabled={!ready} onClick={onDone}>

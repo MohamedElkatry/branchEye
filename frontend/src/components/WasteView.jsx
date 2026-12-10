@@ -46,10 +46,10 @@ function LogWasteModal({ onClose, onSave }) {
     <Modal
       title="Log Waste Entry"
       onClose={onClose}
-      width={520}
+      width={520} gap={18}
       footer={
         <>
-          <Button variant="ghost" onClick={onClose}>
+          <Button variant="secondary" className="!h-10" onClick={onClose}>
             Cancel
           </Button>
           <Button variant="primary" icon="plus" disabled={!valid} onClick={() => onSave(form)}>
@@ -58,7 +58,7 @@ function LogWasteModal({ onClose, onSave }) {
         </>
       }
     >
-      <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-[18px]">
         <Field label="Branch">
           <select value={form.branch} onChange={set("branch")} className={inputClass}>
             {directory.map((item) => (
@@ -95,7 +95,7 @@ function LogWasteModal({ onClose, onSave }) {
             ))}
           </select>
         </Field>
-        <UploadBox label="Upload waste photo (optional)" />
+        <UploadBox label="Upload waste photo (optional)" className="!gap-1.5 !py-[24px]" />
       </div>
     </Modal>
   );
