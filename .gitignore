@@ -26,3 +26,9 @@ dist-ssr
 # Local-only folders
 /docs/
 /.claude/
+
+# .NET backend
+bin/
+obj/
+*.user
+!backend/BranchEye.sln
