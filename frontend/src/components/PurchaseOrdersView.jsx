@@ -97,7 +97,7 @@ function CreatePoModal({ onClose, onCreate }) {
     <Modal
       title="Create Purchase Order"
       onClose={onClose}
-      width={560}
+      width={640}
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>
@@ -172,7 +172,7 @@ function PoDrawer({ order, onClose, onReceive, onRemind }) {
     <Drawer
       title={order.id}
       onClose={onClose}
-      width={520}
+      width={560}
       header={
         <div className="flex items-center gap-3">
           <h2 className="text-base font-semibold leading-[1.5] text-ink">{order.id}</h2>
@@ -269,10 +269,10 @@ export default function PurchaseOrdersView({ branch, setBranch, openMenu, setOpe
       </div>
 
       <section className="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-4">
-        <KpiCard label="Open Orders" value="11" icon="file" note="4 suppliers · in transit" />
-        <KpiCard label="Orders Value This Month" prefix="SAR" value="412,800" icon="wallet" note="▲ 6.2% vs last month" tone="up" />
-        <KpiCard label="Overdue Deliveries" value="3" icon="info" note="Oldest overdue 2 days" tone="down" />
-        <KpiCard label="On-Time Delivery" value="91%" icon="check" note="▲ 2.4% vs last month" tone="up" />
+        <KpiCard label="Open Orders" value="11" icon="layers-01" note="4 suppliers · in transit" />
+        <KpiCard label="Orders Value This Month" prefix="SAR" value="412,800" icon="file-dollar" note="▲ 6.2% vs last month" tone="up" />
+        <KpiCard label="Overdue Deliveries" value="3" icon="alert-circle" note="Oldest overdue 2 days" tone="down" />
+        <KpiCard label="On-Time Delivery" value="91%" icon="checkmark-circle-01" note="▲ 2.4% vs last month" tone="up" />
       </section>
 
       <section className="grid grid-cols-1 gap-6 xl:grid-cols-[1.9fr_1fr]">
@@ -363,7 +363,7 @@ export default function PurchaseOrdersView({ branch, setBranch, openMenu, setOpe
         (() => {
           const order = orders.find((row) => row.id === receiving);
           return (
-            <Modal title={`Receive Order — ${order.id}`} subtitle={`Supplier: ${order.supplier} · Branch: ${branchFull(order.branch)}`} onClose={() => setReceiving(null)} width={480}>
+            <Modal title={`Receive Order — ${order.id}`} subtitle={`Supplier: ${order.supplier} · Branch: ${branchFull(order.branch)}`} onClose={() => setReceiving(null)} width={520}>
               <ReceiveForm order={order} onConfirm={(qty) => receive(order.id, qty)} />
             </Modal>
           );

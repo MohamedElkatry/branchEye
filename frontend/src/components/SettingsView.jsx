@@ -38,7 +38,7 @@ function ChangePasswordModal({ onClose, onDone }) {
     <Modal
       title="Change Password"
       onClose={onClose}
-      width={440}
+      width={420}
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>

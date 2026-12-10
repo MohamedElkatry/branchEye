@@ -46,10 +46,10 @@ export default function BranchesView({ openMenu, setOpenMenu, menusRef, onOpenPe
       </div>
 
       <section className="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-4">
-        <KpiCard label="Total Branches" value={directory.length} icon="store" note={`${new Set(directory.map((item) => item.city)).size} cities · all active`} />
-        <KpiCard label="Open Now" value={directory.filter((item) => item.status === "Open").length} icon="check" note="Per working hours" tone="up" />
-        <KpiCard label="Sync Issues" value={issues.length} icon="sync" note={issues.length ? `Last sync ${issues[0].lastSync.replace("h ago", " hours ago")}` : "All branches synced"} tone={issues.length ? "down" : "up"} />
-        <KpiCard label="Today's Sales" prefix="SAR" value={money(directory.reduce((sum, item) => sum + item.today, 0))} icon="cash" note="▲ 5.1% vs same day last week" tone="up" />
+        <KpiCard label="Total Branches" value={directory.length} icon="home-03" note={`${new Set(directory.map((item) => item.city)).size} cities · all active`} />
+        <KpiCard label="Open Now" value={directory.filter((item) => item.status === "Open").length} icon="checkmark-circle-01" note="Per working hours" tone="up" />
+        <KpiCard label="Sync Issues" value={issues.length} icon="alert-circle" note={issues.length ? `Last sync ${issues[0].lastSync.replace("h ago", " hours ago")}` : "All branches synced"} tone={issues.length ? "down" : "up"} />
+        <KpiCard label="Today's Sales" prefix="SAR" value={money(directory.reduce((sum, item) => sum + item.today, 0))} icon="file-dollar" note="▲ 5.1% vs same day last week" tone="up" />
       </section>
 
       <section className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[2.6fr_1fr]">

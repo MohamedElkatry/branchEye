@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { directory } from "./BranchesView";
-import { Bars, Button, Card, Drawer, Filter, KpiCard, Legend, LineChart, Pill, Table, downloadCsv, td as tdBase, tr, useToast } from "./kit";
+import { Bars, Button, Card, Drawer, Filter, KpiCard, LineChart, Pill, Table, downloadCsv, td as tdBase, tr, useToast } from "./kit";
 
 const td = `${tdBase} whitespace-nowrap`;
 
@@ -110,14 +110,14 @@ export default function CostCentersView({ period, periods, branch, setPeriod, se
       </div>
 
       <section className="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-4">
-        <KpiCard label="Total Expenses" prefix="SAR" value="2,841,600" icon="wallet" note="▼ 2.6% vs budget" tone="up" />
-        <KpiCard label="vs Budget" value="97.4%" icon="check" note="SAR 75K under budget" tone="up" />
-        <KpiCard label="Top Cost Center" value="Raw Materials" icon="box" note="41% of expenses" />
-        <KpiCard label="Expenses % of Sales" value="71.8%" icon="chart" note="Target: 73.0% · on track" tone="up" />
+        <KpiCard label="Total Expenses" prefix="SAR" value="2,841,600" icon="file-dollar" note="▼ 2.6% vs budget" tone="up" />
+        <KpiCard label="vs Budget" value="97.4%" icon="checkmark-circle-01" note="SAR 75K under budget" tone="up" />
+        <KpiCard label="Top Cost Center" value="Raw Materials" icon="layers-01" note="41% of expenses" />
+        <KpiCard label="Expenses % of Sales" value="71.8%" icon="chart-analysis" note="Target: 73.0% · on track" tone="up" />
       </section>
 
-      <section className="grid grid-cols-1 gap-6 xl:grid-cols-[1.6fr_1fr]">
-        <Card title="Expenses by Cost Center" subtitle="Click a row to see its ERP journal entries">
+      <section className="grid grid-cols-1 gap-6 xl:grid-cols-[767fr_383fr]">
+        <Card title="Expenses by Cost Center">
           <Table head={["Cost Center", "Actual (SAR)", "Budget (SAR)", "Variance", "% of Sales", "Status"]} minWidth={600}>
             {rows.map((row) => {
               const gap = row.actual - row.budget;
@@ -136,12 +136,13 @@ export default function CostCentersView({ period, periods, branch, setPeriod, se
             })}
           </Table>
         </Card>
-        <div className="flex flex-col gap-6">
-          <Card title="By Branch (Actual vs Budget)" action={<Legend items={[["Actual", "#173046"], ["Budget", "#4280A7"]]} />}>
-            <Bars data={byBranch} colors={["#173046", "#4280A7"]} height={150} highlight={branch === "All branches" ? undefined : (item) => item.label === branch} />
+        {/* Figma groups this column in one white block with square corners. */}
+        <div className="flex flex-col gap-6 bg-white">
+          <Card flat title="By Branch (Actual vs Budget)">
+            <Bars data={byBranch} names={["Actual", "Budget"]} colors={["#173046", "#4280A7"]} height={150} highlight={branch === "All branches" ? undefined : (item) => item.label === branch} />
           </Card>
-          <Card title="Monthly Trend" subtitle="Total expenses, SAR millions">
-            <LineChart lines={[{ values: monthly, color: "#173046" }]} labels={["Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]} height={150} format={(value) => value.toFixed(1)} />
+          <Card flat title="Monthly Trend">
+            <LineChart lines={[{ values: monthly, color: "#173046" }]} labels={["Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]} height={140} grid={[0.25, 0.64]} format={(value) => value.toFixed(1)} />
           </Card>
         </div>
       </section>

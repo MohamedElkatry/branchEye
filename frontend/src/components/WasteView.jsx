@@ -46,7 +46,7 @@ function LogWasteModal({ onClose, onSave }) {
     <Modal
       title="Log Waste Entry"
       onClose={onClose}
-      width={460}
+      width={520}
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>
@@ -139,10 +139,10 @@ export default function WasteView({ period, periods, branch, setPeriod, setBranc
       </div>
 
       <section className="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-4">
-        <KpiCard label="Waste Value" prefix="SAR" value="48,920" icon="trash" note="▼ 8.4% vs previous period" tone="up" />
-        <KpiCard label="Waste % of Sales" value="1.24%" icon="chart" note="Target: 1.0% · above target" tone="warn" />
-        <KpiCard label="Top Reason" value="Overproduction" icon="info" note="41% of total waste" />
-        <KpiCard label="Top Wasted Item" value="Burger Bun" icon="box" note="SAR 6,240 this month" tone="down" />
+        <KpiCard label="Waste Value" prefix="SAR" value="48,920" icon="file-dollar" note="▼ 8.4% vs previous period" tone="up" />
+        <KpiCard label="Waste % of Sales" value="1.24%" icon="chart-analysis" note="Target: 1.0% · above target" tone="warn" />
+        <KpiCard label="Top Reason" value="Overproduction" icon="alert-circle" note="41% of total waste" />
+        <KpiCard label="Top Wasted Item" value="Burger Bun" icon="layers-01" note="SAR 6,240 this month" tone="down" />
       </section>
 
       <section className="grid grid-cols-1 gap-6 xl:grid-cols-3">
@@ -153,7 +153,8 @@ export default function WasteView({ period, periods, branch, setPeriod, setBranc
               { values: trend.map(() => 1), color: "#B00020", dashed: true },
             ]}
             labels={trendLabels}
-            height={220}
+            height={190}
+            grid={[]}
             format={(value) => `${value.toFixed(1)}%`}
           />
         </Card>

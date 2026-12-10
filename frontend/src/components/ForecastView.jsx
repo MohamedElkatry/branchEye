@@ -72,10 +72,10 @@ export default function ForecastView({ branch, openMenu, setOpenMenu, setBranch,
       </div>
 
       <section className="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-4">
-        <KpiCard boxed label="Tomorrow's Sales" prefix="SAR" value={formatNumber(days[0].sales)} icon="moneybag" note={<><span className="text-danger">▼ 11.4%</span> vs weekly avg</>} />
-        <KpiCard boxed label="Tomorrow's Orders" value={formatNumber(days[0].orders)} icon="layers" note="Expected · all channels" />
-        <KpiCard boxed label="Next 7 Days" prefix="SAR" value={`${(next7 / 1000).toFixed(2)}K`} icon="calendar" note={<><span className="text-success">▲ 3.4%</span> vs prior 7d</>} />
-        <KpiCard boxed label="Forecast Error (MAPE)" value="4.6%" icon="chart" note={<><span className="text-success">Last 28 days</span> · high accuracy</>} />
+        <KpiCard label="Tomorrow's Sales" prefix="SAR" value={formatNumber(days[0].sales)} icon="file-dollar" note={<><span className="text-danger">▼ 11.4%</span> vs weekly avg</>} />
+        <KpiCard label="Tomorrow's Orders" value={formatNumber(days[0].orders)} icon="layers-01" note="Expected · all channels" />
+        <KpiCard label="Next 7 Days" prefix="SAR" value={`${(next7 / 1000).toFixed(2)}K`} icon="calendar-03" note={<><span className="text-success">▲ 3.4%</span> vs prior 7d</>} />
+        <KpiCard label="Forecast Error (MAPE)" value="4.6%" icon="chart-analysis" note={<><span className="text-success">Last 28 days</span> · high accuracy</>} />
       </section>
 
       <Card

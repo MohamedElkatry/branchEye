@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { branches } from "../dashboardData";
-import { Bars, Button, Card, Filter, KpiCard, Legend, Pill, Table, branchFull, downloadCsv, td, tr, useToast } from "./kit";
+import { Bars, Button, Card, Filter, KpiCard, Legend, Pill, Table, branchFull, downloadCsv, tdLg, tr, useToast } from "./kit";
+
+const td = `${tdLg} whitespace-nowrap`;
 
 // Mock data until POS hourly data arrives.
 const HOURS = ["12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "00", "01"];
@@ -64,10 +66,10 @@ export default function PeakHoursView({ period, periods, branch, setPeriod, setB
       </div>
 
       <section className="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-4">
-        <KpiCard label="Busiest Hour" value="9 – 10 PM" icon="clock" note="14.2% of daily orders" />
-        <KpiCard label="Busiest Day" value="Thursday" icon="calendar" note="+31% vs daily avg" tone="up" />
-        <KpiCard label="Avg Orders / Hour" value="118" icon="chart" note="▲ 4.0% vs previous period" tone="up" />
-        <KpiCard label="Avg Peak Prep Time" value="11.4 min" icon="info" note="+2.1 min vs off-peak" tone="down" />
+        <KpiCard label="Busiest Hour" value="9 – 10 PM" icon="loader-circle" note="14.2% of daily orders" />
+        <KpiCard label="Busiest Day" value="Thursday" icon="calendar-03" note="+31% vs daily avg" tone="up" />
+        <KpiCard label="Avg Orders / Hour" value="118" icon="chart-analysis" note="▲ 4.0% vs previous period" tone="up" />
+        <KpiCard label="Avg Peak Prep Time" value="11.4 min" icon="alert-circle" note="+2.1 min vs off-peak" tone="down" />
       </section>
 
       <section className="grid grid-cols-1 gap-6 xl:grid-cols-[1.45fr_1fr]">
@@ -104,8 +106,8 @@ export default function PeakHoursView({ period, periods, branch, setPeriod, setB
           </div>
         </Card>
 
-        <Card title="Orders by Hour" action={<Legend items={[["This Period", "#173046"], ["Previous Period", "#C4D8E4"]]} />}>
-          <Bars data={byHour} height={230} />
+        <Card title="Orders by Hour" action={<Legend items={[["This Period", "#173046"], ["Previous Period", "#4280A7"]]} />}>
+          <Bars data={byHour} colors={["#173046", "#4280A7"]} height={230} />
         </Card>
       </section>
 

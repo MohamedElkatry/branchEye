@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import Menu from "./Menu";
 import { branches } from "../dashboardData";
 import { AllItemsView, ItemDrawer, ShareBar, scaleItems } from "./SalesItems";
+import { smoothPath, useWidth } from "./kit";
 
 const LOADING_MS = 600; // mock fetch time, so the skeleton shows on each filter change
 
@@ -31,10 +32,10 @@ const compareOptions = {
 };
 
 const channels = [
-  { name: "Dine-in", share: 41, color: "#173046" },
+  { name: "Dine-in", share: 41, color: "#284D64" }, // Figma ring colour (its legend dot says #173046; kept equal to the ring)
   { name: "Takeaway", share: 19, color: "#4280A7" },
   { name: "Delivery", share: 14, color: "#C4D8E4" },
-  { name: "Delivery Apps", share: 26, color: "#E8B4C0" },
+  { name: "Delivery Apps", share: 26, color: "#E7B0BA" },
 ];
 
 const payments = [
@@ -102,10 +103,16 @@ function short(value) {
   return `${Math.round(value)}`;
 }
 
+// Hugeicons trade-up / trade-down (MIT): the 16px icon before each change in Figma.
+const TRADE = {
+  up: "M20 13V8H15 M20 8L15 13C14.1174 13.8826 13.6762 14.3238 13.1346 14.3726C13.045 14.3807 12.955 14.3807 12.8654 14.3726C12.3238 14.3238 11.8826 13.8826 11 13C10.1174 12.1174 9.67615 11.6762 9.13457 11.6274C9.04504 11.6193 8.95496 11.6193 8.86543 11.6274C8.32385 11.6762 7.88256 12.1174 7 13L4 16",
+  down: "M20 11V16H15 M20 16L15 11C14.1174 10.1174 13.6762 9.67615 13.1346 9.62737C13.045 9.6193 12.955 9.6193 12.8654 9.62737C12.3238 9.67615 11.8826 10.1174 11 11C10.1174 11.8826 9.67615 12.3238 9.13457 12.3726C9.04504 12.3807 8.95496 12.3807 8.86543 12.3726C8.32385 12.3238 7.88256 11.8826 7 11L4 8",
+};
+
 function Arrow({ up }) {
   return (
-    <svg viewBox="0 0 12 12" className="size-3 shrink-0" aria-hidden="true">
-      <path d={up ? "M2 9 L6 5 L7.5 6.5 L10 3.5 M7.5 3.5 H10 V6" : "M2 3 L6 7 L7.5 5.5 L10 8.5 M7.5 8.5 H10 V6"} fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+    <svg viewBox="0 0 24 24" className="size-4 shrink-0" aria-hidden="true">
+      <path d={up ? TRADE.up : TRADE.down} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }
@@ -114,11 +121,10 @@ function Arrow({ up }) {
 function Change({ value, invert = false, label, note }) {
   const good = invert ? value < 0 : value > 0;
   return (
-    <p className="flex flex-wrap items-center gap-1 text-[12px] leading-[1.5] text-muted">
-      <span className={`inline-flex items-center gap-0.5 font-medium ${good ? "text-success" : "text-danger"}`}>
+    <p className="flex flex-wrap items-center gap-1.5 text-[12px] leading-[1.5] text-muted">
+      <span className={`inline-flex items-center gap-1.5 font-medium ${good ? "text-success" : "text-danger"}`}>
         <Arrow up={value > 0} />
-        {value > 0 ? "+" : ""}
-        {value.toFixed(1)}%
+        {Math.abs(value).toFixed(1)}%
       </span>
       {label}
       {note && <span>· {note}</span>}
@@ -156,7 +162,7 @@ function BarList({ rows, total, active, onPick }) {
               onClick={onPick ? () => onPick(row.name) : undefined}
               disabled={!onPick}
               aria-pressed={onPick ? selected : undefined}
-              className={`grid w-full grid-cols-[1fr_auto_40px] items-end gap-x-3 gap-y-1.5 text-left text-[12px] leading-[1.5] ${onPick ? "cursor-pointer" : "cursor-default"} ${dim ? "opacity-45" : ""}`}
+              className={`grid w-full grid-cols-[1fr_auto_40px] items-end gap-x-3 gap-y-1.5 text-left text-[14px] leading-[1.5] ${onPick ? "cursor-pointer" : "cursor-default"} ${dim ? "opacity-45" : ""}`}
             >
               <span className={`col-span-3 text-ink ${selected ? "font-semibold" : ""}`}>{row.name}</span>
               <span className="h-1.5 w-full max-w-[300px] overflow-hidden rounded-full" style={{ backgroundColor: TRACK }}>
@@ -174,16 +180,16 @@ function BarList({ rows, total, active, onPick }) {
 
 function TrendChart({ series, unit }) {
   const [hover, setHover] = useState(null);
-  const W = 640;
-  const H = 230;
-  const pad = { top: 12, right: 8, bottom: 28, left: 40 };
+  const [ref, W] = useWidth(640);
+  const H = 290;
+  const pad = { top: 8, right: 8, bottom: 30, left: 48 };
   const max = Math.max(...series);
   const step = 10 ** Math.floor(Math.log10(max / 4));
   const tick = Math.ceil(max / 4 / step) * step;
   const top = tick * 4;
   const x = (index) => pad.left + (index / (series.length - 1)) * (W - pad.left - pad.right);
   const y = (value) => pad.top + (1 - value / top) * (H - pad.top - pad.bottom);
-  const line = series.map((value, index) => `${index ? "L" : "M"} ${x(index).toFixed(1)} ${y(value).toFixed(1)}`).join(" ");
+  const line = smoothPath(series.map((value, index) => [x(index), y(value)]));
   const fill = `${line} L ${x(series.length - 1)} ${y(0)} L ${x(0)} ${y(0)} Z`;
 
   function onMove(event) {
@@ -195,24 +201,24 @@ function TrendChart({ series, unit }) {
 
   const tipLeft = hover === null ? 0 : (x(hover) / W) * 100;
   return (
-    <div className="relative">
-      <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full" onMouseMove={onMove} onMouseLeave={() => setHover(null)} role="img" aria-label={`Daily ${unit} for November 2026`}>
+    <div ref={ref} className="relative">
+      <svg width="100%" height={H} viewBox={`0 0 ${W} ${H}`} className="block" onMouseMove={onMove} onMouseLeave={() => setHover(null)} role="img" aria-label={`Daily ${unit} for November 2026`}>
         <defs>
           <linearGradient id="salesTrendFill" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor={BLUE} stopOpacity="0.14" />
+            <stop offset="0%" stopColor={BLUE} stopOpacity="0.08" />
             <stop offset="100%" stopColor={BLUE} stopOpacity="0" />
           </linearGradient>
         </defs>
         {[0, 1, 2, 3, 4].map((index) => (
           <g key={index}>
-            <line x1={pad.left} x2={W - pad.right} y1={y(tick * index)} y2={y(tick * index)} stroke="#EEF0F2" />
-            <text x={pad.left - 8} y={y(tick * index) + 4} textAnchor="end" fontSize="11" fill="#6F6F6F">
+            <line x1={pad.left} x2={W - pad.right} y1={Math.round(y(tick * index)) + 0.5} y2={Math.round(y(tick * index)) + 0.5} stroke="#E2DFDF" strokeDasharray="4 4" />
+            <text x={pad.left - 8} y={y(tick * index) + 4} textAnchor="end" fontSize="12" fill="#6F6F6F">
               {index === 0 ? "0" : short(tick * index)}
             </text>
           </g>
         ))}
         {[0, 7, 14, 21, 28].map((index) => (
-          <text key={index} x={x(index)} y={H - 8} textAnchor="middle" fontSize="11" fill="#6F6F6F">
+          <text key={index} x={x(index)} y={H - 8} textAnchor="middle" fontSize="12" fill="#6F6F6F">
             Nov {index + 1}
           </text>
         ))}
@@ -221,7 +227,7 @@ function TrendChart({ series, unit }) {
         {hover !== null && (
           <g>
             <line x1={x(hover)} x2={x(hover)} y1={pad.top} y2={y(0)} stroke="#C8C9CC" strokeDasharray="3 3" />
-            <circle cx={x(hover)} cy={y(series[hover])} r="4.5" fill="#fff" stroke={BLUE} strokeWidth="2" />
+            <circle cx={x(hover)} cy={y(series[hover])} r="5" fill="#fff" stroke={BLUE} strokeWidth="2" />
           </g>
         )}
       </svg>
@@ -242,11 +248,23 @@ function TrendChart({ series, unit }) {
 
 function Donut({ rows, total, active, onPick }) {
   const [hover, setHover] = useState(null);
-  const size = 180;
-  const r = 70;
-  const stroke = 30;
-  const circumference = 2 * Math.PI * r;
-  const gap = 3;
+  // Figma: 170px ring, 24px thick, 4px gaps, segments with 4px rounded corners.
+  const size = 170;
+  const stroke = 24;
+  const r = size / 2 - stroke / 2; // middle of the ring, for the % badge
+  const gap = 4;
+  const corner = 4;
+  const R = size / 2;
+  const point = (radius, angle) => `${(R + radius * Math.cos(angle)).toFixed(2)} ${(R + radius * Math.sin(angle)).toFixed(2)}`;
+  // Ring segment shrunk by the corner size; a stroke of the same colour adds it back with round joins.
+  function sector(start, end) {
+    const outer = R - corner;
+    const inner = R - stroke + corner;
+    const half = gap / 2 + corner;
+    const [s1, e1, s2, e2] = [start + half / outer, end - half / outer, start + half / inner, end - half / inner];
+    const large = e1 - s1 > Math.PI ? 1 : 0;
+    return `M ${point(outer, s1)} A ${outer} ${outer} 0 ${large} 1 ${point(outer, e1)} L ${point(inner, e2)} A ${inner} ${inner} 0 ${large} 0 ${point(inner, s2)} Z`;
+  }
   let offset = 0;
   const focus = rows.find((row) => row.name === (hover ?? active)) ?? rows[rows.length - 1];
   const focusStart = rows.slice(0, rows.indexOf(focus)).reduce((sum, row) => sum + row.share, 0);
@@ -255,18 +273,17 @@ function Donut({ rows, total, active, onPick }) {
     <div className="relative mx-auto" style={{ width: size, height: size }}>
       <svg viewBox={`0 0 ${size} ${size}`} className="size-full -rotate-90" role="img" aria-label={rows.map((row) => `${row.name} ${row.share}%`).join(", ")}>
         {rows.map((row) => {
-          const length = (row.share / 100) * circumference;
+          const start = (offset / 100) * 2 * Math.PI;
+          const end = ((offset + row.share) / 100) * 2 * Math.PI;
+          const color = row.color;
           const segment = (
-            <circle
+            <path
               key={row.name}
-              cx={size / 2}
-              cy={size / 2}
-              r={r}
-              fill="none"
-              stroke={row.color}
-              strokeWidth={stroke}
-              strokeDasharray={`${Math.max(0, length - gap)} ${circumference}`}
-              strokeDashoffset={-offset}
+              d={sector(start, end)}
+              fill={color}
+              stroke={color}
+              strokeWidth={corner * 2}
+              strokeLinejoin="round"
               opacity={active && active !== row.name ? 0.35 : 1}
               className="cursor-pointer"
               onMouseEnter={() => setHover(row.name)}
@@ -274,7 +291,7 @@ function Donut({ rows, total, active, onPick }) {
               onClick={() => onPick(row.name)}
             />
           );
-          offset += length;
+          offset += row.share;
           return segment;
         })}
       </svg>
@@ -299,9 +316,9 @@ function Bone({ className = "" }) {
 function SalesSkeleton() {
   return (
     <div className="flex flex-col" aria-busy="true" aria-label="Loading sales">
-      <section className="mt-6 grid grid-cols-1 gap-x-6 gap-y-8 rounded-[20px] bg-white/80 p-6 sm:grid-cols-2 xl:grid-cols-3">
+      <section className="mt-6 grid grid-cols-1 gap-x-6 gap-y-5 bg-white sm:grid-cols-2 xl:grid-cols-3">
         {Array.from({ length: 6 }, (_, index) => (
-          <div key={index} className="flex flex-col gap-2">
+          <div key={index} className="flex flex-col gap-3 p-5">
             <div className="flex items-center justify-between">
               <Bone className="h-3 w-24" />
               <Bone className="size-5" />
@@ -589,11 +606,12 @@ export default function SalesView({ period, periods, branch, search = "", openMe
         <EmptyState branch={branch} period={period} />
       ) : (
       <>
-      <section className="mt-6 grid grid-cols-1 gap-x-6 gap-y-8 rounded-[20px] bg-white/80 p-6 sm:grid-cols-2 xl:grid-cols-3">
+      {/* Figma: one white block with square corners; each KPI has 20px padding and 12px gaps. */}
+      <section className="mt-6 grid grid-cols-1 gap-x-6 gap-y-5 bg-white sm:grid-cols-2 xl:grid-cols-3">
         {kpis.map((kpi) => (
-          <div key={kpi.label} className="flex flex-col gap-1">
-            <p className="text-sm font-medium leading-[1.5] text-subtle">{kpi.label}</p>
-            <p className="text-[28px] font-semibold leading-[1.3] text-ink">
+          <div key={kpi.label} className="flex flex-col gap-3 p-5">
+            <p className="text-sm font-medium leading-[1.5] text-ink">{kpi.label}</p>
+            <p className="text-[24px] font-semibold leading-[1.5] text-ink">
               {kpi.value}
               {kpi.unit && <span className="ml-1.5 text-[12px] font-medium text-muted">{kpi.unit}</span>}
             </p>
@@ -634,7 +652,7 @@ export default function SalesView({ period, periods, branch, search = "", openMe
                   type="button"
                   onClick={() => setChannel(channel === row.name ? "All Channels" : row.name)}
                   aria-pressed={channel === row.name}
-                  className={`grid w-full grid-cols-[1fr_auto_40px] items-center gap-3 text-left text-[12px] leading-[1.5] ${channel !== "All Channels" && channel !== row.name ? "opacity-45" : ""}`}
+                  className={`grid w-full grid-cols-[1fr_auto_40px] items-center gap-3 text-left text-[14px] leading-[1.5] ${channel !== "All Channels" && channel !== row.name ? "opacity-45" : ""}`}
                 >
                   <span className="inline-flex items-center gap-2 text-ink">
                     <span className="size-2.5 rounded-full" style={{ backgroundColor: row.color }} />
@@ -676,12 +694,12 @@ export default function SalesView({ period, periods, branch, search = "", openMe
               <tbody>
                 {branchRows.map((row) => (
                   <tr key={row.name} className={`border-b border-line/70 last:border-0 ${row.selected ? "bg-secondary-soft/60" : ""}`}>
-                    <td className="py-3 pr-3 font-medium text-ink">{row.name}</td>
-                    <td className="px-3 py-3 text-ink">{money(row.sales)} SAR</td>
-                    <td className="px-3 py-3 text-ink">{row.share.toFixed(1)}%</td>
-                    <td className="px-3 py-3 text-ink">{money(row.orders)}</td>
-                    <td className="px-3 py-3 text-ink">{row.ticket.toFixed(1)} SAR</td>
-                    <td className="py-3 pl-3">
+                    <td className="h-[55px] py-2 pr-3 font-medium text-ink">{row.name}</td>
+                    <td className="h-[55px] px-3 py-2 text-ink">{money(row.sales)} SAR</td>
+                    <td className="h-[55px] px-3 py-2 text-ink">{row.share.toFixed(1)}%</td>
+                    <td className="h-[55px] px-3 py-2 text-ink">{money(row.orders)}</td>
+                    <td className="h-[55px] px-3 py-2 text-ink">{row.ticket.toFixed(1)} SAR</td>
+                    <td className="h-[55px] py-2 pl-3">
                       <span className={`inline-block rounded-full px-2.5 py-0.5 font-medium ${row.change >= 0 ? "bg-success-soft text-success" : "bg-danger text-white"}`}>
                         {row.change > 0 ? "+" : ""}
                         {row.change.toFixed(1)}%
@@ -749,19 +767,19 @@ export default function SalesView({ period, periods, branch, search = "", openMe
                 const share = (item.sales / itemsTotal) * 100;
                 return (
                   <tr key={item.name} onClick={() => setOpenItem(item)} className="cursor-pointer border-b border-line/70 last:border-0 hover:bg-[#F6F6F6]">
-                    <td className="py-2.5 pr-3">
-                      <button type="button" onClick={(event) => { event.stopPropagation(); setOpenItem(item); }} className="text-left font-semibold text-ink hover:underline">
+                    <td className="h-[55px] whitespace-nowrap py-1.5 pr-3">
+                      <button type="button" onClick={(event) => { event.stopPropagation(); setOpenItem(item); }} className="text-left text-[14px] font-semibold text-ink hover:underline">
                         {index + 1}. {item.name}
                       </button>
                       <p className="text-muted">{item.category}</p>
                     </td>
-                    <td className="px-3 py-2.5 text-ink">{money(item.units)}</td>
-                    <td className="px-3 py-2.5 text-ink">{money(item.sales)}</td>
-                    <td className="px-3 py-2.5">
+                    <td className="h-[55px] px-3 py-2 text-[14px] text-ink">{money(item.units)}</td>
+                    <td className="h-[55px] px-3 py-2 text-[14px] text-ink">{money(item.sales)}</td>
+                    <td className="h-[55px] px-3 py-2">
                       <ShareBar share={share} max={maxShare} />
                     </td>
-                    <td className="px-3 py-2.5 text-ink">{item.price.toFixed(1)}</td>
-                    <td className={`py-2.5 pl-3 font-medium ${item.change >= 0 ? "text-success" : "text-danger"}`}>
+                    <td className="h-[55px] px-3 py-2 text-[14px] text-ink">{item.price.toFixed(1)}</td>
+                    <td className={`h-[55px] py-2 pl-3 text-[14px] font-medium ${item.change >= 0 ? "text-success" : "text-danger"}`}>
                       {item.change > 0 ? "+" : ""}
                       {item.change.toFixed(1)}%
                     </td>

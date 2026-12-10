@@ -21,7 +21,7 @@ const expiring = [
 const byCategory = [
   { label: "Proteins & Meat", value: 248500, color: "#173046" },
   { label: "Dairy & Cheese", value: 142100, color: "#4280A7" },
-  { label: "Dry Goods & Buns", value: 124900, color: "#2B792E" },
+  { label: "Dry Goods & Buns", value: 124900, color: "#359839" },
   { label: "Produce & Sauces", value: 96800, color: "#A0662B" },
 ];
 
@@ -41,7 +41,7 @@ function StocktakeModal({ onClose, onSubmit }) {
   const setActual = (index, value) => setLines((current) => current.map((line, i) => (i === index ? { ...line, actual: value } : line)));
 
   return (
-    <Modal title="New Stocktake" onClose={onClose} width={560}>
+    <Modal title="New Stocktake" onClose={onClose} width={520}>
       <form
         className="flex flex-col gap-5"
         onSubmit={(event) => {
@@ -90,6 +90,9 @@ function StocktakeModal({ onClose, onSubmit }) {
   );
 }
 
+// Inventory Levels cells: 4px padding and no wrapping, as in Figma.
+const cell = `${td} !px-1 whitespace-nowrap`;
+
 export default function InventoryView({ branch, setBranch, openMenu, setOpenMenu, menusRef }) {
   const [category, setCategory] = useState("All Categories");
   const [query, setQuery] = useState("");
@@ -122,30 +125,30 @@ export default function InventoryView({ branch, setBranch, openMenu, setOpenMenu
       </div>
 
       <section className="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-4">
-        <KpiCard label="Inventory Value" prefix="SAR" value="612,300" icon="box" note="▼ 4.2% vs last week" tone="up" />
-        <KpiCard label="Below Minimum" value="7" unit="items" icon="alert" note="2 out of stock" tone="down" />
-        <KpiCard label="Expiring Soon" value="5" unit="items" icon="clock" note="Within 3 days · FIFO alert" tone="warn" />
-        <KpiCard label="Days of Cover" value="6.5" unit="days" icon="calendar" note="Avg based on consumption" />
+        <KpiCard label="Inventory Value" prefix="SAR" value="612,300" icon="file-dollar" note="▼ 4.2% vs last week" tone="up" />
+        <KpiCard label="Below Minimum" value="7" unit="items" icon="alert-circle" note="2 out of stock" tone="down" />
+        <KpiCard label="Expiring Soon" value="5" unit="items" icon="calendar-03" note="Within 3 days · FIFO alert" tone="warn" />
+        <KpiCard label="Days of Cover" value="6.5" unit="days" icon="layers-01" note="Avg based on consumption" />
       </section>
 
-      <section className="grid grid-cols-1 gap-6 xl:grid-cols-[1.6fr_1fr]">
+      <section className="grid grid-cols-1 gap-6 xl:grid-cols-[671fr_479fr]">
         <Card title="Inventory Levels">
-          <Table head={["Item", "Unit", "Qty", "Min", "Status", "Cover", "Counted", "Action"]} minWidth={620}>
+          <Table head={["Item", "Unit", "Qty", "Min", "Status", "Cover", "Counted", "Action"]} minWidth={510} compact widths={["20%", "7.7%", "10%", "10%", "15.7%", "10.6%", "11.2%", "14.8%"]}>
             {rows.map((row) => {
               const [status, tone] = statusOf(row);
               return (
                 <tr key={row.item} className={tr}>
-                  <td className={`${td} font-medium`}>{row.item}</td>
-                  <td className={td}>{row.unit}</td>
-                  <td className={td}>{row.qty}</td>
-                  <td className={td}>{row.min}</td>
-                  <td className={td}>
+                  <td className={`${cell} font-medium`}>{row.item}</td>
+                  <td className={cell}>{row.unit}</td>
+                  <td className={cell}>{row.qty}</td>
+                  <td className={cell}>{row.min}</td>
+                  <td className={cell}>
                     <Pill tone={tone}>{status}</Pill>
                   </td>
-                  <td className={td}>{row.cover}d</td>
-                  <td className={td}>{row.counted}</td>
-                  <td className={td}>
-                    <Button className="h-8 px-3 text-[12px]" onClick={() => showToast(`Purchase request drafted for ${row.item}`)}>
+                  <td className={cell}>{row.cover}d</td>
+                  <td className={cell}>{row.counted}</td>
+                  <td className={cell}>
+                    <Button className="!h-9 !bg-white !px-2 hover:!bg-[#F8F6F6]" onClick={() => showToast(`Purchase request drafted for ${row.item}`)}>
                       Create PR
                     </Button>
                   </td>
@@ -162,21 +165,20 @@ export default function InventoryView({ branch, setBranch, openMenu, setOpenMenu
           </Table>
         </Card>
 
-        <div className="flex flex-col gap-6">
-          <Card title="Expiring Soon (FIFO Priority)">
-            <ul className="flex flex-col gap-3">
+        {/* Figma groups this column in one white block with square corners. */}
+        <div className="flex flex-col gap-6 bg-white">
+          <Card flat title="Expiring Soon (FIFO Priority)">
+            {/* Figma: one line per item ("name · amount") with the pill on the right. */}
+            <ul className="flex flex-col gap-3.5">
               {expiring.map((row) => (
-                <li key={row.item} className="flex items-center justify-between gap-3 rounded-xl border border-line px-3 py-2.5">
-                  <div>
-                    <p className="text-[12px] font-medium leading-[1.5] text-ink">{row.item}</p>
-                    <p className="text-[11px] leading-[1.5] text-muted">{row.amount}</p>
-                  </div>
+                <li key={row.item} className="flex items-center justify-between gap-3">
+                  <p className="text-[12px] leading-[1.5] text-ink">{row.item} · {row.amount}</p>
                   <Pill tone={row.tone}>{row.when}</Pill>
                 </li>
               ))}
             </ul>
           </Card>
-          <Card title="Inventory Value by Category">
+          <Card flat title="Inventory Value by Category">
             <ul className="flex flex-col gap-3.5">
               {byCategory.map((row) => (
                 <li key={row.label} className="flex flex-col gap-1.5">

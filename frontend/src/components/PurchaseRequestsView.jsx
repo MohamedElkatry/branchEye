@@ -48,7 +48,7 @@ function NewRequestModal({ initial, onClose, onSubmit }) {
   const setQty = (index, qty) => setItems((current) => current.map((row, i) => (i === index ? { ...row, qty: Number(qty) || 0 } : row)));
 
   return (
-    <Modal title="New Purchase Request" onClose={onClose} width={560}>
+    <Modal title="New Purchase Request" onClose={onClose} width={520}>
       <form
         className="flex flex-col gap-4"
         onSubmit={(event) => {
@@ -106,7 +106,7 @@ function RejectModal({ id, onClose, onConfirm }) {
     <Modal
       title={`Reject ${id}`}
       onClose={onClose}
-      width={440}
+      width={380}
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>
@@ -132,7 +132,7 @@ function RequestDrawer({ request, onClose, onApprove, onReject }) {
     <Drawer
       title={request.id}
       onClose={onClose}
-      width={520}
+      width={560}
       header={
         <div className="flex items-center gap-3">
           <h2 className="text-base font-semibold leading-[1.5] text-ink">{request.id}</h2>
@@ -229,10 +229,10 @@ export default function PurchaseRequestsView({ period, periods, branch, setPerio
       </div>
 
       <section className="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-4">
-        <KpiCard label="Open Requests" value="14" icon="file" note="4 branches active" />
-        <KpiCard label="Pending My Approval" value={String(requests.filter((row) => row.status === "Pending").length + 3)} icon="info" note="Oldest: 2 days" tone="down" />
-        <KpiCard label="Open Requests Value" prefix="SAR" value="86,400" icon="wallet" note="Estimated total" />
-        <KpiCard label="Avg Approval Time" value="7.5 hrs" icon="timer" note="▼ 2 hrs vs last month" tone="up" />
+        <KpiCard label="Open Requests" value="14" icon="layers-01" note="4 branches active" />
+        <KpiCard label="Pending My Approval" value={String(requests.filter((row) => row.status === "Pending").length + 3)} icon="alert-circle" note="Oldest: 2 days" tone="down" />
+        <KpiCard label="Open Requests Value" prefix="SAR" value="86,400" icon="file-dollar" note="Estimated total" />
+        <KpiCard label="Avg Approval Time" value="7.5 hrs" icon="loader-circle" note="▼ 2 hrs vs last month" tone="up" />
       </section>
 
       <section className="grid grid-cols-1 gap-6 xl:grid-cols-[2.2fr_1fr]">

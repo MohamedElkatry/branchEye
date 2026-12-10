@@ -44,7 +44,7 @@ const tabs = { All: null, Opportunities: "Opportunity", Risks: "Risk", Observati
 const impactByType = [
   { name: "Menu & Pricing", value: 34200, color: "#173046" },
   { name: "Staffing & Peak", value: 21800, color: "#4280A7" },
-  { name: "Waste & Inventory", value: 17500, color: "#2B792E" },
+  { name: "Waste & Inventory", value: 17500, color: "#359839" },
 ];
 const sources = [
   ["Foodics POS Feed", "Connected", "text-success"],
@@ -97,10 +97,10 @@ export default function InsightsView({ period, periods, branch, setPeriod, setBr
       </div>
 
       <section className="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-4">
-        <KpiCard label="New Insights" value={insights.length + 9} icon="sparkle" note="This week · AI generated" tone="muted" />
-        <KpiCard label="Est. Savings Opportunities" prefix="SAR" value="73,500" icon="cash" note="/ month · if applied" />
-        <KpiCard label="Open Risks" value={insights.filter((item) => item.type === "Risk").length + 3} icon="alert" note="Needs follow-up" tone="down" />
-        <KpiCard label="Applied Insights" value={applied} icon="check" note="Last 90 days · tracked" tone="up" />
+        <KpiCard label="New Insights" value={insights.length + 9} icon="lightbulb" note="This week · AI generated" tone="muted" />
+        <KpiCard label="Est. Savings Opportunities" prefix="SAR" value="73,500" icon="file-dollar" note="/ month · if applied" />
+        <KpiCard label="Open Risks" value={insights.filter((item) => item.type === "Risk").length + 3} icon="alert-circle" note="Needs follow-up" tone="down" />
+        <KpiCard label="Applied Insights" value={applied} icon="checkmark-circle-01" note="Last 90 days · tracked" tone="up" />
       </section>
 
       <section className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[1.9fr_1fr]">

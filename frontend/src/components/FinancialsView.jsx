@@ -62,7 +62,7 @@ export default function FinancialsView({ period, periods, branch, setPeriod, set
     { label: `Recipe COGS (${pct(total.cogs, total.net)})`, value: -total.cogs, color: "#4280A7" },
     { label: `Waste (${((total.waste / total.net) * 100).toFixed(2)}%)`, value: -total.waste, color: "#B00020" },
     { label: "Operating Expenses", value: -total.opex, color: "#4280A7" },
-    { label: "Est. Operating Profit", value: profit, color: "#2B792E" },
+    { label: "Est. Operating Profit", value: profit, color: "#359839" },
   ];
 
   function exportReport() {
@@ -93,7 +93,7 @@ export default function FinancialsView({ period, periods, branch, setPeriod, set
               <li key={step.label} className="grid grid-cols-[150px_1fr_120px] items-center gap-3 text-[12px] leading-[1.5]">
                 <span className="truncate text-ink">{step.label}</span>
                 <Progress value={(Math.abs(step.value) / gross) * 100} color={step.color} className="h-2.5 w-full" />
-                <span className={`text-right font-medium ${step.value < 0 ? "text-danger" : step.color === "#2B792E" ? "text-success" : "text-ink"}`}>{step.value < 0 ? neg(-step.value) : sar(step.value)}</span>
+                <span className={`text-right font-medium ${step.value < 0 ? "text-danger" : step.color === "#359839" ? "text-success" : "text-ink"}`}>{step.value < 0 ? neg(-step.value) : sar(step.value)}</span>
               </li>
             ))}
           </ul>
@@ -116,7 +116,7 @@ export default function FinancialsView({ period, periods, branch, setPeriod, set
               items={[
                 ["Net Sales", "#173046"],
                 ["COGS", "#4280A7"],
-                ["Operating Profit", "#2B792E"],
+                ["Operating Profit", "#359839"],
               ]}
             />
           }
@@ -125,10 +125,10 @@ export default function FinancialsView({ period, periods, branch, setPeriod, set
             lines={[
               { values: trend.net, color: "#173046" },
               { values: trend.cogs, color: "#4280A7" },
-              { values: trend.profit, color: "#2B792E" },
+              { values: trend.profit, color: "#359839" },
             ]}
             labels={months}
-            height={260}
+            height={240}
             format={(value) => `${value.toFixed(1)}M`}
           />
         </Card>

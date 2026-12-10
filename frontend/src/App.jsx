@@ -77,7 +77,7 @@ function Delta({ positive, children }) {
   return (
     <span className="inline-flex items-center gap-2 text-[12px] font-normal leading-[1.5] text-ink">
       <span>
-        <span className={positive ? "text-[#2B792E]" : "text-danger"}>{value}</span>
+        <span className={positive ? "text-[#359839]" : "text-danger"}>{value}</span>
         {rest ? ` ${rest}` : ""}
       </span>
       <img src={positive ? "/figma/arrow-rise.svg" : "/figma/arrow-fall.svg"} alt="" className="size-4 max-w-none" />
@@ -758,7 +758,7 @@ function AiDrawer({ onClose }) {
   }
 
   return (
-    <aside role="dialog" aria-label="Ask BranchEye AI" className="fixed inset-y-0 right-0 z-40 flex w-[400px] flex-col bg-white shadow-[-12px_0_32px_rgba(23,48,70,0.08)] max-sm:w-full">
+    <aside role="dialog" aria-label="Ask BranchEye AI" className="fixed inset-y-0 right-0 z-40 flex w-[420px] flex-col bg-white shadow-[-12px_0_32px_rgba(23,48,70,0.08)] max-sm:w-full">
       <div className="flex shrink-0 items-start justify-between gap-3 border-b border-line px-5 py-4">
         <div>
           <p className="inline-flex items-center gap-2 text-sm font-semibold text-ink">
