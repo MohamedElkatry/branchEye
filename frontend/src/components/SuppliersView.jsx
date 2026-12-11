@@ -52,7 +52,7 @@ function AddSupplierModal({ onClose, onSave }) {
   const set = (key) => (event) => setForm((current) => ({ ...current, [key]: event.target.value }));
   const valid = form.name.trim() && /^\d{10}$/.test(form.cr.trim());
   return (
-    <Modal title="Add Supplier" onClose={onClose} width={480}>
+    <Modal title="Add Supplier" onClose={onClose} width={520}>
       <form
         className="flex flex-col gap-4"
         onSubmit={(event) => {
@@ -92,7 +92,7 @@ function SupplierDrawer({ supplier, onClose, onEdit }) {
     <Drawer
       title={supplier.name}
       onClose={onClose}
-      width={520}
+      width={560}
       header={
         <div className="flex flex-1 items-center justify-between gap-3 pr-2">
           <div className="flex items-center gap-2">
@@ -180,10 +180,10 @@ export default function SuppliersView({ period, periods, setPeriod, openMenu, se
       </div>
 
       <section className="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-4">
-        <KpiCard label="Total Suppliers" value={String(suppliers.length + 19)} icon="store" note="18 active · verified" tone="up" />
-        <KpiCard label="Period Spend" prefix="SAR" value="1,204,000" icon="wallet" note="▲ 3.1% vs last month" />
-        <KpiCard label="Items with Price Increase" value="8" icon="info" note="More than 5% · alert" tone="down" />
-        <KpiCard label="Avg Price Change" value="+2.3%" icon="chart" note="Across 64 items · 30-day avg" tone="warn" />
+        <KpiCard label="Total Suppliers" value={String(suppliers.length + 19)} icon="home-03" note="18 active · verified" tone="up" />
+        <KpiCard label="Period Spend" prefix="SAR" value="1,204,000" icon="file-dollar" note="▲ 3.1% vs last month" />
+        <KpiCard label="Items with Price Increase" value="8" icon="alert-circle" note="More than 5% · alert" tone="down" />
+        <KpiCard label="Avg Price Change" value="+2.3%" icon="chart-analysis" note="Across 64 items · 30-day avg" tone="warn" />
       </section>
 
       <section className="grid grid-cols-1 gap-6 xl:grid-cols-[1.4fr_1fr]">

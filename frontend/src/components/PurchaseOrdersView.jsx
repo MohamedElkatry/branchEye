@@ -40,9 +40,10 @@ const sar = (value) => `SAR ${Math.round(value).toLocaleString("en-US")}`;
 function ReceiveForm({ order, onConfirm, compact }) {
   const [received, setReceived] = useState(String(Math.round(order.ordered * 0.9)));
   const variance = (Number(received) || 0) - order.ordered;
-  const tile = "flex flex-col gap-1 rounded-xl bg-[#F3F5F7] px-3 py-2.5";
+  // Figma stat tiles: 74px tall, #ECF2F6, 12px label and 16px value.
+  const tile = "flex flex-col gap-1 rounded-[16px] bg-[#ECF2F6] p-3.5";
   return (
-    <div className="flex flex-col gap-4">
+    <div className={`flex flex-col ${compact ? "gap-4" : "gap-[18px]"}`}>
       {compact ? (
         <dl className="flex flex-col gap-2 text-[12px] leading-[1.5]">
           <div className="flex justify-between">
@@ -63,16 +64,16 @@ function ReceiveForm({ order, onConfirm, compact }) {
       ) : (
         <div className="grid grid-cols-3 gap-3">
           <div className={tile}>
-            <span className="text-[11px] text-muted">Ordered Qty</span>
-            <span className="text-base font-semibold text-ink">{order.ordered}</span>
+            <span className="text-[12px] leading-[1.5] text-muted">Ordered Qty</span>
+            <span className="text-base font-semibold leading-[1.5] text-ink">{order.ordered}</span>
           </div>
           <label className={tile}>
-            <span className="text-[11px] text-muted">Received Qty</span>
-            <input type="number" min="0" value={received} onChange={(event) => setReceived(event.target.value)} className="w-full bg-transparent text-base font-semibold text-ink outline-none" />
+            <span className="text-[12px] leading-[1.5] text-muted">Received Qty</span>
+            <input type="number" min="0" value={received} onChange={(event) => setReceived(event.target.value)} className="h-6 w-full bg-transparent text-base font-semibold leading-[1.5] text-ink outline-none" />
           </label>
           <div className={tile}>
-            <span className="text-[11px] text-muted">Variance</span>
-            <span className={`text-base font-semibold ${variance < 0 ? "text-danger" : "text-ink"}`}>{variance > 0 ? `+${variance}` : variance}</span>
+            <span className="text-[12px] leading-[1.5] text-muted">Variance</span>
+            <span className={`text-base font-semibold leading-[1.5] ${variance < 0 ? "text-danger" : "text-ink"}`}>{variance > 0 ? `+${variance}` : variance}</span>
           </div>
         </div>
       )}
@@ -97,10 +98,10 @@ function CreatePoModal({ onClose, onCreate }) {
     <Modal
       title="Create Purchase Order"
       onClose={onClose}
-      width={560}
+      width={640}
       footer={
         <>
-          <Button variant="ghost" onClick={onClose}>
+          <Button variant="secondary" className="!h-10" onClick={onClose}>
             Cancel
           </Button>
           <Button variant="primary" icon="arrowRight" onClick={() => onCreate({ supplier, branch, pr: source === "pr" ? pr : "—", value: total || 8000 })}>
@@ -152,10 +153,10 @@ function CreatePoModal({ onClose, onCreate }) {
         {items.length ? (
           <ul className="flex flex-col">
             {items.map((row) => (
-              <li key={row.item} className="grid grid-cols-[1fr_100px_90px] border-b border-line/70 py-2.5 text-[12px] leading-[1.5]">
-                <span className="font-medium text-ink">{row.item}</span>
-                <span className="text-muted">{row.qty}</span>
-                <span className="text-right text-ink">{sar(row.value)}</span>
+              <li key={row.item} className="grid h-[55px] grid-cols-[310fr_140fr_140fr] items-center border-b border-line/70 px-1.5 text-[12px] leading-[1.5] text-ink">
+                <span>{row.item}</span>
+                <span>{row.qty}</span>
+                <span>{sar(row.value)}</span>
               </li>
             ))}
           </ul>
@@ -172,7 +173,7 @@ function PoDrawer({ order, onClose, onReceive, onRemind }) {
     <Drawer
       title={order.id}
       onClose={onClose}
-      width={520}
+      width={560}
       header={
         <div className="flex items-center gap-3">
           <h2 className="text-base font-semibold leading-[1.5] text-ink">{order.id}</h2>
@@ -269,10 +270,10 @@ export default function PurchaseOrdersView({ branch, setBranch, openMenu, setOpe
       </div>
 
       <section className="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-4">
-        <KpiCard label="Open Orders" value="11" icon="file" note="4 suppliers · in transit" />
-        <KpiCard label="Orders Value This Month" prefix="SAR" value="412,800" icon="wallet" note="▲ 6.2% vs last month" tone="up" />
-        <KpiCard label="Overdue Deliveries" value="3" icon="info" note="Oldest overdue 2 days" tone="down" />
-        <KpiCard label="On-Time Delivery" value="91%" icon="check" note="▲ 2.4% vs last month" tone="up" />
+        <KpiCard label="Open Orders" value="11" icon="layers-01" note="4 suppliers · in transit" />
+        <KpiCard label="Orders Value This Month" prefix="SAR" value="412,800" icon="file-dollar" note="▲ 6.2% vs last month" tone="up" />
+        <KpiCard label="Overdue Deliveries" value="3" icon="alert-circle" note="Oldest overdue 2 days" tone="down" />
+        <KpiCard label="On-Time Delivery" value="91%" icon="checkmark-circle-01" note="▲ 2.4% vs last month" tone="up" />
       </section>
 
       <section className="grid grid-cols-1 gap-6 xl:grid-cols-[1.9fr_1fr]">
@@ -363,7 +364,7 @@ export default function PurchaseOrdersView({ branch, setBranch, openMenu, setOpe
         (() => {
           const order = orders.find((row) => row.id === receiving);
           return (
-            <Modal title={`Receive Order — ${order.id}`} subtitle={`Supplier: ${order.supplier} · Branch: ${branchFull(order.branch)}`} onClose={() => setReceiving(null)} width={480}>
+            <Modal title={`Receive Order — ${order.id}`} subtitle={`Supplier: ${order.supplier} · Branch: ${branchFull(order.branch)}`} onClose={() => setReceiving(null)} width={520} gap={18}>
               <ReceiveForm order={order} onConfirm={(qty) => receive(order.id, qty)} />
             </Modal>
           );

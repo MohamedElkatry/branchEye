@@ -154,24 +154,24 @@ export function AllItemsView({ rows, total, categories, onBack, onOpenItem, onEx
             <tbody>
               {visible.map((item, index) => (
                 <tr key={item.name} onClick={() => onOpenItem(item)} className="cursor-pointer border-b border-line/70 last:border-0 hover:bg-[#F6F6F6]">
-                  <td className="py-2.5 pr-3 text-muted">{(page - 1) * PAGE_SIZE + index + 1}</td>
-                  <td className="px-3 py-2.5">
+                  <td className="h-[55px] py-2 pr-3 text-muted">{(page - 1) * PAGE_SIZE + index + 1}</td>
+                  <td className="h-[55px] px-3 py-2">
                     <button type="button" onClick={(event) => { event.stopPropagation(); onOpenItem(item); }} className="text-left font-semibold text-ink hover:underline">
                       {item.name}
                     </button>
-                    <p className="text-muted">{item.category}</p>
+                    <p className="mt-0.5 text-muted">{item.category}</p>
                   </td>
-                  <td className="px-3 py-2.5 text-ink">{money(item.units)}</td>
-                  <td className="px-3 py-2.5 text-ink">{money(item.sales)} SAR</td>
-                  <td className="px-3 py-2.5">
+                  <td className="h-[55px] px-3 py-2 text-ink">{money(item.units)}</td>
+                  <td className="h-[55px] px-3 py-2 text-ink">{money(item.sales)} SAR</td>
+                  <td className="h-[55px] px-3 py-2">
                     <ShareBar share={(item.sales / total) * 100} max={maxShare} />
                   </td>
-                  <td className="px-3 py-2.5 text-ink">{item.price.toFixed(1)} SAR</td>
-                  <td className={`px-3 py-2.5 font-medium ${item.change >= 0 ? "text-success" : "text-danger"}`}>
+                  <td className="h-[55px] px-3 py-2 text-ink">{item.price.toFixed(1)} SAR</td>
+                  <td className={`h-[55px] px-3 py-2 font-medium ${item.change >= 0 ? "text-success" : "text-danger"}`}>
                     {item.change > 0 ? "+" : ""}
                     {item.change.toFixed(1)}%
                   </td>
-                  <td className="py-2.5 pl-3">
+                  <td className="h-[55px] py-2 pl-3">
                     <MenuTag item={item} />
                   </td>
                 </tr>

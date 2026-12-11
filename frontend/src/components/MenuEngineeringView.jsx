@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { branches } from "../dashboardData";
-import { Button, Card, Filter, KpiCard, Pill, Table, downloadCsv, td, tr, useToast } from "./kit";
+import { Button, Card, Filter, KpiCard, Pill, Table, downloadCsv, td, tdLg, tr, useToast } from "./kit";
 
 // Mock menu data until POS item sales + ERP recipe costs arrive.
 const menu = [
@@ -35,7 +35,7 @@ function classify(item) {
 }
 
 const classes = {
-  Star: { tone: "success", mark: "★", color: "#2B792E", label: "Stars" },
+  Star: { tone: "success", mark: "★", color: "#359839", label: "Stars" },
   Workhorse: { tone: "info", mark: "", color: "#4280A7", label: "Workhorses" },
   Puzzle: { tone: "warning", mark: "?", color: "#BF7200", label: "Puzzles" },
   Dog: { tone: "danger", mark: "×", color: "#B00020", label: "Dogs" },
@@ -97,17 +97,17 @@ export default function MenuEngineeringView({ period, periods, branch, setPeriod
       </div>
 
       <section className="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-4">
-        <KpiCard label="Active Items" value="64" icon="box" note="3 new this month" tone="up" />
-        <KpiCard label="Avg Plate Cost" value="31.4%" icon="file" note="+0.8 pts vs target 30.6%" tone="down" />
-        <KpiCard label="Highest Margin Item" value={best.name} icon="chart" note={`${margin(best).toFixed(0)}% margin`} tone="up" />
-        <KpiCard label="Underperforming Items" value="9" icon="info" note="Below avg profit & orders" tone="warn" />
+        <KpiCard label="Active Items" value="64" icon="layers-01" note="3 new this month" tone="up" />
+        <KpiCard label="Avg Plate Cost" value="31.4%" icon="estimate-01" note="+0.8 pts vs target 30.6%" tone="down" />
+        <KpiCard label="Highest Margin Item" value={best.name} icon="chart-analysis" note={`${margin(best).toFixed(0)}% margin`} tone="up" />
+        <KpiCard label="Underperforming Items" value="9" icon="alert-circle" note="Below avg profit & orders" tone="warn" />
       </section>
 
       <section className="grid grid-cols-1 gap-6 xl:grid-cols-[1.45fr_1fr]">
         <Card
           title="All Items"
           action={
-            <div className="flex flex-wrap gap-1" role="tablist" aria-label="Classification">
+            <div className="inline-flex flex-wrap gap-1 rounded-lg bg-[#ECF2F6] p-[3px]" role="tablist" aria-label="Classification">
               {["All", "Stars", "Workhorses", "Puzzles", "Dogs"].map((name) => (
                 <button
                   key={name}
@@ -115,7 +115,7 @@ export default function MenuEngineeringView({ period, periods, branch, setPeriod
                   role="tab"
                   aria-selected={tab === name}
                   onClick={() => setTab(name)}
-                  className={`rounded-lg px-2.5 py-1 text-[12px] font-medium leading-[1.5] ${tab === name ? "bg-primary text-white" : "text-subtle hover:bg-[#F1F1F1]"}`}
+                  className={`h-7 rounded-md bg-white px-2.5 text-[12px] leading-[1.5] ${tab === name ? "font-medium text-primary" : "text-muted hover:text-ink"}`}
                 >
                   {name}
                 </button>
@@ -163,11 +163,11 @@ export default function MenuEngineeringView({ period, periods, branch, setPeriod
         <Table head={["Item", "Current Price", "Suggested Price", "Reason", "Monthly Impact"]} minWidth={720}>
           {suggestions.map((item) => (
             <tr key={item.name} className={tr}>
-              <td className={`${td} font-medium`}>{item.name}</td>
-              <td className={`${td} whitespace-nowrap`}>SAR {item.current}</td>
-              <td className={`${td} whitespace-nowrap`}>SAR {item.suggested}</td>
-              <td className={`${td} text-subtle`}>{item.reason}</td>
-              <td className={`${td} font-medium text-success`}>+SAR {item.impact.toLocaleString("en-US")}</td>
+              <td className={`${tdLg} whitespace-nowrap font-medium`}>{item.name}</td>
+              <td className={`${tdLg} whitespace-nowrap`}>SAR {item.current}</td>
+              <td className={`${tdLg} whitespace-nowrap`}>SAR {item.suggested}</td>
+              <td className={`${tdLg} whitespace-nowrap text-subtle`}>{item.reason}</td>
+              <td className={`${tdLg} whitespace-nowrap font-medium text-success`}>+SAR {item.impact.toLocaleString("en-US")}</td>
             </tr>
           ))}
         </Table>

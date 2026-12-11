@@ -460,7 +460,7 @@ function ActionDialog({ kind, alert, onClose, onConfirm }) {
   const error = tried && missing;
 
   return (
-    <Modal title={config.title} subtitle={`#${alert.id} · ${alert.branch}`} onClose={onClose} footer={footer} width={560} plain>
+    <Modal title={config.title} subtitle={`#${alert.id} · ${alert.branch}`} onClose={onClose} footer={footer} width={560}>
       <div className="flex flex-col gap-4">
         {kind === "assign" && (
           <>

@@ -36,12 +36,22 @@ const paths = {
   arrowRight: "M5 12h14 M13 6l6 6-6 6",
   eye: "M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
   link: "M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1 M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1",
-  pin: "M12 21s7-6 7-12a7 7 0 0 0-14 0c0 6 7 12 7 12z M12 11a2 2 0 1 0 0-4 2 2 0 0 0 0 4z",
+  pin: "M12 21s7-6 7-12a7 7 0 0 0-14 0c0 6 7 12 7 12z M12 11a2 2 0 1 0 0-4 2 2 0 0 0 0 4z",  // Hugeicons stroke-rounded (MIT, @hugeicons/core-free-icons 4.5.0): the KPI icons in the Figma UI Design frames.
+  "loader-circle": "M21.9961 12C21.9961 17.5228 17.5189 22 11.9961 22C6.47325 22 1.99609 17.5228 1.99609 12C1.99609 6.47715 6.47325 2 11.9961 2",
+  "calendar-03": "M16 2V6M8 2V6 M13 4H11C7.22876 4 5.34315 4 4.17157 5.17157C3 6.34315 3 8.22876 3 12V14C3 17.7712 3 19.6569 4.17157 20.8284C5.34315 22 7.22876 22 11 22H13C16.7712 22 18.6569 22 19.8284 20.8284C21 19.6569 21 17.7712 21 14V12C21 8.22876 21 6.34315 19.8284 5.17157C18.6569 4 16.7712 4 13 4Z M3 10H21 M12.1258 14H12.0008M12.1258 18H12.0008M7.625 14H7.5M7.625 18H7.5M16.625 14H16.5M12.2508 14C12.2508 14.1381 12.1389 14.25 12.0008 14.25C11.8628 14.25 11.7508 14.1381 11.7508 14C11.7508 13.8619 11.8628 13.75 12.0008 13.75C12.1389 13.75 12.2508 13.8619 12.2508 14ZM12.2508 18C12.2508 18.1381 12.1389 18.25 12.0008 18.25C11.8628 18.25 11.7508 18.1381 11.7508 18C11.7508 17.8619 11.8628 17.75 12.0008 17.75C12.1389 17.75 12.2508 17.8619 12.2508 18ZM7.75 14C7.75 14.1381 7.63807 14.25 7.5 14.25C7.36193 14.25 7.25 14.1381 7.25 14C7.25 13.8619 7.36193 13.75 7.5 13.75C7.63807 13.75 7.75 13.8619 7.75 14ZM7.75 18C7.75 18.1381 7.63807 18.25 7.5 18.25C7.36193 18.25 7.25 18.1381 7.25 18C7.25 17.8619 7.36193 17.75 7.5 17.75C7.63807 17.75 7.75 17.8619 7.75 18ZM16.75 14C16.75 14.1381 16.6381 14.25 16.5 14.25C16.3619 14.25 16.25 14.1381 16.25 14C16.25 13.8619 16.3619 13.75 16.5 13.75C16.6381 13.75 16.75 13.8619 16.75 14Z",
+  "chart-analysis": "M3 11L5.5 8.5C6.51706 7.48294 7.02558 6.97442 7.63723 6.8616C7.87705 6.81737 8.12295 6.81737 8.36277 6.8616C8.97442 6.97442 9.48295 7.48295 10.5 8.5C11.5171 9.51705 12.0256 10.0256 12.6372 10.1384C12.8771 10.1826 13.1229 10.1826 13.3628 10.1384C13.9744 10.0256 14.4829 9.51705 15.5 8.5L21 3 M3 15V21M9 13V21M15 16V21M21 9V21",
+  "alert-circle": "M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0 M12 8V12 M12.125 15.75H12M12.25 15.75C12.25 15.8881 12.1381 16 12 16C11.8619 16 11.75 15.8881 11.75 15.75C11.75 15.6119 11.8619 15.5 12 15.5C12.1381 15.5 12.25 15.6119 12.25 15.75Z",
+  "home-03": "M3 11.9896V14.5C3 17.7998 3 19.4497 4.02513 20.4749C5.05025 21.5 6.70017 21.5 10 21.5H14C17.2998 21.5 18.9497 21.5 19.9749 20.4749C21 19.4497 21 17.7998 21 14.5V11.9896C21 10.3083 21 9.46773 20.6441 8.74005C20.2882 8.01237 19.6247 7.49628 18.2976 6.46411L16.2976 4.90855C14.2331 3.30285 13.2009 2.5 12 2.5C10.7991 2.5 9.76689 3.30285 7.70242 4.90855L5.70241 6.46411C4.37533 7.49628 3.71179 8.01237 3.3559 8.74005C3 9.46773 3 10.3083 3 11.9896Z M15 21.5V16.5C15 15.0858 15 14.3787 14.5607 13.9393C14.1213 13.5 13.4142 13.5 12 13.5C10.5858 13.5 9.87868 13.5 9.43934 13.9393C9 14.3787 9 15.0858 9 16.5V21.5",
+  "checkmark-circle-01": "M22 12C22 6.47715 17.5228 2 12 2C6.47715 2 2 6.47715 2 12C2 17.5228 6.47715 22 12 22C17.5228 22 22 17.5228 22 12Z M8 12.75C8 12.75 9.6 13.6625 10.4 15C10.4 15 12.8 9.75 16 8",
+  "file-dollar": "M11.5001 22C7.72889 22 5.84327 22 4.67169 20.8284C3.50012 19.6568 3.50012 17.7712 3.50012 14V10.6568C3.50012 9.83934 3.50012 9.43059 3.65236 9.06305C3.8046 8.6955 4.09363 8.40647 4.67169 7.82841L9.40824 3.09187C9.90713 2.59298 10.1566 2.34354 10.4656 2.19573C10.5299 2.16499 10.5958 2.1377 10.6629 2.11399C10.986 1.99998 11.3387 1.99998 12.0443 1.99998C15.2893 1.99998 16.9118 1.99998 18.0108 2.88606C18.2328 3.06506 18.435 3.2673 18.614 3.48931C19.4085 4.47465 19.4906 5.88084 19.4991 8.49998M10.5001 2.49998V2.99998V2.99999C10.5001 5.82841 10.5001 7.24263 9.62144 8.1213C8.74276 8.99998 7.32855 8.99998 4.50012 8.99998H4.00012 M18.0001 20.5H18.7501C19.7166 20.5 20.5001 19.7165 20.5001 18.75C20.5001 17.7835 19.7166 17 18.7501 17H17.2501C16.2836 17 15.5001 16.2165 15.5001 15.25C15.5001 14.2835 16.2836 13.5 17.2501 13.5H18.0001M18.0001 20.5H15.5001M18.0001 20.5V22M20.5001 13.5H18.0001M18.0001 13.5V12",
+  "layers-01": "M8.64298 3.14559L6.93816 3.93362C4.31272 5.14719 3 5.75397 3 6.75C3 7.74603 4.31272 8.35281 6.93817 9.56638L8.64298 10.3544C10.2952 11.1181 11.1214 11.5 12 11.5C12.8786 11.5 13.7048 11.1181 15.357 10.3544L17.0618 9.56638C19.6873 8.35281 21 7.74603 21 6.75C21 5.75397 19.6873 5.14719 17.0618 3.93362L15.357 3.14559C13.7048 2.38186 12.8786 2 12 2C11.1214 2 10.2952 2.38186 8.64298 3.14559Z M20.788 11.0972C20.9293 11.2959 21 11.5031 21 11.7309C21 12.7127 19.6873 13.3109 17.0618 14.5072L15.357 15.284C13.7048 16.0368 12.8786 16.4133 12 16.4133C11.1214 16.4133 10.2952 16.0368 8.64298 15.284L6.93817 14.5072C4.31272 13.3109 3 12.7127 3 11.7309C3 11.5031 3.07067 11.2959 3.212 11.0972 M20.3767 16.2661C20.7922 16.5971 21 16.927 21 17.3176C21 18.2995 19.6873 18.8976 17.0618 20.0939L15.357 20.8707C13.7048 21.6236 12.8786 22 12 22C11.1214 22 10.2952 21.6236 8.64298 20.8707L6.93817 20.0939C4.31272 18.8976 3 18.2995 3 17.3176C3 16.927 3.20778 16.5971 3.62334 16.2661",
+  "estimate-01": "M4 8H20 M12 11.875V12M8 11.875V12M12.25 12C12.25 11.8619 12.1381 11.75 12 11.75C11.8619 11.75 11.75 11.8619 11.75 12C11.75 12.1381 11.8619 12.25 12 12.25C12.1381 12.25 12.25 12.1381 12.25 12ZM8.25 12C8.25 11.8619 8.13807 11.75 8 11.75C7.86193 11.75 7.75 11.8619 7.75 12C7.75 12.1381 7.86193 12.25 8 12.25C8.13807 12.25 8.25 12.1381 8.25 12Z M12 15.875V16M8 15.875V16M12.25 16C12.25 15.8619 12.1381 15.75 12 15.75C11.8619 15.75 11.75 15.8619 11.75 16C11.75 16.1381 11.8619 16.25 12 16.25C12.1381 16.25 12.25 16.1381 12.25 16ZM8.25 16C8.25 15.8619 8.13807 15.75 8 15.75C7.86193 15.75 7.75 15.8619 7.75 16C7.75 16.1381 7.86193 16.25 8 16.25C8.13807 16.25 8.25 16.1381 8.25 16Z M20 10V8C20 5.17157 20 3.75736 19.1213 2.87868C18.2426 2 16.8284 2 14 2H10C7.17157 2 5.75736 2 4.87868 2.87868C4 3.75736 4 5.17157 4 8V14C4 16.8284 4 18.2426 4.87868 19.1213C5.75736 20 7.17157 20 10 20H12 M18 20.5H18.5C19.3284 20.5 20 19.8284 20 19C20 18.1716 19.3284 17.5 18.5 17.5H17.5C16.6716 17.5 16 16.8284 16 16C16 15.1716 16.6716 14.5 17.5 14.5H18M18 20.5H16M18 20.5V22M20 14.5H18M18 14.5V13",
+  "lightbulb": "M18.9961 9C18.9961 10.9476 18.2007 12.7095 16.917 13.9785C16.5411 14.35 16.3532 14.5357 16.3363 14.553C15.6101 15.2943 15.4889 15.5876 15.4796 16.6252C15.4793 16.6494 15.48 16.7344 15.4812 16.9043C15.4817 16.9799 15.482 17.0176 15.4812 17.0495C15.4549 18.1098 14.6056 18.9652 13.5456 18.999C13.5137 19 13.4759 19 13.4004 19H10.6207C10.5309 19 10.486 19 10.4481 18.9986C9.40314 18.9589 8.56516 18.1209 8.52547 17.0759C8.52402 17.038 8.52402 16.9931 8.52402 16.9033C8.52402 16.7241 8.52402 16.6345 8.52348 16.6059C8.50393 15.5845 8.38589 15.3019 7.67314 14.5701C7.65312 14.5495 7.46075 14.3594 7.07601 13.9792C5.79184 12.7102 4.99609 10.948 4.99609 9C4.99609 5.13401 8.1301 2 11.9961 2C15.8621 2 18.9961 5.13401 18.9961 9Z M9.99609 19V20C9.99609 21.1046 10.8915 22 11.9961 22C13.1007 22 13.9961 21.1046 13.9961 20V19 M8.49609 16H15.4961",
 };
 
-export function Icon({ name, className = "size-[18px]" }) {
+export function Icon({ name, className = "size-[18px]", stroke = 1.6 }) {
   return (
-    <svg viewBox="0 0 24 24" className={`shrink-0 ${className}`} fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <svg viewBox="0 0 24 24" className={`shrink-0 ${className}`} fill="none" stroke="currentColor" strokeWidth={stroke} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d={paths[name] ?? paths.info} />
     </svg>
   );
@@ -51,9 +61,10 @@ export function money(value) {
   return Math.round(value).toLocaleString("en-US");
 }
 
-export function Card({ title, subtitle, action, children, className = "", bodyClassName = "" }) {
+// flat: no background or rounded corners, for cards grouped inside one white block (Figma).
+export function Card({ title, subtitle, action, children, className = "", bodyClassName = "", flat = false }) {
   return (
-    <article className={`flex min-w-0 flex-col gap-4 rounded-[20px] bg-white/80 p-6 ${className}`}>
+    <article className={`flex min-w-0 flex-col gap-4 p-6 ${flat ? "" : "rounded-[20px] bg-white/80"} ${className}`}>
       {(title || action) && (
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
@@ -71,18 +82,21 @@ export function Card({ title, subtitle, action, children, className = "", bodyCl
 const noteTone = { up: "text-success", down: "text-danger", warn: "text-warning", muted: "text-muted" };
 
 // note: [tone, text] or plain text
-export function KpiCard({ label, value, unit, prefix, icon, note, tone = "muted", boxed = false, children }) {
+// Figma KPI card: 154px tall (20 + 36 icon + 12 + 36 value + 12 + 18 note + 20).
+// small: the compact KPIs of POS vs ERP Reconciliation, which Figma groups in one white
+// strip (no card of their own, 18px padding, 12px label, 16px value, 32px icon box).
+export function KpiCard({ label, value, unit, prefix, icon, note, tone = "muted", small = false, children }) {
   return (
-    <article className="flex min-w-0 flex-col gap-2 rounded-[20px] bg-white/80 p-5">
-      <div className="flex items-start justify-between gap-3">
-        <p className="text-sm font-medium leading-[1.5] text-ink">{label}</p>
+    <article className={`flex min-w-0 flex-col ${small ? "gap-2.5 p-[18px]" : "gap-3 rounded-[20px] bg-white/80 p-5"}`}>
+      <div className="flex items-center justify-between gap-3">
+        <p className={`${small ? "text-[12px]" : "text-sm"} font-medium leading-[1.5] text-ink`}>{label}</p>
         {icon && (
-          <span className={`flex size-8 items-center justify-center ${boxed ? "rounded-lg bg-[#E3ECF2] text-primary" : "rounded-full text-subtle"}`}>
-            <Icon name={icon} className="size-5" />
+          <span className={`flex shrink-0 items-center justify-center bg-[#ECF2F6] text-ink ${small ? "size-8 rounded-[10px]" : "size-9 rounded-xl"}`}>
+            <Icon name={icon} className={small ? "size-[18px]" : "size-6"} stroke={1.5} />
           </span>
         )}
       </div>
-      <p className="text-[24px] font-semibold leading-[1.3] text-ink">
+      <p className={`${small ? "text-[16px] leading-[1.5]" : "text-[24px] leading-[1.5]"} font-semibold text-ink`}>
         {prefix && <span className="mr-1 text-[12px] font-medium text-muted">{prefix}</span>}
         {value}
         {unit && <span className="ml-1 text-[12px] font-medium text-muted">{unit}</span>}
@@ -103,21 +117,33 @@ const pillTone = {
 };
 
 export function Pill({ tone = "neutral", children, className = "" }) {
-  return <span className={`inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-0.5 text-[12px] font-medium leading-[1.5] ${pillTone[tone]} ${className}`}>{children}</span>;
+  return <span className={`inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-1 text-[12px] font-medium leading-[1.5] ${pillTone[tone]} ${className}`}>{children}</span>;
 }
 
 export const th = "px-3 py-2.5 text-left text-[12px] font-medium leading-[1.5] text-muted whitespace-nowrap";
-export const td = "px-3 py-3 text-[12px] leading-[1.5] text-ink";
+// No text colour here: cells inherit ink from the body, so a tone class such as
+// text-danger on a cell is not overridden (in Tailwind v4 text-ink would win over it).
+export const td = "h-[55px] px-3 py-2 text-[12px] leading-[1.5]";
+// Figma uses 14px body text in the Peak Hours and Price Adjustment tables.
+export const tdLg = td.replace("text-[12px]", "text-[14px]");
 export const tr = "border-b border-line/70 last:border-0";
 
-export function Table({ head, children, minWidth = 640 }) {
+// compact: 4px cell padding; widths: column widths (px or %) as drawn in Figma.
+export function Table({ head, children, minWidth = 640, compact = false, widths }) {
   return (
     <div className="overflow-x-auto">
       <table className="w-full border-collapse" style={{ minWidth }}>
+        {widths && (
+          <colgroup>
+            {widths.map((width, index) => (
+              <col key={index} style={{ width }} />
+            ))}
+          </colgroup>
+        )}
         <thead>
           <tr className="border-b border-line">
             {head.map((label, index) => (
-              <th key={`${label}-${index}`} className={th}>
+              <th key={`${label}-${index}`} className={compact ? th.replace("px-3", "px-1") : th}>
                 {label}
               </th>
             ))}
@@ -143,6 +169,8 @@ export function Button({ children, onClick, variant = "outline", icon, className
     outline: "border border-primary bg-[#F8F6F6] text-primary hover:bg-white",
     primary: "bg-primary text-white hover:bg-primary-hover",
     ghost: "border border-line bg-white text-subtle hover:bg-[#F6F6F6]",
+    // Figma "button 40 medium" (Cancel in dialogs): white with a navy border.
+    secondary: "border border-primary bg-white text-primary hover:bg-[#F8F6F6]",
     danger: "bg-danger text-white hover:opacity-90",
   };
   return (
@@ -203,42 +231,53 @@ function useEscape(onClose) {
   }, [onClose]);
 }
 
-export function Modal({ title, subtitle, onClose, children, footer, width = 520, plain = false }) {
+// Modal and drawer in the Figma style: no divider lines, 24px padding and one even gap
+// between the title, the content and the buttons (16px in most Figma modals, 18 or 20 in a few).
+function DialogHead({ title, subtitle, header, onClose }) {
+  return (
+    <div className="flex items-start justify-between gap-3 px-6 pt-6">
+      {header ?? (
+        <div>
+          <h2 className="text-base font-semibold leading-[1.5] text-ink">{title}</h2>
+          {subtitle && <p className="text-[12px] leading-[1.5] text-muted">{subtitle}</p>}
+        </div>
+      )}
+      <button type="button" onClick={onClose} aria-label="Close" className="shrink-0 rounded-lg text-ink hover:bg-[#F1F1F1]">
+        <Icon name="close" className="size-6" />
+      </button>
+    </div>
+  );
+}
+
+export function Modal({ title, subtitle, onClose, children, footer, width = 520, gap = 16 }) {
   useEscape(onClose);
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <button type="button" aria-label="Close" onClick={onClose} className="absolute inset-0 bg-[#3C4A5A]/40" />
-      <div role="dialog" aria-modal="true" aria-label={title} className="relative flex max-h-[90vh] w-full flex-col overflow-hidden rounded-[20px] bg-white shadow-[0_16px_40px_rgba(38,38,38,0.16)]" style={{ maxWidth: width }}>
-        <div className={`flex items-start justify-between gap-3 px-6 ${plain ? "pt-6 pb-1" : "border-b border-line py-4"}`}>
-          <div>
-            <h2 className="text-base font-semibold leading-[1.5] text-ink">{title}</h2>
-            {subtitle && <p className="text-[12px] leading-[1.5] text-muted">{subtitle}</p>}
-          </div>
-          <button type="button" onClick={onClose} aria-label="Close" className="rounded-lg p-1 text-subtle hover:bg-[#F1F1F1]">
-            <Icon name="close" className="size-5" />
-          </button>
+      <div role="dialog" aria-modal="true" aria-label={title} className="relative flex max-h-[90vh] w-full flex-col overflow-hidden rounded-[20px] border border-line bg-white shadow-[0_16px_40px_rgba(38,38,38,0.16)]" style={{ maxWidth: width }}>
+        <DialogHead title={title} onClose={onClose} />
+        <div className="flex-1 overflow-y-auto px-6" style={{ paddingTop: gap, paddingBottom: footer ? gap : 24 }}>
+          {/* Figma puts the subtitle on its own row, one gap below the title. */}
+          {subtitle && <p className="text-[12px] leading-[1.5] text-muted" style={{ marginBottom: gap }}>{subtitle}</p>}
+          {children}
         </div>
-        <div className="flex-1 overflow-y-auto px-6 py-5">{children}</div>
-        {footer && <div className={`flex justify-end gap-3 px-6 ${plain ? "pt-1 pb-6" : "border-t border-line py-4"}`}>{footer}</div>}
+        {footer && <div className="flex items-center justify-end gap-3 px-6 pb-6">{footer}</div>}
       </div>
     </div>
   );
 }
 
+// Full height like the Figma Item Performance drawer; buttons stay pinned at the bottom
+// (as in the in-page Figma drawer) so long content never hides them.
 export function Drawer({ title, header, onClose, children, footer, width = 560 }) {
   useEscape(onClose);
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
       <button type="button" aria-label="Close" onClick={onClose} className="absolute inset-0 bg-[#3C4A5A]/40" />
       <aside role="dialog" aria-modal="true" aria-label={title} className="relative flex h-full w-full flex-col bg-white shadow-[-8px_0_24px_rgba(38,38,38,0.08)]" style={{ maxWidth: width }}>
-        <div className="flex items-start justify-between gap-3 border-b border-line px-6 py-4">
-          {header ?? <h2 className="text-base font-semibold leading-[1.5] text-ink">{title}</h2>}
-          <button type="button" onClick={onClose} aria-label="Close" className="rounded-lg p-1 text-subtle hover:bg-[#F1F1F1]">
-            <Icon name="close" className="size-5" />
-          </button>
-        </div>
-        <div className="flex-1 overflow-y-auto px-6 py-5">{children}</div>
-        {footer && <div className="flex justify-end gap-3 border-t border-line px-6 py-4">{footer}</div>}
+        <DialogHead title={title} header={header} onClose={onClose} />
+        <div className={`flex-1 overflow-y-auto px-6 pt-[18px] ${footer ? "pb-[18px]" : "pb-6"}`}>{children}</div>
+        {footer && <div className="flex justify-end gap-3 px-6 pb-6">{footer}</div>}
       </aside>
     </div>
   );
@@ -254,7 +293,7 @@ export function Field({ label, children, hint }) {
   );
 }
 
-export const inputClass = "h-11 w-full rounded-xl border border-line bg-white px-3 text-sm text-ink outline-none focus:border-secondary";
+export const inputClass = "h-10 w-full rounded-xl border border-line bg-white px-3 text-sm text-ink outline-none focus:border-secondary";
 
 export function InfoRows({ rows }) {
   return (
@@ -280,16 +319,19 @@ export function Banner({ tone = "danger", children }) {
 }
 
 // Vertical bars; series = [{label, values:[...]}], colors per value index.
-export function Bars({ data, colors = ["#173046", "#C4D8E4"], height = 180, highlight }) {
+// names (optional) labels each value, shown on hover, for charts without a legend.
+export function Bars({ data, colors = ["#173046", "#C4D8E4"], height = 180, highlight, names }) {
   const max = Math.max(...data.flatMap((item) => item.values));
+  const describe = (values) => (names ? values.map((value, index) => `${names[index]} ${value}`).join(", ") : values.join("/"));
   return (
-    <div className="flex items-end justify-between gap-2" style={{ height }} role="img" aria-label={data.map((item) => `${item.label} ${item.values.join("/")}`).join(", ")}>
+    <div className="flex items-end justify-between gap-2" style={{ height }} role="img" aria-label={data.map((item) => `${item.label} ${describe(item.values)}`).join("; ")}>
       {data.map((item) => (
         <div key={item.label} className="flex h-full flex-1 flex-col items-center justify-end gap-1.5">
           <div className="flex h-full w-full items-end justify-center gap-1">
             {item.values.map((value, index) => (
               <span
                 key={index}
+                title={names ? `${item.label} · ${names[index]}: ${value}` : undefined}
                 className="w-full max-w-[14px] rounded-t-[3px]"
                 style={{ height: `${(value / max) * 100}%`, backgroundColor: highlight && !highlight(item) ? "#C4D8E4" : colors[index] }}
               />
@@ -323,47 +365,86 @@ export function Progress({ value, color = "#4280A7", className = "w-[110px]" }) 
   );
 }
 
-// Simple line chart. lines = [{values, color, dashed}], labels = x labels.
-export function LineChart({ lines, labels, height = 200, format = (value) => value }) {
-  const W = 600;
+// Width of an element, so charts draw in real pixels (dots stay round, dashes even).
+export function useWidth(fallback = 600) {
+  const [node, setNode] = useState(null);
+  const [width, setWidth] = useState(fallback);
+  useEffect(() => {
+    if (!node) return undefined;
+    const observer = new ResizeObserver(([entry]) => setWidth(Math.max(1, Math.round(entry.contentRect.width))));
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [node]);
+  return [setNode, width];
+}
+
+// Smooth curve through the points that never overshoots them (monotone cubic).
+export function smoothPath(points) {
+  const n = points.length;
+  const f = (value) => value.toFixed(1);
+  if (n < 3) return points.map(([px, py], index) => `${index ? "L" : "M"}${f(px)},${f(py)}`).join(" ");
+  const dx = [];
+  const slope = [];
+  for (let i = 0; i < n - 1; i += 1) {
+    dx[i] = points[i + 1][0] - points[i][0];
+    slope[i] = (points[i + 1][1] - points[i][1]) / dx[i];
+  }
+  const tangent = [slope[0]];
+  for (let i = 1; i < n - 1; i += 1) {
+    tangent[i] = slope[i - 1] * slope[i] <= 0 ? 0 : (3 * (dx[i - 1] + dx[i])) / ((2 * dx[i] + dx[i - 1]) / slope[i - 1] + (dx[i] + 2 * dx[i - 1]) / slope[i]);
+  }
+  tangent[n - 1] = slope[n - 2];
+  let d = `M${f(points[0][0])},${f(points[0][1])}`;
+  for (let i = 0; i < n - 1; i += 1) {
+    const [x0, y0] = points[i];
+    const [x1, y1] = points[i + 1];
+    const h = dx[i] / 3;
+    d += ` C${f(x0 + h)},${f(y0 + tangent[i] * h)} ${f(x1 - h)},${f(y1 - tangent[i + 1] * h)} ${f(x1)},${f(y1)}`;
+  }
+  return d;
+}
+
+// Line chart in the Figma style: thick line, no axes, dashed guide lines.
+// lines = [{values, color, dashed}]; labels name the points for screen readers.
+// grid = guide line positions as a share of the height. A single solid line gets
+// dots on its first, middle and last point and sits in the middle band of the chart.
+export function LineChart({ lines, labels = [], height = 200, format = (value) => value, grid = [0.2, 0.5, 0.8] }) {
+  const [ref, W] = useWidth();
   const H = height;
-  const pad = { top: 10, right: 8, bottom: 24, left: 40 };
+  const inset = 12;
   const all = lines.flatMap((line) => line.values);
-  const max = Math.max(...all) * 1.1;
-  const min = Math.min(0, Math.min(...all));
+  const min = Math.min(...all);
+  const max = Math.max(...all);
+  const solid = lines.filter((line) => !line.dashed);
+  const [top, bottom] = solid.length > 1 ? [0.15, 0.81] : [0.34, 0.74];
   const count = lines[0].values.length;
-  const x = (index) => pad.left + (index / Math.max(1, count - 1)) * (W - pad.left - pad.right);
-  const y = (value) => pad.top + (1 - (value - min) / (max - min)) * (H - pad.top - pad.bottom);
-  const ticks = [0, 0.25, 0.5, 0.75, 1].map((ratio) => min + (max - min) * ratio);
+  const x = (index) => inset + (index / Math.max(1, count - 1)) * (W - inset * 2);
+  const y = (value) => H * (bottom - ((value - min) / (max - min || 1)) * (bottom - top));
+  const dots = solid.length === 1 ? [0, Math.floor(count / 2), count - 1] : [];
+  const summary = solid.map((line) => line.values.map((value, index) => `${labels[index] || index + 1}: ${format(value)}`).join(", ")).join("; ");
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full" role="img" aria-label="Trend chart">
-      {ticks.map((tick) => (
-        <g key={tick}>
-          <line x1={pad.left} x2={W - pad.right} y1={y(tick)} y2={y(tick)} stroke="#EEF0F2" />
-          <text x={pad.left - 6} y={y(tick) + 4} textAnchor="end" fontSize="11" fill="#6F6F6F">
-            {format(tick)}
-          </text>
-        </g>
-      ))}
-      {labels.map((label, index) =>
-        label ? (
-          <text key={index} x={x(index)} y={H - 6} textAnchor="middle" fontSize="11" fill="#6F6F6F">
-            {label}
-          </text>
-        ) : null,
-      )}
-      {lines.map((line, index) => (
-        <path
-          key={index}
-          d={line.values.map((value, i) => `${i ? "L" : "M"} ${x(i).toFixed(1)} ${y(value).toFixed(1)}`).join(" ")}
-          fill="none"
-          stroke={line.color}
-          strokeWidth="1.8"
-          strokeDasharray={line.dashed ? "4 4" : undefined}
-          strokeLinejoin="round"
-        />
-      ))}
-    </svg>
+    <div ref={ref} className="w-full">
+      <svg width="100%" height={H} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Trend chart. ${summary}`}>
+        {grid.map((share) => (
+          <line key={share} x1={0} x2={W} y1={Math.round(H * share) + 0.5} y2={Math.round(H * share) + 0.5} stroke="#EFEEEE" strokeDasharray="4 4" />
+        ))}
+        {lines.map((line, index) => (
+          <path
+            key={index}
+            d={line.values.map((value, i) => `${i ? "L" : "M"} ${x(i).toFixed(1)} ${y(value).toFixed(1)}`).join(" ")}
+            fill="none"
+            stroke={line.color}
+            strokeWidth={line.dashed ? 1.5 : 2.5}
+            strokeDasharray={line.dashed ? "4 4" : undefined}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        ))}
+        {dots.map((index) => (
+          <circle key={index} cx={x(index)} cy={y(solid[0].values[index])} r={4} fill={solid[0].color} />
+        ))}
+      </svg>
+    </div>
   );
 }
 
@@ -389,12 +470,13 @@ export function Ring({ rows, size = 160, thickness = 26, center }) {
 }
 
 // Dashed upload box (front-end only: keeps the chosen file name).
-export function UploadBox({ label = "Upload file (optional)", hint = "PNG, JPG up to 5 MB", accept = "image/png,image/jpeg" }) {
+// Figma: #ECF2F6 fill, dashed #4280A7 border, 12px text; 78px tall with a hint line.
+export function UploadBox({ label = "Upload file (optional)", hint = "PNG, JPG up to 5 MB", accept = "image/png,image/jpeg", className = "" }) {
   const [file, setFile] = useState("");
   return (
-    <label className="flex cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-secondary/60 bg-secondary-soft/40 px-4 py-5 text-center">
-      <span className="text-[12px] font-medium leading-[1.5] text-ink">{file || label}</span>
-      <span className="text-[11px] leading-[1.5] text-muted">{hint}</span>
+    <label className={`flex cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-secondary bg-[#ECF2F6] px-4 py-[18px] text-center ${className}`}>
+      <span className="text-[12px] font-medium leading-[1.5] text-primary">{file || label}</span>
+      {hint && <span className="text-[12px] leading-[1.5] text-muted">{hint}</span>}
       <input type="file" accept={accept} className="sr-only" onChange={(event) => setFile(event.target.files?.[0]?.name ?? "")} />
     </label>
   );

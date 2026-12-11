@@ -3,6 +3,8 @@ import { directory } from "./BranchesView";
 import { Button, Card, Drawer, Field, Filter, KpiCard, Modal, Pill, Progress, Table, UploadBox, branchFull, downloadCsv, inputClass, td as tdBase, tr, useToast } from "./kit";
 
 const td = `${tdBase} whitespace-nowrap`;
+// Daily Reconciliation cells: 4px padding, as in Figma.
+const cell = `${td} !px-1`;
 
 // Mock daily POS (Foodics) vs ERP (Odoo) totals until both feeds are connected.
 const initialDays = [
@@ -36,16 +38,17 @@ function ReconcileModal({ day, onClose, onConfirm }) {
   const [reason, setReason] = useState(reasons[0]);
   const [notes, setNotes] = useState("Manual Foodics Z-report verified. Odoo journal queued.");
   const gap = day.erp - day.pos;
-  const tile = "flex flex-col gap-0.5 rounded-xl px-3 py-2.5";
+  // Figma stat tiles: 67px tall, #ECF2F6 for all three, 12px label and 14px value.
+  const tile = "flex flex-col gap-1 rounded-[16px] bg-[#ECF2F6] p-3";
   return (
     <Modal
       title="Reconcile Discrepancy"
       subtitle={`${day.date}, 2026 · ${branchFull(day.branch)}`}
       onClose={onClose}
-      width={500}
+      width={520}
       footer={
         <>
-          <Button variant="ghost" onClick={onClose}>
+          <Button variant="secondary" className="!h-10" onClick={onClose}>
             Cancel
           </Button>
           <Button variant="primary" icon="check" onClick={() => onConfirm(reason)}>
@@ -56,17 +59,17 @@ function ReconcileModal({ day, onClose, onConfirm }) {
     >
       <div className="flex flex-col gap-4">
         <div className="grid grid-cols-3 gap-3">
-          <div className={`${tile} bg-[#F3F5F7]`}>
-            <span className="text-[11px] text-muted">POS Sales</span>
-            <span className="text-sm font-semibold text-ink">{sar(day.pos)}</span>
+          <div className={tile}>
+            <span className="text-[12px] leading-[1.5] text-muted">POS Sales</span>
+            <span className="text-sm font-semibold leading-[1.5] text-ink">{sar(day.pos)}</span>
           </div>
-          <div className={`${tile} bg-[#F3F5F7]`}>
-            <span className="text-[11px] text-muted">ERP Sales</span>
-            <span className="text-sm font-semibold text-ink">{sar(day.erp)}</span>
+          <div className={tile}>
+            <span className="text-[12px] leading-[1.5] text-muted">ERP Sales</span>
+            <span className="text-sm font-semibold leading-[1.5] text-ink">{sar(day.erp)}</span>
           </div>
-          <div className={`${tile} bg-[#FDECEE]`}>
-            <span className="text-[11px] text-muted">Gap</span>
-            <span className="text-sm font-semibold text-danger">{gap < 0 ? `−${sar(-gap)}` : sar(gap)}</span>
+          <div className={tile}>
+            <span className="text-[12px] leading-[1.5] text-muted">Gap</span>
+            <span className="text-sm font-semibold leading-[1.5] text-danger">{gap < 0 ? `−${sar(-gap)}` : sar(gap)}</span>
           </div>
         </div>
         <Field label="Resolution Reason">
@@ -77,9 +80,9 @@ function ReconcileModal({ day, onClose, onConfirm }) {
           </select>
         </Field>
         <Field label="Notes">
-          <textarea value={notes} onChange={(event) => setNotes(event.target.value)} rows={3} className={`${inputClass} h-auto py-2.5`} />
+          <textarea value={notes} onChange={(event) => setNotes(event.target.value)} rows={3} className={`${inputClass} !h-[60px] py-2.5 !text-[12px]`} />
         </Field>
-        <UploadBox label="Attach Proof (Z-Report / Bank Slip)" hint="PDF, PNG, JPG up to 10 MB" accept="application/pdf,image/png,image/jpeg" />
+        <UploadBox label="Attach Proof (Z-Report / Bank Slip)" hint={null} className="!py-[12px]" accept="application/pdf,image/png,image/jpeg" />
       </div>
     </Modal>
   );
@@ -91,7 +94,7 @@ function InvoicesDrawer({ day, onClose, onReconcile }) {
     <Drawer
       title={`Discrepancy Details — ${day.branch}`}
       onClose={onClose}
-      width={540}
+      width={560}
       header={
         <div className="flex flex-col gap-1.5">
           <h2 className="text-base font-semibold leading-[1.5] text-ink">
@@ -184,32 +187,32 @@ export default function ReconciliationView({ period, periods, branch, setPeriod,
         </div>
       </div>
 
-      <section className="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-5">
-        <KpiCard label="POS Sales" prefix="SAR" value="3,954,948" icon="cash" note="Foodics POS" />
-        <KpiCard label="ERP Sales" prefix="SAR" value="3,941,210" icon="file" note="Odoo Ledger" />
-        <KpiCard label="Variance" prefix="SAR" value="13,738" icon="chart" note="0.35% gap" tone="warn" />
-        <KpiCard label="Match Rate" value="92%" icon="check" note="▲ 1.8% vs last mo" tone="up" />
-        <KpiCard label="Open Discrepancies" value={String(days.filter((row) => row.status === "Discrepancy" || row.status === "Under Review").length + 3)} icon="info" note="Oldest: 5 days" tone="down" />
+      <section className="grid grid-cols-1 gap-6 bg-white sm:grid-cols-2 xl:grid-cols-5">
+        <KpiCard small label="POS Sales" prefix="SAR" value="3,954,948" icon="file-dollar" note="Foodics POS" />
+        <KpiCard small label="ERP Sales" prefix="SAR" value="3,941,210" icon="file-dollar" note="Odoo Ledger" />
+        <KpiCard small label="Variance" prefix="SAR" value="13,738" icon="chart-analysis" note="0.35% gap" tone="warn" />
+        <KpiCard small label="Match Rate" value="92%" icon="checkmark-circle-01" note="▲ 1.8% vs last mo" tone="up" />
+        <KpiCard small label="Open Discrepancies" value={String(days.filter((row) => row.status === "Discrepancy" || row.status === "Under Review").length + 3)} icon="alert-circle" note="Oldest: 5 days" tone="down" />
       </section>
 
-      <section className="grid grid-cols-1 gap-6 xl:grid-cols-[1.9fr_1fr]">
+      <section className="grid grid-cols-1 gap-6 xl:grid-cols-[767fr_383fr]">
         <Card title="Daily Reconciliation">
-          <Table head={["Date", "Branch", "POS", "ERP", "Variance", "Probable Cause", "Status", "Action"]} minWidth={680}>
+          <Table head={["Date", "Branch", "POS", "ERP", "Variance", "Probable Cause", "Status", "Action"]} minWidth={570} compact widths={["9.5%", "14.2%", "11.4%", "11.4%", "10.3%", "16.4%", "14.6%", "12.2%"]}>
             {rows.map((row) => {
               const gap = row.erp - row.pos;
               const key = keyOf(row);
               return (
                 <tr key={key} className={`${tr} cursor-pointer hover:bg-[#FAFAFA]`} onClick={() => setDetails(key)}>
-                  <td className={td}>{row.date}</td>
-                  <td className={`${td} font-medium`}>{row.branch}</td>
-                  <td className={td}>{row.pos.toLocaleString("en-US")}</td>
-                  <td className={td}>{row.erp.toLocaleString("en-US")}</td>
-                  <td className={`${td} ${gap < 0 ? "text-danger" : ""}`}>{gap < 0 ? `−${Math.abs(gap).toLocaleString("en-US")}` : gap.toLocaleString("en-US")}</td>
-                  <td className={td}>{row.cause}</td>
-                  <td className={td}>
+                  <td className={cell}>{row.date}</td>
+                  <td className={`${cell} font-medium`}>{row.branch}</td>
+                  <td className={cell}>{row.pos.toLocaleString("en-US")}</td>
+                  <td className={cell}>{row.erp.toLocaleString("en-US")}</td>
+                  <td className={`${cell} ${row.status === "Discrepancy" ? "text-danger" : ""}`}>{gap < 0 ? `−${Math.abs(gap).toLocaleString("en-US")}` : gap.toLocaleString("en-US")}</td>
+                  <td className={cell}>{row.cause}</td>
+                  <td className={cell}>
                     <Pill tone={statusTone[row.status]}>{row.status}</Pill>
                   </td>
-                  <td className={td} onClick={(event) => event.stopPropagation()}>
+                  <td className={cell} onClick={(event) => event.stopPropagation()}>
                     {row.status === "Discrepancy" ? (
                       <button type="button" onClick={() => setReconciling(key)} className="text-[12px] font-medium text-danger hover:underline">
                         Reconcile
@@ -229,15 +232,16 @@ export default function ReconciliationView({ period, periods, branch, setPeriod,
             })}
             {!rows.length && (
               <tr>
-                <td colSpan={8} className={`${td} py-8 text-center text-muted`}>
+                <td colSpan={8} className={`${cell} py-8 text-center text-muted`}>
                   No days match your filters.
                 </td>
               </tr>
             )}
           </Table>
         </Card>
-        <div className="flex flex-col gap-6">
-          <Card title="Variance by Cause">
+        {/* Figma groups this column in one white block with square corners. */}
+        <div className="flex flex-col gap-6 bg-white">
+          <Card flat title="Variance by Cause">
             <ul className="flex flex-col gap-3.5">
               {causes.map((row) => (
                 <li key={row.label} className="flex flex-col gap-1.5">
@@ -250,7 +254,7 @@ export default function ReconciliationView({ period, periods, branch, setPeriod,
               ))}
             </ul>
           </Card>
-          <Card title="Integration Status">
+          <Card flat title="Integration Status">
             <dl className="flex flex-col gap-2.5 text-[12px] leading-[1.5]">
               <div className="flex justify-between gap-3">
                 <dt className="text-muted">POS · Foodics</dt>

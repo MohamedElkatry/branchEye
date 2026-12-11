@@ -48,9 +48,9 @@ function NewRequestModal({ initial, onClose, onSubmit }) {
   const setQty = (index, qty) => setItems((current) => current.map((row, i) => (i === index ? { ...row, qty: Number(qty) || 0 } : row)));
 
   return (
-    <Modal title="New Purchase Request" onClose={onClose} width={560}>
+    <Modal title="New Purchase Request" onClose={onClose} width={520} gap={18}>
       <form
-        className="flex flex-col gap-4"
+        className="flex flex-col gap-[18px]"
         onSubmit={(event) => {
           event.preventDefault();
           onSubmit({ branch, items: items.length, value: total });
@@ -74,7 +74,7 @@ function NewRequestModal({ initial, onClose, onSubmit }) {
           <span className="text-[12px] font-medium leading-[1.5] text-subtle">Items & Quantities</span>
           <ul className="flex flex-col">
             {items.map((row, index) => (
-              <li key={row.item} className="grid grid-cols-[1fr_120px_90px_28px] items-center gap-3 border-b border-line/70 py-2.5 text-[12px] leading-[1.5]">
+              <li key={row.item} className="grid h-[55px] grid-cols-[1fr_120px_90px_28px] items-center gap-3 border-b border-line/70 text-[12px] leading-[1.5]">
                 <span className="font-medium text-ink">{row.item}</span>
                 <label className="flex items-center gap-1.5 text-muted">
                   <input type="number" min="0" value={row.qty} onChange={(event) => setQty(index, event.target.value)} aria-label={`Quantity for ${row.item}`} className="h-8 w-16 rounded-lg border border-line px-2 text-ink outline-none focus:border-secondary" />
@@ -90,7 +90,7 @@ function NewRequestModal({ initial, onClose, onSubmit }) {
           <p className="text-right text-[12px] font-medium text-ink">Est. Total: {sar(total)}</p>
         </div>
         <Field label="Notes">
-          <textarea value={notes} onChange={(event) => setNotes(event.target.value)} rows={3} className={`${inputClass} h-auto py-2.5`} />
+          <textarea value={notes} onChange={(event) => setNotes(event.target.value)} rows={3} className={`${inputClass} !h-16 py-2.5 !text-[12px]`} />
         </Field>
         <Button type="submit" variant="primary" icon="plus" disabled={!items.length} className="w-full">
           Submit Request
@@ -106,21 +106,23 @@ function RejectModal({ id, onClose, onConfirm }) {
     <Modal
       title={`Reject ${id}`}
       onClose={onClose}
-      width={440}
+      width={380}
       footer={
         <>
-          <Button variant="ghost" onClick={onClose}>
+          <Button variant="secondary" className="!h-10" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="danger" disabled={!reason.trim()} onClick={() => onConfirm(reason.trim())}>
+          <Button variant="danger" className="!h-10" disabled={!reason.trim()} onClick={() => onConfirm(reason.trim())}>
             Confirm Reject
           </Button>
         </>
       }
     >
-      <Field label="Rejection Reason (Required)">
-        <textarea autoFocus value={reason} onChange={(event) => setReason(event.target.value)} rows={4} placeholder="Enter reason for rejecting this request..." className={`${inputClass} h-auto py-2.5`} />
-      </Field>
+      {/* Figma: 16px between the label and the box here (not the usual 6px). */}
+      <label className="flex flex-col gap-4">
+        <span className="text-[12px] font-medium leading-[1.5] text-subtle">Rejection Reason (Required)</span>
+        <textarea autoFocus value={reason} onChange={(event) => setReason(event.target.value)} rows={4} placeholder="Enter reason for rejecting this request..." className={`${inputClass} !h-[84px] py-2.5 !text-[12px]`} />
+      </label>
     </Modal>
   );
 }
@@ -132,7 +134,7 @@ function RequestDrawer({ request, onClose, onApprove, onReject }) {
     <Drawer
       title={request.id}
       onClose={onClose}
-      width={520}
+      width={560}
       header={
         <div className="flex items-center gap-3">
           <h2 className="text-base font-semibold leading-[1.5] text-ink">{request.id}</h2>
@@ -229,10 +231,10 @@ export default function PurchaseRequestsView({ period, periods, branch, setPerio
       </div>
 
       <section className="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-4">
-        <KpiCard label="Open Requests" value="14" icon="file" note="4 branches active" />
-        <KpiCard label="Pending My Approval" value={String(requests.filter((row) => row.status === "Pending").length + 3)} icon="info" note="Oldest: 2 days" tone="down" />
-        <KpiCard label="Open Requests Value" prefix="SAR" value="86,400" icon="wallet" note="Estimated total" />
-        <KpiCard label="Avg Approval Time" value="7.5 hrs" icon="timer" note="▼ 2 hrs vs last month" tone="up" />
+        <KpiCard label="Open Requests" value="14" icon="layers-01" note="4 branches active" />
+        <KpiCard label="Pending My Approval" value={String(requests.filter((row) => row.status === "Pending").length + 3)} icon="alert-circle" note="Oldest: 2 days" tone="down" />
+        <KpiCard label="Open Requests Value" prefix="SAR" value="86,400" icon="file-dollar" note="Estimated total" />
+        <KpiCard label="Avg Approval Time" value="7.5 hrs" icon="loader-circle" note="▼ 2 hrs vs last month" tone="up" />
       </section>
 
       <section className="grid grid-cols-1 gap-6 xl:grid-cols-[2.2fr_1fr]">

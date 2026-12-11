@@ -157,7 +157,7 @@ export default function BudgetsView({ openMenu, setOpenMenu, menusRef }) {
       </div>
 
       {message && (
-        <p role="status" className={`mt-4 rounded-xl px-4 py-3 text-sm ${message.tone === "error" ? "bg-[#FDECEE] text-[#B00020]" : "bg-[#E3F7E4] text-[#2B792E]"}`}>
+        <p role="status" className={`mt-4 rounded-xl px-4 py-3 text-sm ${message.tone === "error" ? "bg-[#FDECEE] text-[#B00020]" : "bg-[#E3F7E4] text-[#359839]"}`}>
           {message.text}
         </p>
       )}
@@ -178,9 +178,9 @@ export default function BudgetsView({ openMenu, setOpenMenu, menusRef }) {
             <tbody>
               {branchNames.map((name) => (
                 <tr key={name} className="border-b border-line/70">
-                  <td className="h-[52px] whitespace-nowrap pr-3 font-medium text-ink">{branchFull(name)}</td>
+                  <td className="h-[55px] whitespace-nowrap pr-3 font-medium text-ink">{branchFull(name)}</td>
                   {draft[name].map((value, month) => (
-                    <td key={MONTHS[month]} className="h-[52px] px-1">
+                    <td key={MONTHS[month]} className="h-[55px] px-1">
                       <input
                         type="text"
                         inputMode="numeric"
@@ -193,15 +193,15 @@ export default function BudgetsView({ openMenu, setOpenMenu, menusRef }) {
                       />
                     </td>
                   ))}
-                  <td className="h-[52px] whitespace-nowrap pl-3 text-right font-medium tabular-nums text-ink">SAR {formatNumber(sum(draft[name]))}</td>
+                  <td className="h-[55px] whitespace-nowrap pl-3 text-right font-medium tabular-nums text-ink">SAR {formatNumber(sum(draft[name]))}</td>
                 </tr>
               ))}
               <tr>
-                <td className="h-[52px] pr-3 font-semibold text-secondary">Total Network</td>
+                <td className="h-[55px] pr-3 font-semibold text-secondary">Total Network</td>
                 {monthTotals.map((total, month) => (
-                  <td key={MONTHS[month]} className="h-[52px] px-1 text-center font-semibold tabular-nums text-secondary">{inK(total)}</td>
+                  <td key={MONTHS[month]} className="h-[55px] px-1 text-center font-semibold tabular-nums text-secondary">{inK(total)}</td>
                 ))}
-                <td className="h-[52px] whitespace-nowrap pl-3 text-right font-semibold tabular-nums text-secondary">SAR {formatNumber(grandTotal)}</td>
+                <td className="h-[55px] whitespace-nowrap pl-3 text-right font-semibold tabular-nums text-secondary">SAR {formatNumber(grandTotal)}</td>
               </tr>
             </tbody>
           </table>
