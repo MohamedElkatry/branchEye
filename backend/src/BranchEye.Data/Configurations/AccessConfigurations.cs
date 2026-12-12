@@ -13,6 +13,11 @@ internal sealed class AppUserConfiguration : IEntityTypeConfiguration<AppUser>
         b.Property(u => u.Id).HasDefaultValueSql("uuidv7()");
         b.HasAlternateKey(u => new { u.CompanyId, u.Id });
         b.HasOne<Company>().WithMany().HasForeignKey(u => u.CompanyId).OnDelete(DeleteBehavior.Restrict);
+        // Includes the company, so a user can't be given another company's role.
+        b.HasOne<Role>().WithMany()
+            .HasForeignKey(u => new { u.CompanyId, u.RoleId })
+            .HasPrincipalKey(r => new { r.CompanyId, r.Id })
+            .OnDelete(DeleteBehavior.Restrict);
 
         // One email, one company: unique across the whole product.
         b.Property(u => u.Email).IsRequired();
@@ -45,27 +50,13 @@ internal sealed class RoleConfiguration : IEntityTypeConfiguration<Role>
     {
         b.ToTable("roles");
         b.HasKey(r => r.Id);
-        b.HasData(
-            new Role { Id = Role.CompanyAdmin, Name = "Company Admin" },
-            new Role { Id = Role.Executive, Name = "Executive" },
-            new Role { Id = Role.Finance, Name = "Finance" },
-            new Role { Id = Role.Operations, Name = "Operations" },
-            new Role { Id = Role.Inventory, Name = "Inventory & Supply" },
-            new Role { Id = Role.BranchManager, Name = "Branch Manager" });
-    }
-}
-
-internal sealed class UserRoleConfiguration : IEntityTypeConfiguration<UserRole>
-{
-    public void Configure(EntityTypeBuilder<UserRole> b)
-    {
-        b.ToTable("user_roles");
-        b.HasKey(x => new { x.UserId, x.RoleId });
-        b.HasOne<AppUser>().WithMany()
-            .HasForeignKey(x => new { x.CompanyId, x.UserId })
-            .HasPrincipalKey(u => new { u.CompanyId, u.Id })
-            .OnDelete(DeleteBehavior.Cascade);
-        b.HasOne<Role>().WithMany().HasForeignKey(x => x.RoleId).OnDelete(DeleteBehavior.Restrict);
+        b.Property(r => r.Id).HasDefaultValueSql("uuidv7()");
+        b.HasAlternateKey(r => new { r.CompanyId, r.Id });
+        b.HasIndex(r => new { r.CompanyId, r.Name }).IsUnique();
+        // One Admin role per company.
+        b.HasIndex(r => r.CompanyId).IsUnique().HasFilter("is_admin")
+            .HasDatabaseName("ix_roles_company_id_admin");
+        b.HasOne<Company>().WithMany().HasForeignKey(r => r.CompanyId).OnDelete(DeleteBehavior.Restrict);
     }
 }
 

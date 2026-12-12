@@ -51,7 +51,7 @@ The milestone is only four days long because it uses a managed database and logi
 | [ ] | Environments and CI/CD: dev and production, auto-deploy, a build check on every PR | Thu 10 Dec | A merge to `develop` deploys to dev, and a merge to `main` deploys to production |
 | [ ] | Login and authentication: sign in and out, sessions, password reset, invite links | Sun 13 Dec | A user invited by email can set a password and sign in |
 | [ ] | Company isolation: every API request is limited to the signed-in user's company | Sun 13 Dec | A user from Company A gets an error when requesting Company B's data |
-| [ ] | Permission-check mechanism: tables for permissions, roles, role-permissions, user-roles and user-branches. Every endpoint passes through one check (`requirePermission(key)` plus a branch filter). Endpoints with no permission attached are allowed | Sun 13 Dec | Tested: with a test permission on a test endpoint, a user without it gets 403 and a user with it gets through. A user limited to one branch sees only that branch |
+| [ ] | Permission-check mechanism: tables for permissions, role-permissions and user-branches (per-company roles and each user's one role already exist). Admins pass every check and see every branch. Every endpoint passes through one check (`requirePermission(key)` plus a branch filter). Endpoints with no permission attached are allowed | Sun 13 Dec | Tested: with a test permission on a test endpoint, a user without it gets 403 and a user with it gets through. A user limited to one branch sees only that branch |
 | [ ] | Shared services: sending email, scheduled background jobs, audit log | Mon 14 Dec | A scheduled test job writes to the audit log |
 | [ ] | Frontend foundations: API data layer, Excel/PDF export component, Arabic/English switch with right-to-left layout | Mon 14 Dec | One page loads from the API, exports, and switches between Arabic and English with the layout mirrored |
 
@@ -62,7 +62,7 @@ All basic data is entered by hand in v1.0.
 | ✓ | Feature | Due | Done when |
 |---|---------|-----|-----------|
 | [ ] | Company profile and settings: targets, alert thresholds, cost centers, waste reasons | Tue 15 Dec | The Settings page saves to the database |
-| [ ] | Users page: invite by email, deactivate | Wed 16 Dec | The company owner adds a user by email, and that user can sign in. Roles come in M7 |
+| [ ] | Users page: invite by email, deactivate | Wed 16 Dec | A company admin adds a user by email, and that user can sign in. Roles come in M7 |
 | [ ] | Branches; products and categories; sales channels; payment methods | Thu 17 Dec | Each one can be added, edited and removed |
 | [ ] | Suppliers; stock items and units; recipes | Sun 20 Dec | A recipe works out a product's cost from supplier prices |
 
@@ -120,8 +120,8 @@ The check mechanism already exists from M1. This milestone defines the permissio
 | [ ] | Permission catalogue: every page and action built in M2–M6 (view, create, edit, approve, export) | Tue 19 Jan | The list is reviewed, agreed and seeded into the permissions table |
 | [ ] | Attach a permission to every endpoint using the M1 check | Wed 20 Jan | No endpoint is left without a permission; a test lists any that are |
 | [ ] | Frontend checks: hide the pages, buttons and actions a user has no permission for | Thu 21 Jan | A user without a permission doesn't see the page in the sidebar or its buttons |
-| [ ] | Default roles (Owner, Ops Manager, Branch Manager, Finance) created for every company | Sun 24 Jan | New companies start with these roles, and existing users are assigned to one |
-| [ ] | Roles page (edit the default roles, add new roles, choose their permissions, assign roles to users) and approvals tied to permissions | Mon 25 Jan | A company can create its own role and give it to a user, and a permission change takes effect on the user's next request |
+| [ ] | Default permissions for the default roles (Executive, Finance, Operations, Inventory & Supply, Branch Manager), which every company already gets alongside its protected Admin role | Sun 24 Jan | A new company's default roles come with their permissions |
+| [ ] | Roles page (edit the default roles, add new roles, choose their permissions, give each user one role; the Admin role can't be edited) and approvals tied to permissions | Mon 25 Jan | A company can create its own role and give it to a user, and a permission change takes effect on the user's next request |
 
 ## M8 — AI assistant · 26–31 Jan 2027
 
@@ -216,3 +216,4 @@ After launch, plan a support period of about two weeks to watch for errors and f
 | 9 Dec 2026 | Recipes kept in v1.0 (M2). Considered and rejected: a simple cost field on each product instead | Product cost must follow supplier prices automatically |
 | 9 Dec 2026 | Added automatic periodic model retraining to **Later** | Planned for v1.1 or after |
 | 10 Dec 2026 | M1 start moved back from Sun 13 Dec to Wed 9 Dec. Durations are unchanged, so every later date moves two working days earlier. Launch moves from Thu 4 Mar to Tue 2 Mar | Infrastructure and login work actually started on 9 Dec |
+| 12 Dec 2026 | Roles belong to each company. Every company has a protected Admin role (every permission, every branch, can't be edited or deleted, at least one admin always) plus editable copies of the default roles. Each user has exactly one role. The owner is contact details on the company, not an access level | Companies need their own roles; an editable admin role could lock a company out |

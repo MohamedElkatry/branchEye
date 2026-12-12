@@ -14,7 +14,6 @@ public sealed class BranchEyeDbContext(DbContextOptions<BranchEyeDbContext> opti
     public DbSet<Company> Companies => Set<Company>();
     public DbSet<Branch> Branches => Set<Branch>();
     public DbSet<Role> Roles => Set<Role>();
-    public DbSet<UserRole> UserRoles => Set<UserRole>();
     public DbSet<UserBranchScope> UserBranchScopes => Set<UserBranchScope>();
     public DbSet<AuditLogEntry> AuditLog => Set<AuditLogEntry>();
 

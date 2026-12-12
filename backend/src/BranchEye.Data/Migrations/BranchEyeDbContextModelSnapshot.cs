@@ -121,6 +121,10 @@ namespace BranchEye.Data.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("phone_number_confirmed");
 
+                    b.Property<Guid>("RoleId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("role_id");
+
                     b.Property<string>("SecurityStamp")
                         .HasColumnType("text")
                         .HasColumnName("security_stamp");
@@ -147,6 +151,9 @@ namespace BranchEye.Data.Migrations
                     b.HasIndex("NormalizedUserName")
                         .IsUnique()
                         .HasDatabaseName("ix_users_normalized_user_name");
+
+                    b.HasIndex("CompanyId", "RoleId")
+                        .HasDatabaseName("ix_users_company_id_role_id");
 
                     b.ToTable("users", "app");
                 });
@@ -244,9 +251,19 @@ namespace BranchEye.Data.Migrations
 
             modelBuilder.Entity("BranchEye.Core.Access.Role", b =>
                 {
-                    b.Property<string>("Id")
-                        .HasColumnType("text")
-                        .HasColumnName("id");
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("uuidv7()");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("company_id");
+
+                    b.Property<bool>("IsAdmin")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_admin");
 
                     b.Property<string>("Name")
                         .IsRequired()
@@ -256,39 +273,19 @@ namespace BranchEye.Data.Migrations
                     b.HasKey("Id")
                         .HasName("pk_roles");
 
-                    b.ToTable("roles", "app");
+                    b.HasAlternateKey("CompanyId", "Id")
+                        .HasName("ak_roles_company_id_id");
 
-                    b.HasData(
-                        new
-                        {
-                            Id = "company_admin",
-                            Name = "Company Admin"
-                        },
-                        new
-                        {
-                            Id = "executive",
-                            Name = "Executive"
-                        },
-                        new
-                        {
-                            Id = "finance",
-                            Name = "Finance"
-                        },
-                        new
-                        {
-                            Id = "operations",
-                            Name = "Operations"
-                        },
-                        new
-                        {
-                            Id = "inventory",
-                            Name = "Inventory & Supply"
-                        },
-                        new
-                        {
-                            Id = "branch_manager",
-                            Name = "Branch Manager"
-                        });
+                    b.HasIndex("CompanyId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_roles_company_id_admin")
+                        .HasFilter("is_admin");
+
+                    b.HasIndex("CompanyId", "Name")
+                        .IsUnique()
+                        .HasDatabaseName("ix_roles_company_id_name");
+
+                    b.ToTable("roles", "app");
                 });
 
             modelBuilder.Entity("BranchEye.Core.Access.UserBranchScope", b =>
@@ -315,32 +312,6 @@ namespace BranchEye.Data.Migrations
                         .HasDatabaseName("ix_user_branch_scope_company_id_user_id");
 
                     b.ToTable("user_branch_scope", "app");
-                });
-
-            modelBuilder.Entity("BranchEye.Core.Access.UserRole", b =>
-                {
-                    b.Property<Guid>("UserId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("user_id");
-
-                    b.Property<string>("RoleId")
-                        .HasColumnType("text")
-                        .HasColumnName("role_id");
-
-                    b.Property<Guid>("CompanyId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("company_id");
-
-                    b.HasKey("UserId", "RoleId")
-                        .HasName("pk_user_roles");
-
-                    b.HasIndex("RoleId")
-                        .HasDatabaseName("ix_user_roles_role_id");
-
-                    b.HasIndex("CompanyId", "UserId")
-                        .HasDatabaseName("ix_user_roles_company_id_user_id");
-
-                    b.ToTable("user_roles", "app");
                 });
 
             modelBuilder.Entity("BranchEye.Core.Companies.Branch", b =>
@@ -460,6 +431,18 @@ namespace BranchEye.Data.Migrations
                         .HasColumnType("text")
                         .HasColumnName("name");
 
+                    b.Property<string>("OwnerEmail")
+                        .HasColumnType("text")
+                        .HasColumnName("owner_email");
+
+                    b.Property<string>("OwnerName")
+                        .HasColumnType("text")
+                        .HasColumnName("owner_name");
+
+                    b.Property<string>("OwnerPhone")
+                        .HasColumnType("text")
+                        .HasColumnName("owner_phone");
+
                     b.Property<string>("Slug")
                         .IsRequired()
                         .HasColumnType("text")
@@ -499,6 +482,14 @@ namespace BranchEye.Data.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_users_companies_company_id");
+
+                    b.HasOne("BranchEye.Core.Access.Role", null)
+                        .WithMany()
+                        .HasForeignKey("CompanyId", "RoleId")
+                        .HasPrincipalKey("CompanyId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_users_roles_company_id_role_id");
                 });
 
             modelBuilder.Entity("BranchEye.Core.Access.AppUserToken", b =>
@@ -527,6 +518,16 @@ namespace BranchEye.Data.Migrations
                         .HasConstraintName("fk_audit_log_users_user_id");
                 });
 
+            modelBuilder.Entity("BranchEye.Core.Access.Role", b =>
+                {
+                    b.HasOne("BranchEye.Core.Companies.Company", null)
+                        .WithMany()
+                        .HasForeignKey("CompanyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_roles_companies_company_id");
+                });
+
             modelBuilder.Entity("BranchEye.Core.Access.UserBranchScope", b =>
                 {
                     b.HasOne("BranchEye.Core.Companies.Branch", null)
@@ -544,24 +545,6 @@ namespace BranchEye.Data.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_user_branch_scope_users_company_id_user_id");
-                });
-
-            modelBuilder.Entity("BranchEye.Core.Access.UserRole", b =>
-                {
-                    b.HasOne("BranchEye.Core.Access.Role", null)
-                        .WithMany()
-                        .HasForeignKey("RoleId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_user_roles_roles_role_id");
-
-                    b.HasOne("BranchEye.Core.Access.AppUser", null)
-                        .WithMany()
-                        .HasForeignKey("CompanyId", "UserId")
-                        .HasPrincipalKey("CompanyId", "Id")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired()
-                        .HasConstraintName("fk_user_roles_users_company_id_user_id");
                 });
 
             modelBuilder.Entity("BranchEye.Core.Companies.Branch", b =>

@@ -9,6 +9,8 @@ namespace BranchEye.Core.Access;
 public sealed class AppUser : IdentityUser<Guid>
 {
     public Guid CompanyId { get; set; }
+    /// <summary>The user's one role, from their own company.</summary>
+    public Guid RoleId { get; set; }
     public required string FullName { get; set; }
     public string? JobTitle { get; set; }
     /// <summary>Sees every branch of the company; user_branch_scope is skipped.</summary>
