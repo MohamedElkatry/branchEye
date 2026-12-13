@@ -1,4 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <StaticWebAssetsEnabled>false</StaticWebAssetsEnabled>
+  </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../BranchEye.Core/BranchEye.Core.csproj" />
     <ProjectReference Include="../BranchEye.Data/BranchEye.Data.csproj" />

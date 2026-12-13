@@ -7,7 +7,7 @@ namespace BranchEye.Core.Access;
 /// </summary>
 public sealed class Role
 {
-    public const string AdminName = "Company Admin";
+    public const string AdminName = "Admin";
 
     /// <summary>The editable roles every new company starts with, besides Admin.</summary>
     public static readonly IReadOnlyList<string> DefaultNames =

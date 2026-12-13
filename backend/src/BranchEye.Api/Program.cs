@@ -1,7 +1,11 @@
+using BranchEye.Api.Admin;
+using BranchEye.Api.Auth;
 using BranchEye.Data;
 using Serilog;
 
-var builder = WebApplication.CreateBuilder(args);
+// `dotnet run -- create-company ...` runs an admin command (Admin/AdminCommands.cs) instead of the API.
+var isAdminCommand = AdminCommands.IsCommand(args);
+var builder = WebApplication.CreateBuilder(isAdminCommand ? Array.Empty<string>() : args);
 
 builder.Host.UseSerilog((context, logger) => logger
     .ReadFrom.Configuration(context.Configuration)
@@ -9,16 +13,22 @@ builder.Host.UseSerilog((context, logger) => logger
     .WriteTo.Console());
 
 // The customer API connects as brancheye_app, which PostgreSQL row-level security restricts
-// to the company in the current request's TenantContext.
-var connectionString = builder.Configuration.GetConnectionString("BranchEye")
-    ?? throw new InvalidOperationException("ConnectionStrings:BranchEye is not set.");
+// to the company in the current request's TenantContext. Admin commands connect as
+// brancheye_admin, which works across companies.
+var connectionName = isAdminCommand ? "Admin" : "BranchEye";
+var connectionString = builder.Configuration.GetConnectionString(connectionName)
+    ?? throw new InvalidOperationException($"ConnectionStrings:{connectionName} is not set.");
 builder.Services.AddBranchEyeData(connectionString);
+builder.Services.AddBranchEyeAuth(builder.Configuration, builder.Environment);
 
 builder.Services.AddHealthChecks().AddDbContextCheck<BranchEyeDbContext>("postgres");
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(o => o.SwaggerDoc("v1", new() { Title = "BranchEye API", Version = "v1" }));
 
 var app = builder.Build();
+
+if (isAdminCommand)
+    return await AdminCommands.RunAsync(app.Services, args);
 
 app.UseSerilogRequestLogging();
 
@@ -28,6 +38,13 @@ if (app.Environment.IsDevelopment())
     app.UseSwaggerUI();
 }
 
+// Signs the request in from its cookie and sets its company (Auth/CompanySession.cs).
+app.UseAuthentication();
+app.UseAuthorization();
+
 app.MapHealthChecks("/health");
+app.MapAuthEndpoints();
+// Customer endpoints go in the group from app.MapBranchEyeApi() (Auth/ApiGroup.cs).
 
 app.Run();
+return 0;

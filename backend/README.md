@@ -7,7 +7,7 @@ ASP.NET Core on .NET 10 (LTS) with PostgreSQL 18. This is Phase 1: the solution,
 ## Layout
 
 ```
-src/BranchEye.Api     HTTP host: /health, Swagger (Development)
+src/BranchEye.Api     HTTP host: /api/auth sign-in, /health, Swagger (Development), admin commands
 src/BranchEye.Core    domain: companies, branches, users, roles, ITenantContext
 src/BranchEye.Data    EF Core DbContext, migrations, tenancy interceptor
 db/roles.sql          the three database roles
@@ -27,21 +27,72 @@ dotnet run --project src/BranchEye.Api                # http://localhost:5080
 
 - `GET /health` returns `Healthy` when the API can reach Postgres as `brancheye_app`.
 - Swagger is at `/swagger`.
-- The React dev server (`npm run dev` in `frontend/`) sends `/api` and `/auth` to the API.
+- The React dev server (`npm run dev` in `frontend/`) sends `/api` to the API.
 
-**Postgres.app:** the first time a new program connects, Postgres.app may ask you to allow it. Until you answer, the connection waits and times out after 15 seconds. If `/health` hangs, check for that dialog.
+**Postgres.app:** the first time a new program connects, Postgres.app may ask you to allow it. Until you answer, the connection waits and times out after 2 seconds. If `/health` hangs, check for that dialog.
 
 ## How company isolation works
 
 | Role | Used by | Row-level security |
 |---|---|---|
-| `brancheye_owner` | migrations | applies (FORCE) |
+| `brancheye_owner` | migrations | applies (FORCE), except on `users` (see Sign-in) |
 | `brancheye_app` | customer API | applies |
-| `brancheye_admin` | admin console (later) | bypassed; audited |
+| `brancheye_admin` | admin commands now, admin console later | bypassed; audited |
 
 1. Every customer table has `company_id`, and a `tenant_isolation` policy compares it with `app.current_company_id()`. That function reads the `app.company_id` connection setting.
 2. `TenantConnectionInterceptor` sets that value each time EF Core opens a connection, using the scoped `ITenantContext`. When no company is set it clears the value, so every tenant table returns nothing.
-3. The company will come from the signed-in session, never from the URL or the request body. Each login belongs to exactly one company.
+3. The company comes from the sign-in cookie, never from the URL or the request body. Each login belongs to exactly one company.
 4. Composite foreign keys such as `(company_id, branch_id)` stop a row from pointing at another company's branch or user, even for the admin role.
 
 The local passwords in `db/roles.sql` and `appsettings.Development.json` are for development and CI only.
+
+## Sign-in
+
+Email and password, with ASP.NET Core Identity on the `users` table. The code is in `src/BranchEye.Api/Auth/`.
+
+| Endpoint | What it does |
+|---|---|
+| `POST /api/auth/login` | `{ email, password }`. Sets the session cookie and returns the user, like `/api/auth/me`. Five wrong passwords lock the account for 2 minutes. |
+| `GET /api/auth/me` | The signed-in user, with their company and their one role (`{ id, name, isAdmin }`). 401 when nobody is signed in. |
+| `POST /api/auth/logout` | Ends the session. |
+| `POST /api/auth/change-password` | `{ currentPassword, newPassword }`. Signs the user out of every other browser. |
+| `POST /api/auth/forgot-password` | `{ email }`. Emails a link to set a new password. Always answers 202, so nobody can use it to find out which emails have accounts. |
+| `POST /api/auth/reset-password` | `{ email, token, newPassword }`, from that link. Invitations use the same link and endpoint. |
+
+- **Session:** an HttpOnly cookie, `brancheye_session`, encrypted and signed by ASP.NET Core. It holds the user id, the company id and the user's security stamp. It ends when the browser closes or after 12 hours without a request.
+- **Company:** on each request, `CompanySession` takes the company from the cookie, sets it as the request's `TenantContext` and reloads the user. Changing or resetting the password changes the security stamp, which ends the user's sessions in every other browser.
+- **Before sign-in** the company is unknown, so row-level security hides every user. The `app.find_login_company(email)` function (migration `LoginLookup`) is the one way across companies: for an email, it returns only the company id. It runs as `brancheye_owner`, so `users` doesn't force row-level security on its owner any more. `brancheye_app` is still filtered.
+- **Passwords:** at least 10 characters. Links in emails work for 3 days, once.
+- **Temporary passwords:** a user with `must_change_password` can only change their password. Put customer endpoints in the `app.MapBranchEyeApi()` group (`Auth/ApiGroup.cs`), which enforces this. The `/api/auth` endpoints are a separate group (`app.MapGroup("/api/auth")`), so the check skips them; don't move them into `MapBranchEyeApi()`, or a user with a temporary password could never change it.
+- **Email isn't connected yet.** In Development, emails are written to the API's console instead, so you can open the links. Outside Development nothing is sent until a provider is added in `src/BranchEye.Api/Email/`.
+- Every sign-in, sign-out, password change and password reset adds a row to `audit_log`.
+
+### Create a company and sign in
+
+Until the admin dashboard (M10), your team creates companies from the command line. These commands connect as `brancheye_admin` (`ConnectionStrings:Admin`):
+
+```bash
+dotnet run --project src/BranchEye.Api -- create-company --name "Demo Group" --slug demo --owner-email you@example.com --owner-name "Your Name"
+```
+
+```bash
+dotnet run --project src/BranchEye.Api -- invite-user --company demo --email someone@example.com --name "Someone" --role "Finance"
+```
+
+`create-company` also creates the company's roles: its Company Admin role and the default roles (Executive, Finance, Operations, Inventory & Supply, Branch Manager). The owner is recorded as the company's contact (add `--owner-phone` to record a phone number) and becomes its first Company Admin. To make someone else the first admin, add `--admin-email` and `--admin-name`, both or neither; the owner then stays a contact only, with no login. Every user has exactly one role: give `invite-user` either `--role "<name>"` or `--admin`. In Development, each command prints an invitation email with a link: `<Auth:AppBaseUrl>/set-password?email=…&token=…`.
+
+The web app has no set-password page yet, so set the password through the API instead. Get the email and token out of the link (this also decodes them):
+
+```bash
+python3 -c 'import sys, urllib.parse as u; q = u.parse_qs(u.urlsplit(sys.argv[1]).query); print(q["email"][0]); print(q["token"][0])' 'PASTE-THE-LINK-HERE'
+```
+
+Then, in Swagger (http://localhost:5080/swagger), call `POST /api/auth/reset-password` with that email, token and a new password, and `POST /api/auth/login` to sign in. Swagger runs on the API's own address, so the session cookie works there and `GET /api/auth/me` shows who you are.
+
+### What the web app needs
+
+- Call `/api/*` on the app's own origin (the Vite dev server forwards them to the API), so the browser keeps the cookie. Send JSON.
+- On load, `GET /api/auth/me`. A 401 means nobody is signed in: show the sign-in page.
+- When `mustChangePassword` is true, show only a change-password page (`POST /api/auth/change-password`). Every other `/api` endpoint answers 403 until then.
+- A `/set-password` page for invitation and reset links: read `email` and `token` from the address and send them with the new password to `POST /api/auth/reset-password`.
+- Errors come as `{ "error": code, "message": text, "details": [...] }`. The codes: `invalid_request`, `invalid_credentials`, `locked_out`, `two_factor_unsupported`, `not_signed_in`, `wrong_password`, `password_rejected`, `invalid_link`, `password_change_required`.
