@@ -81,13 +81,7 @@ dotnet run --project src/BranchEye.Api -- invite-user --company demo --email som
 
 `create-company` also creates the company's roles: its Company Admin role and the default roles (Executive, Finance, Operations, Inventory & Supply, Branch Manager). The owner is recorded as the company's contact (add `--owner-phone` to record a phone number) and becomes its first Company Admin. To make someone else the first admin, add `--admin-email` and `--admin-name`, both or neither; the owner then stays a contact only, with no login. Every user has exactly one role: give `invite-user` either `--role "<name>"` or `--admin`. In Development, each command prints an invitation email with a link: `<Auth:AppBaseUrl>/set-password?email=…&token=…`.
 
-The web app has no set-password page yet, so set the password through the API instead. Get the email and token out of the link (this also decodes them):
-
-```bash
-python3 -c 'import sys, urllib.parse as u; q = u.parse_qs(u.urlsplit(sys.argv[1]).query); print(q["email"][0]); print(q["token"][0])' 'PASTE-THE-LINK-HERE'
-```
-
-Then, in Swagger (http://localhost:5080/swagger), call `POST /api/auth/reset-password` with that email, token and a new password, and `POST /api/auth/login` to sign in. Swagger runs on the API's own address, so the session cookie works there and `GET /api/auth/me` shows who you are.
+With the API and the web app (`npm run dev` in `frontend/`) running, open that link, set the password, and sign in.
 
 ### What the web app needs
 

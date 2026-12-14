@@ -112,7 +112,13 @@ const pageViews = {
   reconciliation: ReconciliationView,
 };
 
-export default function App() {
+// "Mohammed Al-Qahtani" → "MA"
+function initials(name) {
+  const words = name.trim().split(/\s+/);
+  return [words[0], words.length > 1 ? words.at(-1) : ""].map((word) => word.charAt(0).toUpperCase()).join("");
+}
+
+export default function App({ user, onLogout }) {
   const isDesktop = useMediaQuery("(min-width: 1024px)");
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
@@ -300,6 +306,7 @@ export default function App() {
           <button
             type="button"
             title="Logout"
+            onClick={onLogout}
             className={`flex h-[70px] items-center gap-3 border-t-[0.5px] border-[#E2DFDF] text-sm font-medium text-danger ${
               sidebarCollapsed ? "justify-center" : "px-6 pb-5 pt-[20.5px]"
             }`}
@@ -406,7 +413,7 @@ export default function App() {
             </div>
           )}
         </div>
-        <span aria-label="Mohammed Al-Qahtani" title="Mohammed Al-Qahtani" className="grid size-10 place-items-center rounded-xl bg-[#E3ECF2] text-sm font-semibold text-primary">MH</span>
+        <span aria-label={user.fullName} title={user.fullName} className="grid size-10 place-items-center rounded-xl bg-[#E3ECF2] text-sm font-semibold text-primary">{initials(user.fullName)}</span>
         <button
           type="button"
           onClick={() => setAiOpen(true)}

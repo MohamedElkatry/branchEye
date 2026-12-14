@@ -1,9 +1,11 @@
 import { useState } from "react";
+import { changePassword } from "../auth/api";
+import { MIN_PASSWORD_LENGTH } from "../auth/authKit";
 import { directory } from "./BranchesView";
 import { Button, Card, Field, Icon, Modal, Pill, Tabs, branchFull, inputClass, useToast } from "./kit";
 
 // Settings page as in the Figma "Settings — Account & Security" and
-// "Settings — Notifications" frames. Front-end only until the auth API exists.
+// "Settings — Notifications" frames. Front-end only, except Change Password.
 
 function Switch({ on, onToggle, label }) {
   return (
@@ -31,8 +33,22 @@ function ChangePasswordModal({ onClose, onDone }) {
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [confirm, setConfirm] = useState("");
-  const error = !current || !next ? "" : next.length < 8 ? "New password must be at least 8 characters." : confirm && confirm !== next ? "Passwords do not match." : next === current ? "New password must be different from the current one." : "";
-  const ready = current && next.length >= 8 && confirm === next && next !== current;
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState("");
+  const error = !current || !next ? "" : next.length < MIN_PASSWORD_LENGTH ? `New password must be at least ${MIN_PASSWORD_LENGTH} characters.` : confirm && confirm !== next ? "Passwords do not match." : next === current ? "New password must be different from the current one." : "";
+  const ready = current && next.length >= MIN_PASSWORD_LENGTH && confirm === next && next !== current;
+
+  async function save() {
+    setFailure("");
+    setBusy(true);
+    try {
+      await changePassword(current, next);
+      onDone();
+    } catch (problem) {
+      setFailure([problem.message, ...problem.details].join(" "));
+      setBusy(false);
+    }
+  }
 
   return (
     <Modal
@@ -44,7 +60,7 @@ function ChangePasswordModal({ onClose, onDone }) {
           <Button variant="secondary" className="!h-10" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" icon="check" disabled={!ready} onClick={onDone}>
+          <Button variant="primary" icon="check" disabled={!ready || busy} onClick={save}>
             Update Password
           </Button>
         </>
@@ -54,7 +70,7 @@ function ChangePasswordModal({ onClose, onDone }) {
         <PasswordInput label="Current Password" value={current} onChange={setCurrent} />
         <PasswordInput label="New Password" value={next} onChange={setNext} />
         <PasswordInput label="Confirm New Password" value={confirm} onChange={setConfirm} />
-        {error && <p className="text-[12px] font-medium text-danger">{error}</p>}
+        {(error || failure) && <p role="alert" className="text-[12px] font-medium text-danger">{error || failure}</p>}
       </div>
     </Modal>
   );

@@ -19,6 +19,8 @@ function rewritePublicPaths() {
 
 export default defineConfig({
   base,
+  // GitHub Pages serves files only, so the demo there skips sign-in (src/auth/AuthGate.jsx).
+  define: { __DEMO_WITHOUT_API__: process.env.GITHUB_PAGES === "true" },
   plugins: [react(), tailwindcss(), rewritePublicPaths()],
   server: {
     host: "127.0.0.1",
