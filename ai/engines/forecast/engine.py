@@ -50,7 +50,8 @@ from engines.forecast.closures import BranchMeta, apply_declared_closures, branc
 from engines.forecast.data_checks import branch_frame, check_branch, history_hash, trained_cutoff
 from engines.forecast.baselines import InsufficientHistory, ModelError
 from engines.forecast.models import CANDIDATES, SERVED_MODEL, ForecastModel
-from engines.forecast import bias, ensemble, foundation, pooled
+from engines.forecast import bias, decompose, ensemble, foundation, pooled
+from engines.forecast.decompose import OrdersTimesAOV
 from engines.forecast.foundation import FoundationForecasts
 from engines.forecast.pooled import PooledLightGBM
 from engines.forecast.intervals import LEVEL as INTERVAL_LEVEL
@@ -159,7 +160,7 @@ def provenance(snap: Snapshot, served: list[ForecastBranch]) -> ForecastProvenan
 
 class ForecastEngine(Engine):
     name = "forecast"
-    version = "0.11.0"
+    version = "0.12.0"
     depends_on = ("metrics",)
     optional_deps = ()
     requires = ("sales",)
@@ -170,13 +171,14 @@ class ForecastEngine(Engine):
     # models (BE_FORECAST_FOUNDATION, needs the foundation extra)
     use_pool: bool = pooled.ENABLED
     use_foundation: bool = foundation.ENABLED
+    use_orders_aov: bool = decompose.ENABLED  # step 5a: the orders x AOV candidate (BE_FORECAST_ORDERS_AOV)
 
     def forecast_branch(
         self,
         ctx: RunContext,
         branch_id: str,
         meta: BranchMeta,
-        pools: Sequence[PooledLightGBM | FoundationForecasts] = (),
+        pools: Sequence[PooledLightGBM | FoundationForecasts] = (),  # OrdersTimesAOV is a PooledLightGBM
         pool_until: pd.Timestamp | None = None,
     ) -> tuple[ForecastBranch, list[ForecastPoint], list[str]]:
         """data checks -> served model forecast (+ declared closures) -> backtest, for one branch. Each pool (the
@@ -273,6 +275,13 @@ class ForecastEngine(Engine):
                 pools += [FoundationForecasts(name, frames, metas) for name in foundation.MODELS]
             else:
                 warnings.append("foundation models switched on but the foundation extra is not installed: not used")
+        if self.use_orders_aov:
+            daily = m.branch_daily
+            if "orders" in daily.columns and (daily["orders"] > 0).any():
+                orders = {b: branch_frame(daily, m.sales, b, "orders", metas.get(b, BranchMeta())) for b in ids}
+                pools.append(OrdersTimesAOV(orders, frames, metas))
+            else:
+                warnings.append("orders x AOV switched on but the data has no orders: not used")
         for branch_id in ids:
             branch, pts, notes = self.forecast_branch(ctx, branch_id, metas.get(branch_id, BranchMeta()), pools)
             branches.append(branch)

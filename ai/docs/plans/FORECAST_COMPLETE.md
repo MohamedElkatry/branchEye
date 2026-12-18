@@ -501,6 +501,21 @@ So promotion flagging is built and tested on synthetic data only, and the report
 
 `BE_FORECAST_CLEANING` stays off. The flags become candidate features for the global model in step 7 (learned, not dropped), which is where they can help without biasing the level.
 
+### Step 5 detailed plan: orders × AOV (18 Dec 2026)
+
+Split in two, because only the second half changes what .NET receives:
+
+- **5a (this session, no contract change):** a net_sales candidate `orders_x_aov` (`engines/forecast/decompose.py`,
+  `BE_FORECAST_ORDERS_AOV=1`, off until it beats 0.11.0). Per branch and origin: orders from a pooled LightGBM fitted
+  on the tenant's **orders** (the step 7 model, same settings, its own fits), times AOV = the mean of the last 4
+  usable same-weekday values of net_sales / orders (orders > 0 only; unknown otherwise, never 0). Both parts see
+  data up to the origin only. The candidate goes through the same backtest, selection and holdout gate as every
+  other model, so it is served only on branches where it wins (rule 7). The choices above are fixed before the first
+  run, not tuned. Measured on Sandwich only: the second benchmark has visitors and no money, so AOV does not exist
+  there and the report says so.
+- **5b (later, needs Mohamed and .NET, C-002):** publish `orders` and `aov` as their own `ForecastResult`s, unit
+  `count`, AOV = forecast net_sales / forecast orders (D9), consistency gap per branch.
+
 ### §11 progress (one line per session)
 
 1. Steps 1, 2, full review (`FORECAST_REVIEW_1.md`) and step 2b (cleaning, off: failed the bar) done, engine 0.7.7.
@@ -512,5 +527,10 @@ So promotion flagging is built and tested on synthetic data only, and the report
 7. Step 7 (global model) done (17 Dec 2026, engine 0.9.0): `pooled_lightgbm` and Tweedie **on** (each beats 0.8.0 on both dev benchmarks; public benchmark, not client accuracy: rel. MASE Sandwich 0.8523 → 0.8516, and better on the second benchmark too); the Hijri lag and Eid/payday distances built, **off** (not measurable on the public data). Chronos-2 not built (D5). CHANGELOG 0.9.0.
 8. Step 7b (ensemble, Chronos-3 / TiRex-2) done (17 Dec 2026, engine 0.10.0), both **off**: dev, public benchmark, not client accuracy, rel. MASE Sandwich 0.8516 → 0.8236 with the foundation models, better on the second benchmark too (WAPE better too), but bias worse on both (much worse on the second benchmark) and production needs the `foundation` extra and the weights (Mohamed's decision); the ensemble fails Sandwich (0.8539). CHANGELOG 0.10.0.
 9. Step 7c (per-branch bias correction, brought forward; foundation extra and weights in the image) done (17 Dec 2026, engine 0.11.0): Mohamed's bar for foundation (bias within 0.5 points of 0.9.0 on both, rel. MASE better) **not met on the second benchmark** (public benchmark, not client accuracy), so foundation stays **off**; the correction lowers |bias| but costs rel. MASE everywhere: **off**. Image 1.92 GB → 3.81 GB, runtime offline. CHANGELOG 0.11.0.
-10. **Next:** steps 5, 6, 8–12, one step per session.
+10. Step 5a (orders × AOV, 18 Dec 2026, engine 0.12.0, branch `ai/main`): candidate `orders_x_aov` built, **off**.
+    Dev, public benchmark, not client accuracy: Sandwich rel. MASE 0.8516 → 0.8523, WAPE 13.87 → 13.88, bias +2.03 → +2.03.
+    Served at 1 of 240 store-origins; not measurable on the second benchmark (no money). Re-run on the final code gave identical results.
+    Review fixes: config hash records the orders model, a pool `name` and a `branch_points` hook replace class-name lookups and the copied guard.
+    Stash 0.12.0 WIP (foundation + bias on) stays parked (Mohamed, 18 Dec). 5b (publish orders/AOV, C-002) needs Mohamed and .NET.
+11. **Next:** step 5b (on approval) or step 6 (intervals), then 8–12, one step per session.
 

@@ -647,3 +647,24 @@ def test_a_failing_baseline_refit_does_not_lose_the_engines_forecast(monkeypatch
     monkeypatch.setitem(models.CANDIDATES, best, models.ForecastModel(real.name, boom, real.kind))
     out = fb.evaluate_branch("b", _series(), date(2016, 4, 30))
     assert len(out["rows"]) == 14 and out["rows"]["best_baseline_point"].notna().all()
+
+
+def test_orders_x_aov_pool_is_fitted_once_per_origin_and_reaches_the_workers(monkeypatch):
+    """Step 5a: with the switch on, the worker initializer adds the orders x AOV pool with the orders fits made
+    first, and _fit_origin fits the pool of the named candidate only."""
+    pytest.importorskip("lightgbm")
+    from engines.forecast import decompose
+    from tests.test_forecast_decompose import _pool
+
+    pool, orders, sales = _pool(n=4, end="2024-03-31")
+    monkeypatch.setattr(decompose, "ENABLED", True)
+    monkeypatch.setattr(fb, "_POOLS", [])  # restored after the test, whatever happens
+    origin = pd.Timestamp("2024-03-01")
+    fb._set_pool(sales, pool.metas, orders=orders)
+    fits = fb._fit_origin(origin, kind=decompose.NAME)
+    assert fits and all(k[0] == origin for k in fits)
+    fb._set_pool(sales, pool.metas, orders=orders, orders_fits=fits)
+    worker = next(p for p in fb._POOLS if p.name == decompose.NAME)
+    assert worker.fitted().keys() >= fits.keys()
+    out = worker.model_for("b1", until=origin).forecast(sales["b1"]["value"], [], origin, 14)
+    assert len(out) == 14 and (out["point"] > 0).all()

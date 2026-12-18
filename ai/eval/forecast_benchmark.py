@@ -31,7 +31,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager, nullcontext
 from concurrent.futures import ProcessPoolExecutor
 from datetime import UTC, date, datetime
-from functools import lru_cache
+from functools import lru_cache, partial
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -132,7 +132,7 @@ def _evaluate_branch(
     summary["best_baseline"] = best_name
     pooled_pts = pd.Series(dtype=float)  # the pooled model on its own, for information (step 7)
     for p in _POOLS:
-        if type(p).__name__ == "PooledLightGBM":
+        if p.name == "pooled_lightgbm":
             try:
                 pooled_pts = p.model_for(branch_id, cutoff).forecast(usable, [], cutoff, HORIZON_DAYS)["point"]
             except ModelError:
@@ -217,10 +217,15 @@ def _set_pool(
     metas: dict[str, Any],
     fits: dict | None = None,
     foundation_fits: dict | None = None,
+    *,
+    orders: dict[str, pd.DataFrame] | None = None,
+    orders_fits: dict | None = None,
 ) -> None:
-    """Process initializer (step 7/7b): this worker's pooled and foundation models over the run's stores, with the
-    fits made earlier (a foundation model is loaded in a worker only for an origin that was not fitted first)."""
-    from engines.forecast import foundation, pooled
+    """Process initializer (step 7/7b/5a): this worker's pooled, foundation and orders x AOV models over the run's
+    stores, with the fits made earlier (a foundation model is loaded in a worker only for an origin that was not
+    fitted first). `orders`: the stores' orders frames, only when the orders x AOV candidate is on."""
+    from engines.forecast import decompose, foundation, pooled
+    from engines.forecast.decompose import OrdersTimesAOV
     from engines.forecast.foundation import FoundationForecasts
     from engines.forecast.pooled import PooledLightGBM
 
@@ -232,13 +237,29 @@ def _set_pool(
         for name in foundation.MODELS:
             _POOLS.append(FoundationForecasts(name, frames, metas, load=False))  # never torch in a worker
             _POOLS[-1].preload({k: v for k, v in (foundation_fits or {}).items() if k[1] == name})
+    if decompose.ENABLED and orders is not None:
+        _POOLS.append(OrdersTimesAOV(orders, frames, metas))
+        _POOLS[-1].preload(orders_fits or {})
 
 
-def _fit_origin(origin: pd.Timestamp) -> dict:
+def _fit_origin(origin: pd.Timestamp, kind: str = "pooled_lightgbm") -> dict:
+    """Fit this worker's pool named `kind` (its candidate name) at one origin; its fits there."""
+    p = next(p for p in _POOLS if p.name == kind)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        _POOLS[0].fit_origin(origin)
-    return {k: v for k, v in _POOLS[0].fitted().items() if k[0] == origin}
+        p.fit_origin(origin)
+    return {k: v for k, v in p.fitted().items() if k[0] == origin}
+
+
+def fit_pool(kind: str, init: Callable[[], None], origins: list[pd.Timestamp], processes: int) -> dict:
+    """Every origin of one pooled model (`kind`), fitted once, in parallel; `init` sets up each worker's pools."""
+    t0 = time.perf_counter()
+    fits: dict = {}
+    with ProcessPoolExecutor(max_workers=processes, initializer=init) as pool:
+        for part_fits in pool.map(partial(_fit_origin, kind=kind), origins, chunksize=1):
+            fits.update(part_fits)
+    print(f"{kind}: {len(origins)} origins in {time.perf_counter() - t0:.0f} s", flush=True)
+    return fits
 
 
 def fit_foundation(frames: dict[str, pd.DataFrame], metas: dict[str, Any], origins: list[pd.Timestamp]) -> dict:
@@ -310,7 +331,7 @@ def pool_origins(origins: list[date], first: date) -> list[pd.Timestamp]:
 def execute(name: str, part: Part, target: str, stores: list[str], processes: int) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Each task carries its own store series, so workers never reload the dataset. With the pooled model on (step 7),
     every origin is fitted once first (in parallel) and the store-origin workers start with those fits."""
-    from engines.forecast import foundation, pooled
+    from engines.forecast import decompose, foundation, pooled
 
     b = benchmark(name)
     series = store_series(b, target)
@@ -321,20 +342,26 @@ def execute(name: str, part: Part, target: str, stores: list[str], processes: in
             for o in common.origins(series[s].index.min().date(), b.split, part)
         ]
     init: dict[str, Any] = {}
-    if pooled.ENABLED or foundation.ENABLED:
+    # step 5a: orders x AOV needs net_sales and orders (Recruit has no money): elsewhere it does not run, and says so
+    use_orders = decompose.ENABLED and target == "net_sales" and "orders" in b.daily.columns
+    if decompose.ENABLED and not use_orders:
+        print(f"orders x AOV is on but {name} has no net sales and orders: not run", flush=True)
+    if pooled.ENABLED or foundation.ENABLED or use_orders:
         until = pd.Timestamp(max(t[2] for t in tasks))
         frames, metas = pool_inputs(name, series, stores, until)
+        orders = pool_inputs(name, store_series(b, "orders"), stores, until)[0] if use_orders else None
         first = min(series[s].index.min() for s in stores).date()
         origins = pool_origins([t[2] for t in tasks], first)
-        fits: dict = {}
-        if pooled.ENABLED:
-            t0 = time.perf_counter()
-            with ProcessPoolExecutor(max_workers=processes, initializer=_set_pool, initargs=(frames, metas)) as pool:
-                for part_fits in pool.map(_fit_origin, origins, chunksize=1):
-                    fits.update(part_fits)
-            print(f"pooled_lightgbm: {len(origins)} origins in {time.perf_counter() - t0:.0f} s", flush=True)
+        fits = fit_pool(pooled.NAME, partial(_set_pool, frames, metas), origins, processes) if pooled.ENABLED else {}
         foundation_fits = fit_foundation(frames, metas, origins) if foundation.ENABLED else {}
-        init = dict(initializer=_set_pool, initargs=(frames, metas, fits, foundation_fits))
+        orders_fits = (
+            fit_pool(decompose.NAME, partial(_set_pool, frames, metas, orders=orders), origins, processes)
+            if use_orders
+            else {}
+        )
+        init = dict(
+            initializer=partial(_set_pool, frames, metas, fits, foundation_fits, orders=orders, orders_fits=orders_fits)
+        )
     with ProcessPoolExecutor(max_workers=processes, **init) as pool:
         results = list(pool.map(_worker, tasks, chunksize=1))
     rows, branches = combine(results)

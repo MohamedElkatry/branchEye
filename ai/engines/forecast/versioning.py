@@ -24,6 +24,7 @@ from engines.forecast import (
     calendar_features,
     candidates,
     data_checks,
+    decompose,
     ensemble,
     foundation,
     intervals,
@@ -117,6 +118,7 @@ def config() -> dict[str, Any]:
         "foundation": foundation.config(),  # False unless BE_FORECAST_FOUNDATION=1
         "ensemble": ensemble.config(),  # False unless BE_FORECAST_ENSEMBLE=1
         "bias": bias.config(),  # False unless BE_FORECAST_BIAS=1
+        "orders_aov": decompose.config(),  # False unless BE_FORECAST_ORDERS_AOV=1
         "selection": {k: getattr(selection, k) for k in ("RULE", "REFERENCE", "MIN_SHARED_FOLDS", "MIN_WIN_SHARE")},
         "intervals": {
             k: getattr(intervals, k)

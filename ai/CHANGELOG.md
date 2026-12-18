@@ -2,6 +2,33 @@
 
 Changes to `.NET`-facing contracts are recorded separately in `docs/dotnet/CONTRACTS_CHANGELOG.md`.
 
+## Unreleased (branch `ai/main`)
+
+### Step 5a: net sales as orders × AOV, built, **off** (engine 0.12.0)
+- `engines/forecast/decompose.py` (`BE_FORECAST_ORDERS_AOV=1`): one more net_sales candidate, `orders_x_aov`. Per
+  branch and origin it multiplies two forecasts. Orders come from the step 7 pooled LightGBM fitted on the tenant's
+  orders (same settings, its own fits per origin). AOV is the mean of the last 4 usable same-weekday values of
+  net_sales / orders (days with orders > 0 only; a day without orders has no AOV, never 0). Everything is point in
+  time, and the candidate goes through the same backtest, selection and holdout gate (rule 7). The choices were
+  fixed before the first run, not tuned. With the switch on, the config hash records the orders model's settings
+  even when `BE_FORECAST_POOLED_LGBM=0`, and a tenant without orders gets a run warning.
+- Results on the dev windows, **public benchmark, not client accuracy** (daily; weekly totals beside them; the range
+  is the paired store bootstrap 95% of rel. MASE):
+
+| Config | Sandwich rel. MASE / WAPE / bias | weekly WAPE | rel. MASE range |
+|---|---|---|---|
+| 0.11.0 (the default) | 0.8516 / 13.87 / +2.03 | 9.06 | [0.8345, 0.8700] |
+| 0.12.0 with orders × AOV | 0.8523 / 13.88 / +2.03 | 9.07 | [0.8347, 0.8709] |
+
+- Verdict: no better than 0.11.0 (the gate serves it at 1 of 240 store-origins), so **off**. It runs on Sandwich
+  only: the second benchmark has visitors and no money, so it has no AOV (the runner prints that it did not run).
+  With the switch off, 0.12.0 forecasts exactly as 0.11.0; the version moves because the config hash gained the
+  switch.
+- Not in this step (5b, needs Mohamed and .NET, contract C-002): `orders` and `aov` published as their own
+  `ForecastResult`s, AOV = forecast net_sales / forecast orders, and the consistency gap.
+- Benchmark: `_fit_origin` fits the pool of a named class, and `fit_pool` replaces the inline pooled fitting
+  loop; the orders fits are made once per origin, like the pooled ones (Sandwich dev +27 s with the switch on).
+
 ## Moved to the public monorepo (branch `ai/main`, 18 Dec 2026)
 - The AI service now lives in `ai/` of the shared BranchEye repo, branched from its `develop`, as one fresh commit
   (engine 0.11.0, same code as `ai/forecast-complete` 13f5e22). The old private history is not carried over.

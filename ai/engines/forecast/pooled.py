@@ -111,8 +111,11 @@ OPTIONS = options_from(os.environ)
 
 def config() -> dict[str, object] | bool:
     """For the config hash (versioning.py): off, these settings change nothing."""
-    if not ENABLED:
-        return False
+    return settings() if ENABLED else False
+
+
+def settings() -> dict[str, object]:
+    """Every setting a PooledLightGBM fit depends on (the orders x AOV candidate records them too, decompose.py)."""
     return {
         "options": asdict(OPTIONS),
         "SCALE_DAYS": SCALE_DAYS,
@@ -172,6 +175,8 @@ class _Design:
 
 class PooledLightGBM:
     """The tenant's branches (canonical frames and metadata); fits cached per (origin, objective)."""
+
+    name = NAME  # the candidate's name; a subclass (decompose.OrdersTimesAOV) sets its own
 
     def __init__(
         self,
@@ -264,14 +269,19 @@ class PooledLightGBM:
         meta = self.metas.get(branch_id, BranchMeta())
 
         def forecaster(_usable: pd.Series, closed: list[int], cutoff: pd.Timestamp, horizon: int) -> pd.DataFrame:
-            if until is not None and pd.Timestamp(cutoff) > pd.Timestamp(until):
-                raise AssertionError(f"pooled forecast asked at {cutoff} past the allowed origin {until}")
+            cutoff = pd.Timestamp(cutoff)
+            if until is not None and cutoff > pd.Timestamp(until):
+                raise AssertionError(f"{self.name} forecast asked at {cutoff} past the allowed origin {until}")
             if horizon > self.horizon:
-                raise ModelError("horizon longer than the pooled model's")
-            pts = self.points(branch_id, cutoff)[:horizon]
-            return finish(pts, pd.Timestamp(cutoff), horizon, sorted(set(closed) | set(meta.closed_weekdays)))
+                raise ModelError(f"horizon longer than the {self.name} model's")
+            pts = self.branch_points(branch_id, meta, cutoff, horizon)
+            return finish(pts, cutoff, horizon, sorted(set(closed) | set(meta.closed_weekdays)))
 
-        return ForecastModel(NAME, forecaster, "candidate", MIN_DAYS_FOR_MODELS)
+        return ForecastModel(self.name, forecaster, "candidate", MIN_DAYS_FOR_MODELS)
+
+    def branch_points(self, branch_id: str, meta: BranchMeta, cutoff: pd.Timestamp, horizon: int) -> np.ndarray:
+        """The candidate's points for one branch at the cutoff (a subclass changes only this)."""
+        return self.points(branch_id, cutoff)[:horizon]
 
     # ------------------------------------------------------------ design matrix
     def _design(self, frame: pd.DataFrame, meta: BranchMeta, origin: pd.Timestamp) -> _Design | None:

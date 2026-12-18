@@ -248,6 +248,12 @@ closed weekday.
   the relative conformal intervals move with the point (their coverage is still validated on uncorrected holdout
   rows). The factor is written into `selection.reason` (no contract change). Parameters fixed before any run.
   Results and why it stays off: CHANGELOG (engine 0.11.0).
+- **Orders × AOV (step 5a, engine 0.12.0), off by default** (`engines/forecast/decompose.py`,
+  `BE_FORECAST_ORDERS_AOV=1`). The net_sales candidate `orders_x_aov` multiplies the orders forecast (the pooled
+  LightGBM above, fitted on the tenant's orders) by an AOV forecast (the mean of the last 4 usable same-weekday
+  values of net_sales / orders, days with orders > 0 only). Point in time, the same gate as every candidate. A tenant
+  without orders gets a warning, and the candidate is skipped. Publishing orders and AOV as their own results is step
+  5b (C-002). Results and why it stays off: CHANGELOG (engine 0.12.0).
 - **Deterministic:** fixed search spaces chosen by AIC; LightGBM with a fixed seed, one thread,
   `deterministic=True`.
 - **Cleaning (step 2b, off by default):** with `BE_FORECAST_CLEANING=1`, three kinds of day are flagged from canonical values and earlier days only, and left out of training:
