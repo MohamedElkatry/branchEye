@@ -1,0 +1,155 @@
+"""F5 versioning: what is needed to reproduce and trust a forecast result.
+
+    config_hash     sha256 of every rule and threshold the pipeline used (data checks, folds, models with their
+                    kinds and history needs, selection rule, interval method): same hash = same rules
+    libraries       versions of the numeric libraries the models run on (a model refit on other versions may
+                    differ in the last digits)
+    output_hash     sha256 of the branches and points (not the run envelope): same snapshot + same config_hash +
+                    same libraries must give the same output_hash
+    validation      demo / synthetic / unknown data is labelled; nothing is production validated by this engine
+No LLM is involved anywhere in the forecast pipeline (tests/test_forecast_publish.py checks the imports).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import platform
+from importlib import metadata
+from typing import Any
+
+from engines.forecast import (
+    backtest,
+    bias,
+    calendar_features,
+    candidates,
+    data_checks,
+    ensemble,
+    foundation,
+    intervals,
+    pooled,
+    selection,
+)
+from engines.forecast.models import CANDIDATES
+
+LIBRARIES = ("numpy", "pandas", "statsmodels", "scikit-learn", "lightgbm")
+DEMO_LABEL = "DEMO DATA — NOT PRODUCTION VALIDATED"
+UNKNOWN_LABEL = "DATA ORIGIN UNKNOWN — NOT PRODUCTION VALIDATED"
+PRODUCTION_LABEL = "NOT PRODUCTION VALIDATED"
+
+
+def _sha256(obj: Any) -> str:
+    return hashlib.sha256(json.dumps(obj, sort_keys=True, default=str, ensure_ascii=False).encode()).hexdigest()
+
+
+def config() -> dict[str, Any]:
+    """Every rule and threshold that shapes the output, in one canonical structure."""
+    return {
+        "data_checks": {
+            k: getattr(data_checks, k)
+            for k in (
+                "MIN_OBSERVED_DAYS",
+                "MIN_DAYS_FOR_MODELS",
+                "MAX_OPEN_DAYS_WITHOUT_SALES",
+                "MISSING_WARN_PCT",
+                "OUTLIER_Z",
+                "POSSIBLY_CLOSED_SHARE",
+                "PARTIAL_SALES_SHARE",
+                "PARTIAL_HOURS_SHORT",
+            )
+        },
+        # only when on: off, these settings change nothing, so they must not change the hash
+        "cleaning": {
+            k: getattr(data_checks, k)
+            for k in (
+                "CLEANING_PARTS",
+                "OUTLIER_TRAIN_Z",
+                "OUTLIER_WEEKS",
+                "OUTLIER_SPREAD_FLOOR",
+                "MIN_PER_WEEKDAY_FOR_OUTLIERS",
+                "SHIFT_RATIO",
+                "SHIFT_AFTER_DAYS",
+                "SHIFT_BEFORE_DAYS",
+                "SHIFT_SHARP_DAYS",
+                "SHIFT_MIN_FOLLOWING",
+                "PROMO_SHARE_FACTOR",
+                "PROMO_SHARE_MIN",
+            )
+        }
+        if data_checks.CLEANING
+        else False,
+        "backtest": {
+            k: getattr(backtest, k)
+            for k in (
+                "HORIZON_DAYS",
+                "ORIGIN_STEP_DAYS",
+                "MIN_TRAIN_DAYS",
+                "HOLDOUT_DAYS",
+                "HOLDOUT_FOLDS",
+                "MIN_SELECTION_FOR_LONG_HOLDOUT",
+            )
+        },
+        "models": [
+            {
+                "name": m.name,
+                "kind": m.kind,
+                "min_history_days": m.min_history_days,
+                "forecaster": f"{m.forecaster.__module__}.{m.forecaster.__qualname__}",
+            }
+            for m in CANDIDATES.values()
+        ],
+        "candidates": {
+            k: getattr(candidates, k)
+            for k in (
+                "MODEL_WINDOW_DAYS",
+                "MAX_FILLED_SHARE",
+                "LGBM_MIN_DAYS",
+                "ARIMA_ORDERS",
+                "LGBM_LAGS",
+                "LEVEL_DAYS",
+                "LEVEL_LAG",
+                "RIDGE_WINDOW_DAYS",
+                "FOURIER_TERMS",
+            )
+        },
+        "calendar": calendar_features.config(),  # False when off (BE_FORECAST_CALENDAR=0)
+        "pooled": pooled.config(),  # False when BE_FORECAST_POOLED_LGBM=0
+        "foundation": foundation.config(),  # False unless BE_FORECAST_FOUNDATION=1
+        "ensemble": ensemble.config(),  # False unless BE_FORECAST_ENSEMBLE=1
+        "bias": bias.config(),  # False unless BE_FORECAST_BIAS=1
+        "selection": {k: getattr(selection, k) for k in ("RULE", "REFERENCE", "MIN_SHARED_FOLDS", "MIN_WIN_SHARE")},
+        "intervals": {
+            k: getattr(intervals, k)
+            for k in ("METHOD", "LEVEL", "TOLERANCE", "MIN_HOLDOUT_POINTS", "CALIBRATION_OFFSET_DAYS")
+        },
+    }
+
+
+def config_hash() -> str:
+    return _sha256(config())
+
+
+def library_versions() -> dict[str, str]:
+    out = {"python": platform.python_version()}
+    for name in LIBRARIES:
+        try:
+            out[name] = metadata.version(name)
+        except metadata.PackageNotFoundError:
+            out[name] = "not installed"
+    return out
+
+
+def output_hash(result: dict[str, Any]) -> str:
+    """sha256 of the forecast content (branches and points), from the JSON form that is published."""
+    return _sha256({"branches": result["branches"], "points": result["points"]})
+
+
+def validation_label(data_origin: str | None) -> tuple[str, str]:
+    """(data_origin, label). Only "production" data escapes the demo / unknown label, and even then the
+    engine does not claim production validation: that needs monitoring of real forecasts against real sales."""
+    origin = (data_origin or "unknown").lower()
+    if origin == "production":
+        return origin, PRODUCTION_LABEL
+    if origin in ("demo", "synthetic"):
+        return origin, DEMO_LABEL
+    return origin, UNKNOWN_LABEL

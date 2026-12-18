@@ -1,0 +1,19 @@
+# Build context is ai/. Keep local environments, caches and non-redistributable data out of the image (N-08).
+.venv
+venv
+.env
+.env.*
+!.env.example
+.coverage
+coverage.xml
+**/__pycache__
+**/*.pyc
+.mypy_cache
+.ruff_cache
+.pytest_cache
+.cache
+*.egg-info
+notebooks
+datasets/rossmann
+data/external
+datasets/client_demo

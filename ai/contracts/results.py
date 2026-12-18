@@ -1,0 +1,296 @@
+"""Result envelopes the AI service POSTs to .NET /ai/results/*.
+
+Every result carries run_id, engine_version and input_snapshot_id so any number on a screen can be
+traced back to the exact data and code that produced it.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from datetime import date, datetime, timezone
+from typing import Annotated, Final, Literal
+
+from pydantic import AfterValidator, Field, WithJsonSchema
+
+from contracts.common import Contract, Period
+
+Day = date  # alias: ForecastPoint has a field named `date`, which hides the type inside that class
+
+
+# ---------------------------------------------------------------- open enums (forecast contracts)
+# A JSON Schema `enum` usually becomes a C# enum, and a strict deserializer then fails on a value added later.
+# Fields that may gain values are exported as plain strings with `x-known-values`, so .NET maps them to
+# `string`. On our side the value is still checked: we only ever send documented values.
+def _one_of(values: tuple[str, ...], what: str) -> Callable[[str], str]:
+    def check(v: str) -> str:
+        if v not in values:
+            raise ValueError(f"unknown {what} {v!r}; known values: {list(values)}")
+        return v
+
+    return check
+
+
+def _open(values: tuple[str, ...], what: str) -> tuple[AfterValidator, WithJsonSchema]:
+    return (
+        AfterValidator(_one_of(values, what)),
+        WithJsonSchema(
+            {
+                "type": "string",
+                "x-known-values": list(values),
+                "description": f"{what}. Open set: new values may be added within the same contract "
+                "version; map to string and accept unknown values.",
+            }
+        ),
+    )
+
+
+QUALITY_STATUSES = ("ok", "warning", "stale", "excluded")
+COMPLETENESS_BASES = ("source_data_until", "observed", "unknown")
+CLASSIFICATION_BASES = ("inferred_from_amounts",)
+SPLITS = ("selection", "holdout")
+BRANCH_STATUSES = ("forecast", "short_history", "excluded")
+TARGETS = ("net_sales",)
+UNITS = ("money",)
+MODEL_KINDS = ("baseline", "candidate", "experimental")
+METHODS = ("last_week", "earlier_week", "declared_closed_weekday", "declared_closure", "recent_mean", "model")
+SELECTION_DECISIONS = ("selected", "fallback_baseline", "seasonal_naive", "not_backtested", "live_fit_failed")
+EVALUATION_STATUSES = ("not_backtested", "partially_backtested", "backtested")
+CONTRACT_VERSIONS = ("forecast.v1",)
+RUN_STATUSES = ("completed", "skipped", "failed")
+
+QualityStatus = Annotated[str, *_open(QUALITY_STATUSES, "quality status")]
+CompletenessBasis = Annotated[str, *_open(COMPLETENESS_BASES, "completeness basis")]
+ClassificationBasis = Annotated[str, *_open(CLASSIFICATION_BASES, "classification basis")]
+Split = Annotated[str, *_open(SPLITS, "backtest split")]
+BranchStatus = Annotated[str, *_open(BRANCH_STATUSES, "branch status")]
+Target = Annotated[str, *_open(TARGETS, "forecast target")]
+Unit = Annotated[str, *_open(UNITS, "unit")]
+Method = Annotated[str, *_open(METHODS, "forecast method")]
+ModelKind = Annotated[str, *_open(MODEL_KINDS, "model kind")]
+SelectionDecision = Annotated[str, *_open(SELECTION_DECISIONS, "selection decision")]
+EvaluationStatus = Annotated[str, *_open(EVALUATION_STATUSES, "evaluation status")]
+ContractVersion = Annotated[str, *_open(CONTRACT_VERSIONS, "contract version")]
+RunStatus = Annotated[str, *_open(RUN_STATUSES, "run status")]
+
+
+class EngineRun(Contract):
+    run_id: str
+    tenant_id: str
+    engine_name: str
+    engine_version: str
+    input_snapshot_id: str
+    period: Period | None = None
+    status: RunStatus = "completed"
+    warnings: list[str] = []
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+
+class MetricRow(Contract):
+    """One metric value for one branch and one period grain."""
+
+    branch_id: str
+    grain: Literal["day", "month"]
+    period_key: str  # "2023-06-01" for day, "2023-06" for month
+    metric: str
+    value: float
+    unit: Literal["money", "count", "pct", "ratio"]
+
+
+class MetricsResult(Contract):
+    run: EngineRun
+    metric_version: str
+    rows: list[MetricRow]
+
+
+class ForecastDayCounts(Contract):
+    """How a branch's days were classified, from its first sale to the training cutoff."""
+
+    normal: int = 0  # sales recorded: used for training and scoring
+    zero_sales: int = 0  # genuine zero: declared open and the source confirms the day complete (used)
+    missing: int = 0  # no sales and no confirmation (not used)
+    closed: int = 0  # DECLARED closure only (date or weekly closed day)
+    partial: int = 0  # after the source's data_until, or a short trading day (declared hours)
+    zero_net_activity: int = 0  # lines exist, net total exactly 0 (inferred from amounts, not used)
+    negative_net_sales: int = 0  # lines exist, net total below 0 (inferred from amounts, not used)
+    outlier: int = 0  # far from the same weekday's recent level (robust z): not used for training (step 2b)
+    pre_shift: int = 0  # before a lasting level shift (e.g. a reopening): not used for training (step 2b)
+    promotion: int = 0  # unusually high discount share, when the source carries discounts (step 2b)
+
+
+class ForecastDataChecks(Contract):
+    """What the Forecast engine found in one branch's daily history before forecasting it."""
+
+    quality_status: QualityStatus = "ok"
+    completeness_basis: CompletenessBasis = "unknown"
+    first_date: date | None = None
+    last_sale_date: date | None = None
+    last_usable_date: date | None = None
+    total_days: int = 0
+    day_counts: ForecastDayCounts = ForecastDayCounts()
+    missing_pct: float = 0.0
+    classification_basis: ClassificationBasis = "inferred_from_amounts"  # for the two classes above
+    negative_line_days: int = 0  # days with any line whose net_amount is below 0
+    negative_line_amount: float = 0.0  # sum of those lines, sign kept (<= 0), reporting currency
+    outlier_dates: list[date] = []  # reported; since step 2b outliers are also excluded from training (day_counts)
+    declared_closed_weekdays: list[int] = []  # from .NET, 0 = Monday
+    possibly_closed_weekdays: list[int] = []  # usually empty but NOT declared: reported, treated as missing
+    partial_dates: list[date] = []
+
+
+class ForecastHorizonScore(Contract):
+    """Backtest error for one horizon. WAPE in %, MASE against seasonal naive on the training data."""
+
+    split: Split
+    horizon_days: int = Field(ge=1, le=28)
+    n: int  # scored days (normal actuals only)
+    wape: float | None = None
+    mase: float | None = None
+
+
+class ForecastBacktest(Contract):
+    """Rolling-origin backtest of one method on one branch. `holdout` folds are never used to choose a model."""
+
+    method: str
+    folds_selection: int
+    folds_holdout: int
+    first_origin: date | None = None
+    last_origin: date | None = None
+    selection_wape: float | None = None
+    selection_mase: float | None = None
+    holdout_wape: float | None = None
+    holdout_mase: float | None = None
+    horizons: list[ForecastHorizonScore] = []
+    model_kind: ModelKind | None = None  # baseline | candidate | experimental (experimental is never served)
+    failed_folds: int = (
+        0  # origins where this model failed (ModelError; not scored). Too little history is a skip, not counted
+    )
+
+
+class ForecastSelectionCandidate(Contract):
+    """One model in a branch's selection report. Scores are MASE on folds shared by every eligible model."""
+
+    method: str
+    model_kind: ModelKind | None = None
+    eligible: bool
+    reason: str | None = None  # why not eligible / not stable
+    selection_mase: float | None = None  # shared selection folds: the ranking score
+    win_share: float | None = None  # share of shared selection folds at least as good as seasonal naive
+    stable: bool = False
+    rank: int | None = None  # 1 = chosen on the selection folds (stable, eligible models only)
+    holdout_mase: float | None = None  # holdout folds shared with seasonal naive: reported, never ranked
+
+
+class ForecastSelection(Contract):
+    """How the served model was chosen (F3). Ranking uses the selection folds only; the holdout is read once,
+    as a gate: a model is served only if it beats seasonal naive there."""
+
+    rule: str  # versioned rule id, e.g. "shared_fold_mase.v1"
+    decision: SelectionDecision
+    chosen: str  # best stable model on the selection folds
+    served: str  # the model that produced this branch's points
+    reference: str = "seasonal_naive"
+    shared_selection_folds: int = 0
+    shared_holdout_folds: int = 0
+    chosen_holdout_mase: float | None = None
+    reference_holdout_mase: float | None = None
+    reason: str
+    candidates: list[ForecastSelectionCandidate] = []
+
+
+class ForecastHorizonQuantile(Contract):
+    horizon_days: int
+    n: int  # calibration scores for this horizon
+    quantile: float | None = None  # relative half-width: interval = point * (1 -/+ quantile)
+
+
+class ForecastIntervals(Contract):
+    """How the branch's prediction intervals were calibrated and validated (F4). Points carry lower / upper
+    only when `accepted`: holdout coverage within level +/- tolerance."""
+
+    method: str  # versioned, e.g. "split_conformal_relative.v1"
+    level: float = Field(gt=0, lt=1)  # nominal coverage, e.g. 0.8
+    tolerance: float  # accepted band: level - tolerance .. level + tolerance
+    accepted: bool
+    reason: str
+    calibration_folds: int = 0  # dedicated origins, never used for model selection
+    quantiles: list[ForecastHorizonQuantile] = []
+    holdout_points: int = 0  # untouched holdout days used to measure coverage
+    holdout_coverage: float | None = None  # share of those actuals inside their interval
+
+
+class ForecastBranch(Contract):
+    """How one branch was forecast, or why it was not."""
+
+    branch_id: str
+    source_id: str | None = None  # the POS feeding this branch
+    data_until: date | None = None  # that source's last complete business day, if it reports one
+    observed_until: date | None = None  # last day the same source has sales for any branch
+    status: BranchStatus
+    model: str | None = None  # e.g. "seasonal_naive"; None when excluded
+    model_version: str | None = None
+    training_cutoff: date  # last day the model learned from (last usable / declared-closed
+    # day); before the snapshot end when the branch's data lags
+    training_data_hash: str | None = None  # sha256 of the (date, value, day class) history up to the cutoff
+    checks: ForecastDataChecks
+    reasons: list[str] = []
+    backtests: list[ForecastBacktest] = []  # empty when the history is too short to backtest
+    selection: ForecastSelection | None = None  # F3 report; None when excluded
+    intervals: ForecastIntervals | None = None  # F4 report; None when excluded
+
+
+class ForecastPoint(Contract):
+    branch_id: str
+    date: date
+    horizon_days: int = Field(ge=1, le=28)  # 1 = the day after training_cutoff
+    target: Target
+    point: float
+    method: Method
+    source_date: Day | None = None  # the history day the value came from (traceability)
+    source_value: float | None = None
+    lower: float | None = None  # prediction interval, only when branch.intervals.accepted
+    upper: float | None = None
+    interval_level: float | None = Field(default=None, gt=0, lt=1)
+
+
+class ForecastSource(Contract):
+    source_id: str
+    vendor: str | None = None
+    data_until: date | None = None
+
+
+class ForecastProvenance(Contract):
+    """Where the forecast's data came from."""
+
+    tenant_id: str
+    input_snapshot_id: str
+    data_window: Period  # first .. last business day in the snapshot
+    sources: list[ForecastSource] = []  # POS sources of the forecast branches
+    config_hash: str | None = None  # sha256 of every rule / threshold used (F5)
+    libraries: dict[str, str] = {}  # numeric library versions the models ran on
+
+
+FORECAST_CONTRACT_VERSION: Final = "forecast.v1"
+
+
+class ForecastResult(Contract):
+    """POST /ai/results/forecasts. An internal forecast, never an official financial KPI.
+
+    Compatibility (contract_version "forecast.v1"): new OPTIONAL fields and new enum values (e.g. a new
+    `method` or day class) may be added within v1; clients must ignore unknown fields and accept unknown enum
+    values. Removing or renaming a field, or changing a type or unit, needs "forecast.v2"."""
+
+    contract_version: ContractVersion = FORECAST_CONTRACT_VERSION
+    run: EngineRun
+    provenance: ForecastProvenance
+    forecast_version: str
+    evaluation_status: EvaluationStatus
+    target: Target
+    unit: Unit = "money"
+    currency: str  # ISO 4217 reporting currency of every money value (e.g. "SAR")
+    horizon_days: int = Field(ge=1, le=28)
+    branches: list[ForecastBranch]
+    points: list[ForecastPoint]
+    data_origin: str = "unknown"  # from capabilities: production | demo | synthetic | unknown
+    production_validated: bool = False  # never claimed by the engine itself
+    validation_label: str | None = None  # e.g. "DEMO DATA — NOT PRODUCTION VALIDATED": show it with the numbers
+    output_hash: str | None = None  # sha256 of branches + points: reproducibility check

@@ -1,0 +1,293 @@
+# Changelog: BranchEye AI service
+
+Changes to `.NET`-facing contracts are recorded separately in `docs/dotnet/CONTRACTS_CHANGELOG.md`.
+
+## Moved to the public monorepo (branch `ai/main`, 18 Dec 2026)
+- The AI service now lives in `ai/` of the shared BranchEye repo, branched from its `develop`, as one fresh commit
+  (engine 0.11.0, same code as `ai/forecast-complete` 13f5e22). The old private history is not carried over.
+- The repo is public, so it holds **no data**: `datasets/` (coffee_chain included), `data/external/*` and every
+  `*.csv/*.parquet/*.xlsx` are git-ignored (`ai/.gitignore`, which also ignores `.env*`, local caches and model
+  weights). Only the four Saudi calendar tables in `data/calendars/` are committed: public reference tables the
+  engine reads at runtime. README "Datasets" says where to get each dataset. Notebook outputs are stripped.
+- Tests that read `datasets/coffee_chain` are reported as skipped when it is absent (`tests/conftest.py`; the reason
+  is allowed in `tests/skip_guard.py`). Where the data is present they run as before.
+- `scripts/container_smoke.py` uses the multi-POS tenant (generated in code) when coffee_chain is absent.
+- CI (`.github/workflows/ai.yml`) runs only for changes under `ai/`; gitleaks reads `ai/.gitleaks.toml` (allows the
+  documented mock dev keys only) instead of `.gitleaksignore`, whose fingerprints named the old commits.
+
+## Unreleased: forecast complete (branch `ai/forecast-complete`)
+
+### Step 7c: per-branch bias correction (built, **off**), foundation models in the image (still **off**) (engine 0.11.0)
+- Mohamed approved the foundation models for production on one condition: fix the bias first. Bar (his): with the
+  correction, bias on both datasets within 0.5 points of 0.9.0 and rel. MASE still better than 0.9.0. **Not met on
+  Recruit**, so `BE_FORECAST_FOUNDATION` stays off.
+- `engines/forecast/bias.py` (`BE_FORECAST_BIAS=1`, brought forward from the intervals step): after selection the
+  served model's points (whatever is served) are multiplied by one factor per branch: sum(actual) / sum(forecast)
+  over that model's own backtest rows of the last 8 origins whose windows end by the cutoff (point in time), shrunk
+  toward 1.0 by n / (n + 4), capped to ±10%, 1.0 with fewer than 2 origins. Never changes the served model (rule 7:
+  the gate judges the uncorrected candidates); closures stay 0; the factor is written into `selection.reason`, so
+  no contract change. Parameters fixed before the first run, not tuned.
+- Results, dev windows, **public benchmark, not client accuracy** (daily; range = paired store bootstrap 95% of the
+  served MASE ratio vs v0.7.1; the "without correction" rows are the 0.10.0 runs, the same code path):
+
+| Config | Sandwich rel. MASE / WAPE / bias | vs v0.7.1 |
+|---|---|---|
+| 0.9.0 (reference, the default) | 0.8516 / 13.87 / +2.03 | 0.9870 [0.9703, 1.0004] |
+| foundation, no correction | 0.8236 / 13.37 / +2.15 | 0.9546 [0.9247, 0.9842] |
+| foundation + correction | 0.8279 / 13.45 / +1.13 | 0.9596 [0.9363, 0.9830] |
+| correction alone (0.9.0 models) | 0.8565 / 13.96 / +0.90 | 0.9927 [0.9756, 1.0084] |
+
+- Verdict: foundation + correction beats 0.9.0 on rel. MASE on both, and Sandwich bias is better than 0.9.0, but
+  on the second (internal-only) benchmark the bias missed the 0.5-point bar: **foundation stays off**. The correction lowers |bias|
+  everywhere it ran but costs rel. MASE everywhere (Sandwich +0.004 to +0.005): **off**. The second benchmark with
+  the correction alone was not run (Sandwich already shows the accuracy cost, and foundation is off).
+- Image: the `foundation` extra (CPU torch 2.16.0+cpu, chronos-forecasting, tirex-2) is installed and the weights
+  are baked into `/opt/hf` at build time at the pinned revisions (`scripts/fetch_foundation_weights.py`, its own
+  layer, the only build step that calls Hugging Face; TiRex-2's duplicate `model.ckpt` is skipped, it loads from
+  safetensors). The build loads each model and forecasts with `HF_HUB_OFFLINE=1`; the container runs with
+  `HF_HUB_OFFLINE=1`, `TRANSFORMERS_OFFLINE=1`, `TORCHDYNAMO_DISABLE=1` (TiRex-2 calls `torch.compile`, which needs
+  a C++ compiler the slim image lacks; eager gives the same forecasts to 4 decimals). Checked: a demo run with
+  `BE_FORECAST_FOUNDATION=1` inside `--network none` as the app user scores both models and serves chronos3 (19.4 s
+  vs 15.7 s off). `UV_NO_CACHE=1` drops uv's 1.3 GB download cache from the image. `INSTALL_FOUNDATION=false` builds
+  without them. Image (docker disk usage / compressed): **1.92 GB / 423 MB → 3.81 GB / 1.15 GB** (torch 705 MB,
+  weights 640 MB). Trivy (fixable HIGH/CRITICAL) clean; pip-audit now covers the foundation extra too, clean. CI
+  image job timeout 30 → 45 min.
+- Runtime: Sandwich dev 129 s (0.10.0 foundation, cold cache) → 77 s with the correction (warm cache).
+  The correction itself costs nothing measurable.
+
+### Step 7b: ensemble and foundation models (Chronos-3, TiRex-2), built, both **off by default** (engine 0.10.0)
+- `engines/forecast/foundation.py` (`BE_FORECAST_FOUNDATION=1`): `chronos3` (amazon/chronos-3-small) and `tirex2`
+  (NX-AI/TiRex-2-fevbench), zero-shot on CPU, univariate, revisions pinned. Per origin, one batch over all the
+  tenant's branches: each branch's usable values up to the origin (last 512 days; a day with no usable value is NaN,
+  never 0); the median is the point, published intervals stay conformal. Each is one more candidate through the same
+  backtest and holdout gate (rule 7). No calendar covariates; Chronos-3's text steering (a hosted LLM) is never used.
+- Licence check before use: Apache-2.0 in the Hugging Face model cards (chronos-3-small, TiRex-2-fevbench) and in the
+  GitHub LICENSE files (amazon-science/chronos-forecasting, NX-AI/tirex-2). Weights live in the Hugging Face cache,
+  never in the repo.
+- Contamination: the default TiRex-2 checkpoint was pretrained on LOTSA, which holds Recruit's `restaurant` data, so
+  the fev-bench-decontaminated checkpoint is used. Chronos-3 is decontaminated against fev-bench by its authors
+  (TRAINING_DATA.md).
+- New `foundation` extra (chronos-forecasting, tirex-2, CPU torch): not in the Docker image or CI. Switched on
+  without it, the engine warns ("foundation extra is not installed") and runs without these candidates.
+- `engines/forecast/ensemble.py` (`BE_FORECAST_ENSEMBLE=1`): `ensemble`, the equal-weight mean of the best statistical
+  model (auto_ets / theta / auto_arima), `pooled_lightgbm` and, when on, the best foundation model. "Best" at an origin
+  is the lowest mean scaled error over the branch's last 8 origins, counting only days on or before that origin
+  (point in time). Its backtest rows are built from its members' rows (no second fit). One more candidate, same gate.
+- Benchmark harness: the foundation forecasts are computed once per origin in the parent process (and cached on disk
+  under `data/external/results/.foundation_cache`). Store workers never load a model: a fold whose origin was not
+  precomputed is skipped and counted (`foundation_misses`). The first two Recruit runs loaded torch in 16 workers
+  and ran out of memory; they were discarded.
+- Results, dev windows, **public benchmark, not client accuracy** (daily; the reference is 0.9.0; the range is the
+  paired store bootstrap 95% of the served MASE ratio vs v0.7.1):
+
+| Item vs 0.9.0 | Sandwich rel. MASE / WAPE / bias | vs v0.7.1 | Verdict |
+|---|---|---|---|
+| 0.9.0 (reference) | 0.8516 / 13.87 / +2.03 | 0.9870 [0.9700, 1.0001] | |
+| ensemble | 0.8539 / 13.88 / +1.64 | 0.9897 [0.9768, 1.0025] | fails: **off** |
+| foundation | 0.8236 / 13.37 / +2.15 | 0.9546 [0.9255, 0.9847] | beats both on rel. MASE and WAPE, bias worse: **off, held** |
+| ensemble + foundation | 0.8315 / 13.52 / +1.73 | 0.9637 [0.9343, 0.9914] | worse than foundation alone on both |
+
+  Holiday weeks (rel. MASE): Sandwich 0.8733 → 0.8372 (foundation), 0.8561 (ensemble).
+  Served (store-origins): foundation on, Sandwich chronos3 54%, tirex2 17%.
+  No failed store-origins. Foundation folds skipped (not precomputed: cutoff before the store's origin):
+  Sandwich 0.
+- Why foundation stays off although it wins on rel. MASE and WAPE on both: (1) the bias gets worse on both, much
+  more on the second benchmark (forecasts lower); (2) turning it on in production needs the `foundation` extra
+  (torch) in the image and the weights fetched from Hugging Face, an external service: Mohamed's decision (CLAUDE.md).
+  The ensemble fails Sandwich alone and adds nothing on top of the foundation models.
+- Runtime: Sandwich dev benchmark 78 s (0.9.0) → 129 s with foundation (82 s with the cache warm), on CPU.
+- Not built: calendar covariates for the foundation models, larger Chronos-3 sizes, the default TiRex-2 checkpoint
+  (contaminated), text steering (never).
+
+### Step 7: pooled LightGBM, Tweedie **on by default**; Hijri lag and distances built, **off** (engine 0.9.0)
+- `engines/forecast/pooled.py`: `pooled_lightgbm`, one LightGBM per origin over all the tenant's branches (usable
+  days only, point in time), target scaled by the branch's last 28 usable days at the anchor, direct 1-14 days
+  (horizon a feature), same-weekday lags 14-35 days, the 7-day mean 14 days back, weekday, the step 4 calendar
+  dummies (as inputs, whatever `BE_FORECAST_CALENDAR` says). No day of month, no branch id; gaps stay NaN. It is one
+  more candidate per branch, through the same backtest and holdout gate (rule 7 unchanged). Fits are cached per
+  origin and shared by every branch.
+- Switches: `BE_FORECAST_POOLED_LGBM` (on), `BE_FORECAST_POOLED_TWEEDIE` (on: variance power 1.1-1.5 chosen per
+  origin, tenant-wide, on the 8 weekly folds ending 70+ days before it, so never on a holdout; fewer than 3 folds:
+  L2), `BE_FORECAST_POOLED_HIJRI` (off: same Hijri date a Hijri year back, 354/355 days, plus the 7-day mean around
+  it), `BE_FORECAST_POOLED_DISTANCE` (off: days to/since Eid in Hijri countries and payday where known, capped at 45).
+  All Hijri and calendar inputs are as known at the origin (moon-sighting overrides announced later are not used:
+  the step 4 leakage test, reused for the Hijri lag and the Eid distance).
+- Benchmark harness: with the pooled model on, every origin is fitted once (in parallel) over the run's stores only,
+  data up to the run's last origin; each store-origin run may ask only for origins up to its own (`pool_until`
+  guard). Rows carry `pooled_point` (the pooled model alone, for information).
+- Fixed during the runs (test first): a store with no data before an origin broke the Tweedie power choice
+  (empty series without a date index); the first Tweedie run on the second benchmark had failed store-origins and
+  was discarded. All numbers below are from the final code.
+- Results, dev windows, **public benchmark, not client accuracy** (daily; 0.8.0 default forecasts = 0.7.9's, so its rows are the reference):
+
+| Item vs 0.8.0 | Sandwich rel. MASE / WAPE / bias | Verdict |
+|---|---|---|
+| 0.8.0 (reference) | 0.8523 / 13.89 / +2.03 | |
+| pooled LightGBM | 0.8516 / 13.87 / +2.03 | beats both: **on** |
+| + Tweedie | 0.8516 / 13.87 / +2.03 | beats both: **on** |
+| + Hijri lag | 0.8516 / 13.87 / +2.03 (identical) | not measurable: **off** |
+| + distances | 0.8516 / 13.87 / +2.03 (identical) | not measurable: **off** |
+
+  Sandwich bias to 4 decimals: 2.0288 → 2.0257. Holiday weeks (rel. MASE): Sandwich 0.8727 → 0.8733 (pooled and
+  Tweedie). Bottom-up tenant totals (rel. MAE vs seasonal naive totals): Sandwich
+  0.8942 → 0.8923. Served pooled: Sandwich 0% of store-origins.
+  Paired store bootstrap, served MASE ratio (95%): vs 0.8.0 Sandwich 0.9992 [0.9975, 1.0000];
+  vs v0.7.1 Sandwich 0.9870 [0.9700, 1.0001]. The pooled model alone vs v0.7.1's served forecast (plan step 7
+  acceptance): it wins on the second benchmark; Sandwich
+  1.0153 [0.9706, 1.0558] (does not win: 10 stores give it little to pool).
+- Caveats: on Sandwich the pooled model is never served; its tiny gain there comes from selection side effects
+  (one fallback changed), not from pooled forecasts. Why the Hijri and distance items can't be measured: Sandwich
+  has 9 months of data (no year-ago day), the second benchmark's dev data covers a single year (no training
+  row has a Hijri year-ago value), and neither has Eid or a declared payday (US, JP). They are proven on synthetic
+  tests only. Not built: Chronos-2 (D5, needs your approval for the download), the step 2b flags as pooled features.
+
+### Step 4: calendar in the models, built and **off by default** (engine 0.8.0)
+- `engines/forecast/calendar_features.py` turns the step 3 calendar into model inputs, point in time (each backtest
+  origin sees only overrides announced by then): holiday, day before / after, payday (SA), Ramadan, last 10 nights,
+  Eid eve / days 1-3 / days 4-7. Hijri events for SA, AE, EG only; declared public holidays per branch
+  (`BranchMeta.country/city/payday_day/holidays`; country and city come from the branch list).
+- AutoARIMA: regression on the dummies with SARIMA errors (dummy kept only with 3+ days in the window). ETS and
+  Theta: day classes with a factor learned from the branch's own past days of that class (3+ needed, else no
+  factor); those days are left out of the fit. LightGBM: dummies as features (experimental). Baselines unchanged.
+- Backtest rows carry `segment` (eid, ramadan, holiday_week, normal). Not yet in the published summaries: that is
+  contract C-003, held.
+- Synthetic Ramadan proof (labelled synthetic): from an origin just before Ramadan, ETS, Theta and ARIMA with the
+  calendar halve the Ramadan-day error of seasonal naive and of themselves without it. Leakage test: an override
+  announced after an origin does not change that origin's calendar.
+- **Failed the accuracy bar** (§11.2), so `BE_FORECAST_CALENDAR` defaults to off and 0.8.0 forecasts equal 0.7.9's.
+  Dev windows, public benchmark, not client accuracy (daily; weekly totals in brackets):
+
+| Dataset, segment | 0.7.1 rel. MASE | 0.7.9 rel. MASE / WAPE / bias | calendar on rel. MASE / WAPE / bias |
+|---|---|---|---|
+| Sandwich, all | 0.8628 | 0.8523 / 13.89 (8.43) / +2.03 | 0.8517 / 13.86 (8.26) / +1.91 |
+| Sandwich, holiday weeks | 0.8716 | 0.8727 / 18.67 (13.75) / +11.11 | 0.8633 / 18.52 (13.33) / +9.29 |
+| Sandwich, normal | 0.8604 | 0.8467 / 12.94 (7.77) / +0.24 | 0.8485 / 12.94 (7.70) / +0.46 |
+
+  Sandwich improves on holiday weeks (bias +11.1% → +9.3%) and slightly worsens on normal weeks; Recruit worsens
+  on holiday weeks in MASE while its bias shrinks. Ramadan and Eid are not in either dataset: only the synthetic
+  proof covers them. Not built (plan step 4 items left): the `event_naive` baseline and the `no_event_history`
+  flag (contract). The features become inputs of the global model (step 7).
+
+### Step 3: Saudi calendar (`data/calendar.py`, engine unchanged)
+- One deterministic calendar per date: Umm al-Qura Hijri date (`hijridate`, MIT, new runtime dependency), Ramadan
+  day and last 10 nights, Eid al-Fitr and al-Adha windows, Arafah, Founding and National Day, payday (default the
+  27th, moved off a weekend), Hajj and Umrah seasons for Makkah and Madinah, school holidays and Riyadh Season
+  (unknown until a cited source is entered). Details in `docs/CALENDAR.md`.
+- Point in time: moon-sighting overrides count only from their announcement; `changed_dates` and
+  `forecasts_to_rerun` list what an override affects.
+- Weekend per country with effective dates (SA Fri-Sat since 29 Jun 2013, AE Sat-Sun since 2022, EG Fri-Sat;
+  US and DE for the demo and benchmark data). Marts `is_weekend` is now per branch country, `<NA>` with a warning
+  when the country is unknown (was Sat-Sun everywhere; closes F-06).
+- Not used by the models yet (step 4), so no forecast changes.
+
+### Code review of the gate fix (engine 0.7.9)
+`/code-review high` on 0.7.8 found three important issues; fixed tests first (`tests/test_forecast_gate.py`):
+- The fallback baseline was ranked on the holdout, which tunes on it (CLAUDE.md rule 7) and biases the gate. It
+  could also serve a baseline marked unstable (e.g. `naive`). Decision (Mohamed): the
+  fallback is again the best **stable** baseline on the selection folds; the holdout is pass/fail only.
+- The 6/5-fold holdout now needs 8 selection folds left (was 6), so branches of 150-165 days keep the 3-fold
+  holdout and are not pushed below 4 shared folds by skipped folds.
+- The 3-fold holdout scales with the horizon (`horizon + 2 × step`; 28 days at the default).
+- Dev windows (public benchmark, not client accuracy), against 0.7.7 / 0.7.8: Sandwich relative MASE 0.8523
+  (0.8628 / 0.8458), WAPE 13.89% (14.07% / 13.75%). Beats 0.7.7 on both datasets; gives back part of 0.7.8's gain, which partly came from the holdout pick.
+  Details in `docs/review/FORECAST_REVIEW_1.md` §7.
+- Not fixed (pre-existing / nits, recorded in §7): the fallback report shows the chosen model's holdout MASE, not
+  the served baseline's (changing it is a contract change); interval calibration has fewer folds on long histories.
+
+### Holdout gate fix (engine 0.7.8)
+- When the chosen model fails the holdout gate, the simple baseline with the lowest MASE on the shared holdout rows
+  faces the gate (was: the baseline ranked first on the selection folds). The holdout never ranks a fitted model.
+- The holdout holds 6 weekly folds (else 5) when at least 6 selection folds remain, else 3 as before.
+- Dev windows (public benchmark, not client accuracy): Sandwich relative MASE 0.8628 → 0.8458, WAPE 14.07% →
+  13.75%. Kept on. Details in `docs/review/FORECAST_REVIEW_1.md` §6.
+
+### Step 2b: data cleaning, built and **off by default** (engine 0.7.7)
+- New day classes from canonical values only, point in time:
+  - `outlier`: robust z against the same weekday's previous 8 normal days;
+  - `pre_shift`: days before an abrupt, lasting level shift, with at least 56 days after it;
+  - `promotion`: unusually high discount share, only when the source carries discounts.
+- When on, flagged days are not used for training or the engine's own scoring. New `ForecastDayCounts` fields (C-012).
+- **Failed the accuracy bar.** On the development windows every variant improved WAPE but worsened relative MASE on
+  both datasets (high spikes removed pull the level down; small stores lose). So `BE_FORECAST_CLEANING` defaults
+  to off, and 0.7.7 gives the same forecasts as 0.7.6. The idea moves to the global model (step 7) as features
+  rather than dropped days.
+
+| Variant (dev windows, public benchmark, not client accuracy) | Sandwich WAPE / rel. MASE |
+|---|---|
+| 0.7.6, no cleaning | 14.07 / 0.8628 |
+| all flags | 13.53 / 0.8700 |
+| outliers only | 13.53 / 0.8700 |
+| level shifts only | 14.07 / 0.8628 |
+| low outliers only | 13.91 / 0.8727 |
+
+### Full review after step 2 (engine 0.7.6)
+- `regular_series`: the v0.7.1 failure rules (a weekday with no own value, more than 20% filled) are checked before
+  the "too short" skip, so a series both gappy and short stays a failed fold.
+- Selection: a model that skipped some selection folds is left out of the comparison when keeping it would leave
+  fewer than 4 shared folds (young branches no longer fall back to seasonal naive because of it).
+- Benchmark harness: only days the engine would score are scored (a 0 or negative day is not); a failing baseline
+  refit falls back to seasonal naive instead of losing the store-origin.
+- Reproducibility: both dev benchmarks of v0.7.1 and 0.7.5 re-run from a clean state reproduce every saved row.
+- Plan §11: accuracy push (new order, accuracy bar, effort policy).
+
+### Step 2: missing data (engine 0.7.5)
+- `regular_series` no longer back-fills (CLAUDE.md rule 6; found by the Phase 0 code review). Every v0.7.1 rule is
+  otherwise kept: a gap takes the last EARLIER same-weekday value (from before the window too); a weekday with no
+  usable value of its own in the window is a failed fold; more than 20% filled days is a failed fold.
+- A weekday with no value in the whole history (e.g. an undeclared weekly closure) is a failed fold, as in v0.7.1. A weekday first seen inside the window is no longer back-filled: the series starts after it. If that leaves
+  fewer days than the model's declared minimum (56; 98 for LightGBM via `LGBM_MIN_DAYS`), the new
+  `InsufficientHistory` is a skip, like a usable history under the minimum. At live time the warning and reason say "too little regular history"; the `decision` field stays `live_fit_failed` (a new value would be a .NET contract change).
+- 0.7.2 to 0.7.4 were intermediate designs found by four code review passes (fits on 14 days; fill-age limits that
+  cut history mid-series or failed new branches); never released, benchmarked only partially and discarded.
+- Property test (hypothesis, new dev dependency) over long histories and short windows: no model input value comes
+  from a later date. Tests pin that a missing day is never a usable 0 (only a confirmed genuine zero is).
+
+### Step 1: public benchmark, engine unchanged (v0.7.1)
+- `eval/benchmarks/`: loaders for Sandwich Analytics Part II (CC BY 4.0) and Recruit Restaurant Visitor Forecasting
+  (Kaggle, internal evaluation only) into one canonical daily frame (`tenant, branch_id, date, net_sales, orders,
+  aov`) plus hourly where receipts have times; data quality report per dataset. A day without data has no row
+  (unknown, never 0); money a source doesn't carry is NaN.
+- `eval/forecast_benchmark.py`: prequential runner. The unchanged engine at each weekly origin (one grid shared by
+  every store), scored on origin+1 .. origin+14 next to seasonal naive and the best baseline on the same history.
+  Sample sizes fixed in code (Sandwich all 10 stores; Recruit two disjoint seeded samples). Results kept per engine
+  version + config hash and written atomically; failed store-origins recorded and counted.
+- **Test window (rule 7):** only the two engine keys in the committed `eval/benchmarks/test_freeze.json` may run it,
+  once each per dataset and at most twice (enforced in code), and none before the step 12 freeze sets `after`:
+  `before` = v0.7.1 (`0.7.1-02aaef1f-812906e3`: version, config hash, engine source fingerprint), `after` = the final
+  engine (needs the before run first and a development run on every dataset). A started run claims its slot atomically; the claim is released only if the run fails before any result is written. The source fingerprint covers the engine's main modules (engines/forecast, engines/base.py, contracts results/data/common, data/snapshot.py; tracked and untracked-not-ignored files), not the harness. Library versions are recorded per run (pinned by `uv.lock`); a test run refuses other versions than its development run recorded, missing model libraries, uncommitted engine files, and results whose engine source changed mid-run. `BE_EXTERNAL_DIR` lets the step 12 worktree share data and results. Recruit test stores never overlap a
+  development run's; Sandwich is a time split.
+- `docs/review/PUBLIC_DATA_BACKTEST.md`: the development baseline every later step is compared with. Every number
+  labelled "public benchmark, not client accuracy".
+- Reviewed with `/code-review high` (five passes) and `/simplify` (no number changed: all rows identical before
+  and after). Unknown Sandwich money stays NaN in the daily and hourly frames; Recruit holiday weeks use every
+  flagged holiday (the file flags weekend days only when they are real holidays).
+- `data/external/` (git-ignored, docker-ignored) with `SOURCES.md` (licences, citations, sha256);
+  `datasets/client_demo/` git-ignored and docker-ignored; the container smoke test checks both are absent.
+
+## Phase 0, build and prove (merged as `9e0418a`)
+
+### Deployment
+- Dependencies locked with uv (`uv.lock`, ADR-0001); ruff pinned at 0.17.7.
+- Docker image installs the `ml` extra from the lock and fails the build on any install error; installs `libgomp1`
+  for LightGBM and applies Debian security updates; non-root user (uid 10001); `HEALTHCHECK`; `.dockerignore`
+  keeps local environments, caches, notebooks and Kaggle data out (F-01, F-21, N-08).
+- A missing or unloadable package raises `MissingDependencyError`, never a silent seasonal-naive fallback;
+  `/internal/health` answers 503 naming it; run responses carry `outcome` (C-001, ADR-0002; N-01).
+
+### CI
+- `.github/workflows/ai.yml` runs on every PR: ruff (lint and format), hadolint, mypy (strict on `app`,
+  `contracts`, `clients`, `agent`), pytest on Python 3.11 and 3.12 with the `ml` extra and a 90% coverage gate,
+  contracts drift check, pip-audit, bandit, gitleaks, trivy, and both container smoke tests on the built image
+  (F-02, N-02, N-05, N-07).
+- `tests/skip_guard.py`: with `BE_STRICT_SKIPS=1` (CI) any skip other than the known "no Kaggle data" ones fails.
+- `.pre-commit-config.yaml`: ruff, gitleaks, hadolint.
+
+### Fixes found on the way
+- `httpx2` declared in `dev` (F-03).
+- Signal id digest marked `usedforsecurity=False` (bandit B324); ids unchanged, pinned by a test.
+- 23 mypy errors fixed without behaviour change.
+
+### Docs
+- README (uv install, test count), ARCHITECTURE (forecast implemented), LOCAL_MODELS (no eval results exist yet),
+  FORECAST_ENGINE (install and deployment), CLAUDE.md (F-18).
+- Notebook 03: the saved output that printed LightGBM "accuracy 89.71" is cleared (F-20).

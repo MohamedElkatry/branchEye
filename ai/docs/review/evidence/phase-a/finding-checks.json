@@ -1,0 +1,146 @@
+{
+ "F-04a back-fill of item prices": {
+  "price on 2023-01-01 for an item first priced 2023-03-01": 2.0,
+  "demo items whose first price is after the first sale (back-filled)": 0,
+  "demo items total": 63
+ },
+ "F-04b unknown product cost becomes 0": {
+  "products": 80,
+  "products without a recipe": 0,
+  "blanked product": "61",
+  "its share of net sales": 0.03,
+  "its line unit_cost after blanking (expected NaN)": [
+   0.0
+  ],
+  "cost_of_sales_pct mean before": 23.74,
+  "cost_of_sales_pct mean after (should be unknown)": 22.91,
+  "any NaN cost_of_sales_pct after": false,
+  "recipe item with prices removed": "PK05",
+  "cost_of_sales_pct mean with that item's prices gone": 22.82,
+  "any NaN after": false
+ },
+ "F-05 untracked waste in cost % and gross profit": {
+  "DXB waste_tracked": false,
+  "DXB waste_cost (unknown)": [
+   NaN
+  ],
+  "DXB cost_of_sales_pct (published as a number)": [
+   29.9
+  ],
+  "DXB daily gross_profit non-null days": 26,
+  "DXB days": 26
+ },
+ "F-06 weekend": {
+  "tenant branches": [
+   {
+    "branch_id": "fdx:RUH-01",
+    "country": "SA",
+    "timezone": "Asia/Riyadh"
+   },
+   {
+    "branch_id": "fdx:JED-02",
+    "country": "SA",
+    "timezone": "Asia/Riyadh"
+   },
+   {
+    "branch_id": "sq:DXB-07",
+    "country": "AE",
+    "timezone": "Asia/Dubai"
+   }
+  ],
+  "Friday is_weekend": false,
+  "Sunday is_weekend": true,
+  "calendar is per tenant, not per branch": true
+ },
+ "F-08 silent defaults in contracts": {
+  "Branch without timezone/currency": [
+   "UTC",
+   "USD"
+  ],
+  "Capabilities without currency/timezone": [
+   "USD",
+   "UTC",
+   null
+  ],
+  "SalesLine fields": [
+   "line_id",
+   "order_id",
+   "branch_id",
+   "business_date",
+   "time",
+   "product_id",
+   "qty",
+   "unit_price",
+   "discount",
+   "net_amount"
+  ],
+  "any tax/vat/void/refund field": [],
+  "net_amount type": "<class 'float'>"
+ },
+ "F-09a overnight opening hours": {
+  "branch open 06:00 to 02:00 (covers every sale)": "",
+  "opening-hours check": [
+   "{'check': 'sales inside opening hours', 'status': 'warning', 'detail': '149116 lines outside opening hours'}"
+  ]
+ },
+ "F-09b duplicate expense row": {
+  "quality passed": true,
+  "errors": [],
+  "opex total before -> after": [
+   379220.32,
+   387542.32
+  ]
+ },
+ "F-09c negative quantity": {
+  "quality passed": true,
+  "negative-related warnings": [
+   "no negative quantities: sales qty: 1"
+  ],
+  "negative-related errors": []
+ },
+ "F-10 partial month": {
+  "branch_month columns": [
+   "branch_id",
+   "month",
+   "net_sales",
+   "orders",
+   "items_sold",
+   "cogs",
+   "waste_cost",
+   "opex",
+   "labour_cost",
+   "operating_profit",
+   "labour_pct",
+   "operating_margin_pct",
+   "cost_of_sales_pct",
+   "waste_tracked"
+  ],
+  "has is_final/partial flag": false,
+  "multi-pos data window": [
+   "2024-03-01",
+   "2024-03-28"
+  ],
+  "months": [
+   "2024-03"
+  ]
+ },
+ "F-12 prod validator and the default service token": {
+  "prod settings accepted": true,
+  "dotnet_service_token": "dev-service-token"
+ },
+ "F-13 .NET error body reaches the tool result": {
+  "SUPERSEDED": "this first attempt failed at setup (get_kpis needs 'period'); the valid check is f13-check.txt (get_forecast, mocked 500)"
+ },
+ "F-15 time budget": {
+  "llm_timeout_s": 120.0,
+  "llm_max_retries": 1,
+  "MAX_TOOL_ROUNDS": 6,
+  "worst case LLM wait (s), rounds+final x attempts x timeout": "SUPERSEDED: 1680 assumed 7 calls. agent/loop.py:72 makes at most MAX_TOOL_ROUNDS=6 LLM calls (no final call after round 6), so 6 x 2 x 120 = 1440 s, before .NET tool calls (60 s timeout each)",
+  "deadline in agent/loop.py": false
+ },
+ "F-16 get_forecast schema vs engine": {
+  "description": "Sales/orders forecast with intervals and the model's recent error.",
+  "horizon max in schema": 28,
+  "engine HORIZON_DAYS": 14
+ }
+}

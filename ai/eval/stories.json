@@ -1,0 +1,13 @@
+{
+  "_about": "The 8 stories planted in the Coffee Chain dataset. Each engine must find its story. Used as test fixtures as engines get built.",
+  "stories": [
+    {"id": "sales_double", "engine": "forecast", "expect": "sales roughly double from Jan to Jun 2023 in all 3 branches (real data)", "branch_id": null, "period": ["2023-01-01", "2023-06-30"]},
+    {"id": "milk_up_8", "engine": "supplier_prices", "signal": "item_price_change", "expect": "milk +8%", "effective": "2023-03-01"},
+    {"id": "jamaica_up_10", "engine": "supplier_prices", "signal": "item_price_change", "expect": "Jamaica beans +10%", "effective": "2023-02-15"},
+    {"id": "cups_up_4", "engine": "supplier_prices", "signal": "item_price_change", "expect": "cups +4%", "effective": "2023-04-01"},
+    {"id": "bakery_up_6", "engine": "supplier_prices", "signal": "item_price_change", "expect": "bakery items +6%", "effective": "2023-05-01"},
+    {"id": "ethiopia_down_5", "engine": "supplier_prices", "signal": "item_price_change", "expect": "Ethiopia beans -5%", "effective": "2023-06-01"},
+    {"id": "hk_bakery_waste_june", "engine": "anomaly", "signal": "waste_spike", "expect": "Hell's Kitchen bakery waste doubles in June because orders to the bakery exceeded demand", "branch_id": "8", "period": ["2023-06-01", "2023-06-30"], "insight": "insight.waste_from_over_ordering"},
+    {"id": "astoria_delivery_share", "engine": "patterns", "expect": "Astoria has a higher delivery-app share than the other branches", "branch_id": "3"}
+  ]
+}

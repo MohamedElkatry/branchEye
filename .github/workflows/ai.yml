@@ -1,0 +1,142 @@
+name: AI service
+
+# Phase 0 item 2 (F-02). Every job installs from ai/uv.lock with --locked, so drift between the lock and
+# pyproject.toml fails instead of resolving silently (--frozen would not check; tested 16 Dec 2026).
+# Actions are pinned by commit SHA (Node 24 runtimes).
+# Scanners run from their official images pinned by digest, not from third-party actions.
+
+# Runs only when something under ai/ changes (frontend/ and backend/ have their own workflows).
+on:
+  pull_request:
+    paths: ["ai/**"]
+  push:
+    branches: [main, develop, ai/main]
+    paths: ["ai/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ai-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  UV_VERSION: "0.13.9"   # the version that writes uv.lock (ADR-0001)
+  HADOLINT_IMAGE: hadolint/hadolint:v2.16.1@sha256:e34c5043282e5d76212d5aff8e0cf002fb9348d6ccf19bd487b4a4675a16ff6d
+  GITLEAKS_IMAGE: ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+  TRIVY_IMAGE: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults: { run: { working-directory: ai } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with: { version: "${{ env.UV_VERSION }}", python-version: "3.12" }
+      - run: uv sync --locked --extra dev
+      - name: ruff check
+        run: uv run --frozen --no-sync ruff check .
+      - name: ruff format --check
+        run: uv run --frozen --no-sync ruff format --check .
+      - name: hadolint
+        run: docker run --rm -i "$HADOLINT_IMAGE" hadolint --failure-threshold warning - < Dockerfile
+
+  types:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults: { run: { working-directory: ai } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with: { version: "${{ env.UV_VERSION }}", python-version: "3.12" }
+      - run: uv sync --locked --extra dev --extra ml
+      - name: mypy (strict on app, contracts, clients, agent; see [tool.mypy])
+        run: uv run --frozen --no-sync mypy
+
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12"]
+    defaults: { run: { working-directory: ai } }
+    env:
+      BE_STRICT_SKIPS: "1"   # only the known "no Kaggle data" skips are allowed (tests/skip_guard.py)
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with: { version: "${{ env.UV_VERSION }}", python-version: "${{ matrix.python }}" }
+      - run: uv sync --locked --extra dev --extra ml
+      - name: pytest with coverage (gate 90%, D6)
+        run: >-
+          uv run --frozen --no-sync pytest -o addopts="" -rs --timeout=300
+          --cov=app --cov=contracts --cov=clients --cov=data --cov=engines --cov=connect --cov=agent
+          --cov-report=term:skip-covered --cov-report=xml:coverage.xml --cov-fail-under=90
+      - name: contracts docs are up to date
+        run: |
+          uv run --frozen --no-sync python -m scripts.export_contracts
+          git diff --exit-code -- docs/dotnet || (echo "::error::contracts changed: run 'make contracts' and commit docs/dotnet" && exit 1)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: "coverage-py${{ matrix.python }}", path: ai/coverage.xml, if-no-files-found: ignore }
+
+  security:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults: { run: { working-directory: ai } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, fetch-depth: 0 }   # gitleaks scans the full history
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with: { version: "${{ env.UV_VERSION }}", python-version: "3.12" }
+      - name: pip-audit (what the image installs, from the lock)
+        run: |
+          uv export --locked --no-dev --extra ml --extra foundation --no-emit-project --format requirements-txt -o /tmp/req.txt
+          uvx pip-audit==2.10.1 -r /tmp/req.txt --require-hashes --disable-pip --strict
+      - name: bandit (medium severity and up)
+        run: uvx bandit==1.9.4 -q -r app contracts clients data engines connect agent -ll
+      - name: gitleaks (full history; mock dev keys allow-listed in ai/.gitleaks.toml)
+        working-directory: .
+        run: >-
+          docker run --rm -v "$PWD:/repo:ro" "$GITLEAKS_IMAGE"
+          git /repo --redact --no-banner --config /repo/ai/.gitleaks.toml
+
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45  # torch and the foundation weights are downloaded at build time
+    defaults: { run: { working-directory: ai } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: build (with ml, as shipped)
+        run: docker build -t brancheye-ai:ci .
+      - name: build (without ml, for the negative test)
+        run: docker build --build-arg INSTALL_ML=false -t brancheye-ai-noml:ci .
+      - name: trivy (fail on fixable HIGH/CRITICAL; unfixed ones are listed, D6)
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock "$TRIVY_IMAGE" image --quiet \
+            --scanners vuln --severity HIGH,CRITICAL brancheye-ai:ci
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock "$TRIVY_IMAGE" image --quiet \
+            --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 brancheye-ai:ci
+      - name: smoke test (forecast completes and is published)
+        run: docker run --rm brancheye-ai:ci python -m scripts.container_smoke --in-container
+      - name: negative smoke test (no ml -> health 503, run not completed)
+        run: docker run --rm brancheye-ai-noml:ci python -m scripts.container_smoke --in-container --expect not-ready
+      - name: docker healthcheck reports healthy
+        run: |
+          docker run -d --name hc brancheye-ai:ci
+          for _ in $(seq 1 40); do
+            s=$(docker inspect -f '{{.State.Health.Status}}' hc)
+            [ "$s" != starting ] && break
+            sleep 3
+          done
+          echo "health: $s"
+          docker logs hc | tail -20
+          [ "$s" = healthy ]

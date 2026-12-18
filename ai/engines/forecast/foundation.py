@@ -1,0 +1,190 @@
+"""Step 7b: zero-shot foundation models as candidates: Chronos-3 and TiRex-2 on CPU (FORECAST_COMPLETE.md step 7).
+
+Behind BE_FORECAST_FOUNDATION=1 (off by default; CHANGELOG, engine 0.10.0). Needs the `foundation` extra
+(chronos-forecasting, tirex-2, CPU torch): not in the production image or CI. Without it, switched on, the engine
+warns and runs without these candidates.
+
+    chronos3   amazon/chronos-3-small (156M, Apache 2.0), revision pinned in MODELS
+    tirex2     NX-AI/TiRex-2-fevbench (Apache 2.0), revision pinned. NXAI's checkpoint with the fev-bench datasets left
+               out of pretraining: the default TiRex-2 checkpoint was pretrained on LOTSA, which holds Recruit's
+               restaurant data, so it would have seen the public benchmark. Chronos-3 is decontaminated against
+               fev-bench by its authors (its TRAINING_DATA.md).
+
+Zero-shot, univariate: per origin, every branch's usable values up to that origin (the last CONTEXT_DAYS days; a day
+without a usable value is NaN, never 0 or filled: both models take missing values) go to the model in one batch;
+the median of its forecast is the point (baselines.finish: finite, >= 0, declared closures 0). The models' own
+quantiles are not used: published intervals stay conformal (intervals.py). No calendar covariates and no text
+steering (Chronos-3's text steering calls a hosted LLM: never used). Weights are downloaded once to the Hugging Face
+cache outside the repo; nothing is committed.
+
+Each is one more candidate per branch, through the same backtest and holdout gate (rule 7). The forecasts at an
+origin are cached and shared by every branch, as for the pooled model (pooled.py); `until` guards the origin.
+"""
+
+from __future__ import annotations
+
+import os
+from collections.abc import Callable, Mapping
+from typing import Any
+
+import numpy as np
+import pandas as pd
+
+from engines.forecast.baselines import InsufficientHistory, ModelError, finish
+from engines.forecast.closures import BranchMeta
+from engines.forecast.data_checks import MIN_DAYS_FOR_MODELS
+from engines.forecast.pooled import usable_at
+
+HORIZON = 14
+CONTEXT_DAYS = 512
+TORCH_THREADS = 8
+MODELS: dict[str, dict[str, str]] = {
+    "chronos3": {"repo": "amazon/chronos-3-small", "revision": "807c03969daac1d7048aa2af2b7dadcee11d4747"},
+    "tirex2": {"repo": "NX-AI/TiRex-2-fevbench", "revision": "acd6153b8ee2179f38cfd3cc4fd64a3c045a424f"},
+}
+TIREX_MEDIAN = 4  # TiRex-2 returns the quantiles 0.1 .. 0.9
+
+Predictor = Callable[[list[np.ndarray], int], list[np.ndarray]]  # contexts -> one median path per context
+
+
+def enabled(env: Mapping[str, str]) -> bool:
+    return env.get("BE_FORECAST_FOUNDATION", "0") == "1"
+
+
+# OFF by default (CHANGELOG, engine 0.10.0)
+ENABLED = enabled(os.environ)
+
+
+def config() -> dict[str, object] | bool:
+    if not ENABLED:
+        return False
+    return {"MODELS": MODELS, "CONTEXT_DAYS": CONTEXT_DAYS, "point": "median", "covariates": None}
+
+
+def _chronos3() -> Predictor:
+    import torch
+    from chronos import Chronos3Pipeline
+
+    torch.set_num_threads(TORCH_THREADS)
+    spec = MODELS["chronos3"]
+    pipe = Chronos3Pipeline.from_pretrained(spec["repo"], revision=spec["revision"], device_map="cpu")
+
+    def predict(contexts: list[np.ndarray], horizon: int) -> list[np.ndarray]:
+        q, _ = pipe.predict_quantiles(contexts, prediction_length=horizon, quantile_levels=[0.5])
+        return [np.asarray(x, dtype=float).reshape(-1, horizon, 1)[0, :, 0] for x in q]
+
+    return predict
+
+
+def _tirex2() -> Predictor:
+    import torch
+    from tirex2 import TimeseriesType, load_model
+
+    torch.set_num_threads(TORCH_THREADS)
+    spec = MODELS["tirex2"]
+    model = load_model(spec["repo"], device="cpu", hf_kwargs={"revision": spec["revision"]})
+
+    def predict(contexts: list[np.ndarray], horizon: int) -> list[np.ndarray]:
+        ts = [
+            TimeseriesType(target=torch.tensor(c, dtype=torch.float32).unsqueeze(0), past_covariates=None,
+                           future_covariates=None)
+            for c in contexts
+        ]  # fmt: skip
+        out = model.forecast(ts, horizon, output_type="numpy")
+        return [np.asarray(o, dtype=float)[0, TIREX_MEDIAN, :] for o in out]
+
+    return predict
+
+
+LOADERS: dict[str, Callable[[], Predictor]] = {"chronos3": _chronos3, "tirex2": _tirex2}
+
+
+def available() -> bool:
+    try:
+        import chronos  # noqa: F401
+        import tirex2  # noqa: F401
+        import torch  # noqa: F401
+    except ImportError:
+        return False
+    return True
+
+
+class FoundationForecasts:
+    """One zero-shot model over the tenant's branches; forecasts cached per origin. `predictor` replaces the real
+    model (tests); without it the model is loaded on first use."""
+
+    def __init__(
+        self,
+        name: str,
+        frames: Mapping[str, pd.DataFrame],
+        metas: Mapping[str, BranchMeta],
+        predictor: Predictor | None = None,
+        horizon: int = HORIZON,
+        load: bool = True,
+    ) -> None:
+        """load=False: never load the model; an origin not preloaded is a skip (counted in `misses`). For benchmark
+        workers, where every origin is fitted first in one process."""
+        self.name, self.frames, self.metas, self.horizon = name, dict(frames), dict(metas), horizon
+        self._predictor = predictor
+        self.load, self.misses = load, 0
+        self._fits: dict[tuple[pd.Timestamp, str], dict[str, np.ndarray]] = {}
+
+    def _predict(self) -> Predictor:
+        if self._predictor is None:
+            self._predictor = LOADERS[self.name]()
+        return self._predictor
+
+    def fitted(self) -> dict[tuple[pd.Timestamp, str], dict[str, np.ndarray]]:
+        return self._fits
+
+    def preload(self, fits: Mapping[tuple[pd.Timestamp, str], dict[str, np.ndarray]]) -> None:
+        self._fits.update(fits)
+
+    def context(self, branch_id: str, origin: pd.Timestamp) -> np.ndarray | None:
+        """Usable values up to the origin on a daily grid from the first usable day (at most CONTEXT_DAYS), NaN where
+        a day has no usable value; None below MIN_DAYS_FOR_MODELS usable days."""
+        u = usable_at(self.frames[branch_id], self.metas.get(branch_id, BranchMeta()), origin)
+        if len(u) < MIN_DAYS_FOR_MODELS:
+            return None
+        start = max(u.index.min(), origin - pd.Timedelta(days=CONTEXT_DAYS - 1))
+        return u.reindex(pd.date_range(start, origin, freq="D")).to_numpy(dtype=np.float32)
+
+    def fit_origin(self, origin: pd.Timestamp) -> None:
+        origin = pd.Timestamp(origin)
+        if (origin, self.name) in self._fits:
+            return
+        ids, contexts = [], []
+        for b in sorted(self.frames):
+            c = self.context(b, origin)
+            if c is not None:
+                ids.append(b)
+                contexts.append(c)
+        paths = self._predict()(contexts, self.horizon) if contexts else []
+        self._fits[(origin, self.name)] = {b: p for b, p in zip(ids, paths, strict=True) if np.isfinite(p).all()}
+
+    def points(self, branch_id: str, origin: pd.Timestamp) -> np.ndarray:
+        origin = pd.Timestamp(origin)
+        if (origin, self.name) not in self._fits:
+            if not self.load:
+                self.misses += 1
+                raise InsufficientHistory(f"{self.name} not fitted at {origin.date()} (not preloaded)")
+            self.fit_origin(origin)
+        fit = self._fits[(origin, self.name)]
+        if branch_id not in fit:
+            raise InsufficientHistory(f"no {self.name} forecast for this branch at {origin.date()}")
+        return fit[branch_id]
+
+    def model_for(self, branch_id: str, until: pd.Timestamp | None = None) -> Any:
+        from engines.forecast.models import ForecastModel
+
+        meta = self.metas.get(branch_id, BranchMeta())
+
+        def forecaster(_usable: pd.Series, closed: list[int], cutoff: pd.Timestamp, horizon: int) -> pd.DataFrame:
+            if until is not None and pd.Timestamp(cutoff) > pd.Timestamp(until):
+                raise AssertionError(f"{self.name} forecast asked at {cutoff} past the allowed origin {until}")
+            if horizon > self.horizon:
+                raise ModelError(f"horizon longer than {self.name}'s")
+            pts = self.points(branch_id, cutoff)[:horizon]
+            return finish(pts, pd.Timestamp(cutoff), horizon, sorted(set(closed) | set(meta.closed_weekdays)))
+
+        return ForecastModel(self.name, forecaster, "candidate", MIN_DAYS_FOR_MODELS)

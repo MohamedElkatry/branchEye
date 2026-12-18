@@ -1,0 +1,92 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "brancheye-ai"
+version = "0.1.0"
+description = "Branch Eye AI service: engines, connecting layer and assistant agent behind the .NET backend"
+requires-python = ">=3.11"
+dependencies = [
+  "fastapi>=0.110",
+  "uvicorn[standard]>=0.29",
+  "pydantic>=2.6",
+  "pydantic-settings>=2.2",
+  "httpx>=0.27",
+  "pandas>=2.1",
+  "numpy>=1.26",
+  "pyarrow>=15",        # snapshots are stored as Parquet
+  "jsonschema>=4.20",   # Tool Gateway validates every LLM tool argument
+  "hijridate>=2.5",     # Umm al-Qura Hijri calendar for the Saudi calendar layer (MIT; forecast plan step 3)
+]
+# The default LLM is self-hosted (clients/local_llm.py, httpx only). The paid Anthropic adapter is optional.
+
+[project.optional-dependencies]
+ml = ["statsmodels>=0.14", "lightgbm>=4.3", "scikit-learn>=1.4"]
+anthropic = ["anthropic>=2.20"]   # optional paid adapter (clients/anthropic_llm.py)
+# forecast step 7b: zero-shot foundation models on CPU (Apache 2.0; weights from Hugging Face, revision pinned in
+# engines/forecast/foundation.py). Not in the production image or CI; the engine runs without it.
+foundation = ["chronos-forecasting>=3.0", "tirex-2>=0.5", "torch>=2.4"]
+# ruff pinned: CI and local formatting must match. httpx2 is imported directly by tests/test_anthropic_llm.py (F-03).
+dev = [
+  "pytest>=8",
+  "pytest-cov>=6",
+  "pytest-timeout>=2.3",
+  "hypothesis>=6.100",  # property tests (forecast plan step 2)
+  "ruff==0.17.7",
+  "mypy>=1.13",
+  "anthropic>=2.20",
+  "httpx2>=2,<3",
+]
+notebooks = ["jupyter>=1.0", "matplotlib>=3.8", "pyarrow>=15"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.mypy]
+python_version = "3.11"
+files = ["app", "contracts", "clients", "data", "engines", "connect", "agent", "mock_dotnet", "eval", "scripts"]
+ignore_missing_imports = true
+warn_unused_ignores = true
+
+# Strict now (Phase 0, D6). data and engines become strict in Phase 1, where that code changes anyway.
+[[tool.mypy.overrides]]
+module = ["app.*", "contracts.*", "clients.*", "agent.*"]
+# The flags of --strict, listed one by one: a per-module `strict = true` leaked into every module (mypy 2.4).
+disallow_any_generics = true
+disallow_subclassing_any = true
+disallow_untyped_calls = true
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
+check_untyped_defs = true
+disallow_untyped_decorators = true
+warn_return_any = true
+no_implicit_reexport = true
+strict_equality = true
+extra_checks = true
+
+[tool.ruff]
+line-length = 120
+extend-exclude = ["notebooks"]   # research notebooks; the production logic lives in data/marts.py
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B"]
+ignore = ["B008"]   # FastAPI Depends() in defaults is the intended pattern
+
+[tool.ruff.lint.per-file-ignores]
+"engines/*/engine.py" = ["E501"]   # long docstring plans
+
+[tool.setuptools.packages.find]
+include = ["app*", "contracts*", "clients*", "data*", "engines*", "connect*", "agent*", "mock_dotnet*", "eval*", "scripts*"]
+
+[tool.setuptools.package-data]
+agent = ["prompts/*.md"]
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]  # CPU wheels only (no CUDA download)
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true

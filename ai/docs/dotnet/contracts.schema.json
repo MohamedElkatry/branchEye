@@ -1,0 +1,5153 @@
+{
+  "schema_version": "1.0.0",
+  "contracts": {
+    "dataset:branches": {
+      "additionalProperties": false,
+      "properties": {
+        "branch_id": {
+          "title": "Branch Id",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "source_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source Id"
+        },
+        "country": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Country"
+        },
+        "city": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "City"
+        },
+        "area": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Area"
+        },
+        "timezone": {
+          "default": "UTC",
+          "title": "Timezone",
+          "type": "string"
+        },
+        "currency": {
+          "default": "USD",
+          "title": "Currency",
+          "type": "string"
+        },
+        "opens": {
+          "anyOf": [
+            {
+              "format": "time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Opens"
+        },
+        "closes": {
+          "anyOf": [
+            {
+              "format": "time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Closes"
+        },
+        "seats": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Seats"
+        },
+        "monthly_rent": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Monthly Rent"
+        }
+      },
+      "required": [
+        "branch_id",
+        "name"
+      ],
+      "title": "Branch",
+      "type": "object"
+    },
+    "dataset:products": {
+      "additionalProperties": false,
+      "properties": {
+        "product_id": {
+          "title": "Product Id",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "category": {
+          "title": "Category",
+          "type": "string"
+        },
+        "subcategory": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Subcategory"
+        },
+        "list_price": {
+          "title": "List Price",
+          "type": "number"
+        },
+        "unit_cost": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Unit Cost"
+        },
+        "size": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Size"
+        },
+        "active": {
+          "default": true,
+          "title": "Active",
+          "type": "boolean"
+        },
+        "master_product_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Master Product Id"
+        }
+      },
+      "required": [
+        "product_id",
+        "name",
+        "category",
+        "list_price"
+      ],
+      "title": "Product",
+      "type": "object"
+    },
+    "dataset:sales-lines": {
+      "additionalProperties": false,
+      "properties": {
+        "line_id": {
+          "title": "Line Id",
+          "type": "string"
+        },
+        "order_id": {
+          "title": "Order Id",
+          "type": "string"
+        },
+        "branch_id": {
+          "title": "Branch Id",
+          "type": "string"
+        },
+        "business_date": {
+          "format": "date",
+          "title": "Business Date",
+          "type": "string"
+        },
+        "time": {
+          "format": "time",
+          "title": "Time",
+          "type": "string"
+        },
+        "product_id": {
+          "title": "Product Id",
+          "type": "string"
+        },
+        "qty": {
+          "title": "Qty",
+          "type": "number"
+        },
+        "unit_price": {
+          "title": "Unit Price",
+          "type": "number"
+        },
+        "discount": {
+          "default": 0.0,
+          "title": "Discount",
+          "type": "number"
+        },
+        "net_amount": {
+          "title": "Net Amount",
+          "type": "number"
+        }
+      },
+      "required": [
+        "line_id",
+        "order_id",
+        "branch_id",
+        "business_date",
+        "time",
+        "product_id",
+        "qty",
+        "unit_price",
+        "net_amount"
+      ],
+      "title": "SalesLine",
+      "type": "object"
+    },
+    "dataset:orders": {
+      "additionalProperties": false,
+      "properties": {
+        "order_id": {
+          "title": "Order Id",
+          "type": "string"
+        },
+        "branch_id": {
+          "title": "Branch Id",
+          "type": "string"
+        },
+        "business_date": {
+          "format": "date",
+          "title": "Business Date",
+          "type": "string"
+        },
+        "time": {
+          "format": "time",
+          "title": "Time",
+          "type": "string"
+        },
+        "lines": {
+          "title": "Lines",
+          "type": "integer"
+        },
+        "items": {
+          "title": "Items",
+          "type": "number"
+        },
+        "total": {
+          "title": "Total",
+          "type": "number"
+        },
+        "channel": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Channel"
+        },
+        "delivery_platform": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Delivery Platform"
+        },
+        "payment_method": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Payment Method"
+        }
+      },
+      "required": [
+        "order_id",
+        "branch_id",
+        "business_date",
+        "time",
+        "lines",
+        "items",
+        "total"
+      ],
+      "title": "Order",
+      "type": "object"
+    },
+    "dataset:expenses": {
+      "additionalProperties": false,
+      "properties": {
+        "month": {
+          "pattern": "^\\d{4}-\\d{2}$",
+          "title": "Month",
+          "type": "string"
+        },
+        "branch_id": {
+          "title": "Branch Id",
+          "type": "string"
+        },
+        "account_code": {
+          "title": "Account Code",
+          "type": "string"
+        },
+        "account_name": {
+          "title": "Account Name",
+          "type": "string"
+        },
+        "amount": {
+          "title": "Amount",
+          "type": "number"
+        }
+      },
+      "required": [
+        "month",
+        "branch_id",
+        "account_code",
+        "account_name",
+        "amount"
+      ],
+      "title": "Expense",
+      "type": "object"
+    },
+    "dataset:labour-hours": {
+      "additionalProperties": false,
+      "properties": {
+        "business_date": {
+          "format": "date",
+          "title": "Business Date",
+          "type": "string"
+        },
+        "branch_id": {
+          "title": "Branch Id",
+          "type": "string"
+        },
+        "hour": {
+          "maximum": 23,
+          "minimum": 0,
+          "title": "Hour",
+          "type": "integer"
+        },
+        "staff_on_shift": {
+          "title": "Staff On Shift",
+          "type": "integer"
+        },
+        "labour_hours": {
+          "title": "Labour Hours",
+          "type": "number"
+        },
+        "orders_in_hour": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Orders In Hour"
+        }
+      },
+      "required": [
+        "business_date",
+        "branch_id",
+        "hour",
+        "staff_on_shift",
+        "labour_hours"
+      ],
+      "title": "LabourHour",
+      "type": "object"
+    },
+    "dataset:items": {
+      "additionalProperties": false,
+      "description": "An inventory item: an ingredient for F&B, a SKU for retail, a consumable for a salon.",
+      "properties": {
+        "item_id": {
+          "title": "Item Id",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "category": {
+          "title": "Category",
+          "type": "string"
+        },
+        "unit": {
+          "title": "Unit",
+          "type": "string"
+        },
+        "base_unit_cost": {
+          "title": "Base Unit Cost",
+          "type": "number"
+        },
+        "supplier_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Supplier Id"
+        },
+        "shelf_life_days": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Shelf Life Days"
+        },
+        "master_item_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Master Item Id"
+        }
+      },
+      "required": [
+        "item_id",
+        "name",
+        "category",
+        "unit",
+        "base_unit_cost"
+      ],
+      "title": "Item",
+      "type": "object"
+    },
+    "dataset:suppliers": {
+      "additionalProperties": false,
+      "properties": {
+        "supplier_id": {
+          "title": "Supplier Id",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "supplies": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Supplies"
+        },
+        "delivery_schedule": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Delivery Schedule"
+        },
+        "lead_time_days": {
+          "default": 0,
+          "title": "Lead Time Days",
+          "type": "integer"
+        },
+        "payment_terms": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Payment Terms"
+        }
+      },
+      "required": [
+        "supplier_id",
+        "name"
+      ],
+      "title": "Supplier",
+      "type": "object"
+    },
+    "dataset:item-prices": {
+      "additionalProperties": false,
+      "properties": {
+        "item_id": {
+          "title": "Item Id",
+          "type": "string"
+        },
+        "supplier_id": {
+          "title": "Supplier Id",
+          "type": "string"
+        },
+        "effective_from": {
+          "format": "date",
+          "title": "Effective From",
+          "type": "string"
+        },
+        "unit_cost": {
+          "title": "Unit Cost",
+          "type": "number"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Note"
+        }
+      },
+      "required": [
+        "item_id",
+        "supplier_id",
+        "effective_from",
+        "unit_cost"
+      ],
+      "title": "ItemPrice",
+      "type": "object"
+    },
+    "dataset:purchases": {
+      "additionalProperties": false,
+      "properties": {
+        "po_number": {
+          "title": "Po Number",
+          "type": "string"
+        },
+        "order_date": {
+          "format": "date",
+          "title": "Order Date",
+          "type": "string"
+        },
+        "delivery_date": {
+          "format": "date",
+          "title": "Delivery Date",
+          "type": "string"
+        },
+        "branch_id": {
+          "title": "Branch Id",
+          "type": "string"
+        },
+        "supplier_id": {
+          "title": "Supplier Id",
+          "type": "string"
+        },
+        "item_id": {
+          "title": "Item Id",
+          "type": "string"
+        },
+        "qty": {
+          "title": "Qty",
+          "type": "number"
+        },
+        "unit": {
+          "title": "Unit",
+          "type": "string"
+        },
+        "unit_cost": {
+          "title": "Unit Cost",
+          "type": "number"
+        },
+        "line_total": {
+          "title": "Line Total",
+          "type": "number"
+        },
+        "order_type": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Order Type"
+        }
+      },
+      "required": [
+        "po_number",
+        "order_date",
+        "delivery_date",
+        "branch_id",
+        "supplier_id",
+        "item_id",
+        "qty",
+        "unit",
+        "unit_cost",
+        "line_total"
+      ],
+      "title": "Purchase",
+      "type": "object"
+    },
+    "dataset:stock-counts": {
+      "additionalProperties": false,
+      "properties": {
+        "count_date": {
+          "format": "date",
+          "title": "Count Date",
+          "type": "string"
+        },
+        "branch_id": {
+          "title": "Branch Id",
+          "type": "string"
+        },
+        "item_id": {
+          "title": "Item Id",
+          "type": "string"
+        },
+        "book_qty": {
+          "title": "Book Qty",
+          "type": "number"
+        },
+        "counted_qty": {
+          "title": "Counted Qty",
+          "type": "number"
+        },
+        "unit": {
+          "title": "Unit",
+          "type": "string"
+        },
+        "variance_qty": {
+          "title": "Variance Qty",
+          "type": "number"
+        }
+      },
+      "required": [
+        "count_date",
+        "branch_id",
+        "item_id",
+        "book_qty",
+        "counted_qty",
+        "unit",
+        "variance_qty"
+      ],
+      "title": "StockCount",
+      "type": "object"
+    },
+    "dataset:waste": {
+      "additionalProperties": false,
+      "properties": {
+        "waste_date": {
+          "format": "date",
+          "title": "Waste Date",
+          "type": "string"
+        },
+        "branch_id": {
+          "title": "Branch Id",
+          "type": "string"
+        },
+        "item_id": {
+          "title": "Item Id",
+          "type": "string"
+        },
+        "qty": {
+          "title": "Qty",
+          "type": "number"
+        },
+        "unit": {
+          "title": "Unit",
+          "type": "string"
+        },
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        },
+        "cost": {
+          "title": "Cost",
+          "type": "number"
+        }
+      },
+      "required": [
+        "waste_date",
+        "branch_id",
+        "item_id",
+        "qty",
+        "unit",
+        "reason",
+        "cost"
+      ],
+      "title": "WasteRecord",
+      "type": "object"
+    },
+    "dataset:bom": {
+      "additionalProperties": false,
+      "properties": {
+        "product_id": {
+          "title": "Product Id",
+          "type": "string"
+        },
+        "item_id": {
+          "title": "Item Id",
+          "type": "string"
+        },
+        "qty_per_unit": {
+          "title": "Qty Per Unit",
+          "type": "number"
+        },
+        "unit": {
+          "title": "Unit",
+          "type": "string"
+        }
+      },
+      "required": [
+        "product_id",
+        "item_id",
+        "qty_per_unit",
+        "unit"
+      ],
+      "title": "BomLine",
+      "type": "object"
+    },
+    "Capabilities": {
+      "$defs": {
+        "DataSource": {
+          "additionalProperties": false,
+          "description": "One system that feeds a tenant's data: a POS at some branches, an ERP for expenses, an inventory app...\n\nA tenant can have several (e.g. Foodics in Riyadh and Jeddah, Square in Dubai, Odoo for expenses).\n`capabilities` says what THIS source provides for ITS branches, so a branch whose POS has no waste\ntracking shows waste as unknown, never as zero.",
+          "properties": {
+            "source_id": {
+              "title": "Source Id",
+              "type": "string"
+            },
+            "kind": {
+              "default": "pos",
+              "enum": [
+                "pos",
+                "erp",
+                "inventory",
+                "payroll",
+                "file",
+                "other"
+              ],
+              "title": "Kind",
+              "type": "string"
+            },
+            "vendor": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Vendor"
+            },
+            "name": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Name"
+            },
+            "branch_ids": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Branch Ids",
+              "type": "array"
+            },
+            "capabilities": {
+              "items": {
+                "enum": [
+                  "sales",
+                  "orders",
+                  "expenses",
+                  "labour_hours",
+                  "inventory",
+                  "suppliers",
+                  "purchases",
+                  "waste",
+                  "bom",
+                  "budgets",
+                  "returns",
+                  "batches",
+                  "appointments"
+                ],
+                "type": "string"
+              },
+              "title": "Capabilities",
+              "type": "array"
+            },
+            "last_synced_at": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Last Synced At"
+            },
+            "data_until": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Data Until"
+            }
+          },
+          "required": [
+            "source_id",
+            "branch_ids",
+            "capabilities"
+          ],
+          "title": "DataSource",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "description": "Returned by GET /ai/data/capabilities. Engines switch on only when their data exists.\n\n`available` is the union over all sources. Per-branch availability comes from `sources`; when\n`sources` is empty every branch has everything in `available`.",
+      "properties": {
+        "tenant_id": {
+          "title": "Tenant Id",
+          "type": "string"
+        },
+        "industry": {
+          "default": "general",
+          "title": "Industry",
+          "type": "string"
+        },
+        "currency": {
+          "default": "USD",
+          "title": "Currency",
+          "type": "string"
+        },
+        "reporting_currency": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reporting Currency"
+        },
+        "timezone": {
+          "default": "UTC",
+          "title": "Timezone",
+          "type": "string"
+        },
+        "available": {
+          "items": {
+            "enum": [
+              "sales",
+              "orders",
+              "expenses",
+              "labour_hours",
+              "inventory",
+              "suppliers",
+              "purchases",
+              "waste",
+              "bom",
+              "budgets",
+              "returns",
+              "batches",
+              "appointments"
+            ],
+            "type": "string"
+          },
+          "title": "Available",
+          "type": "array"
+        },
+        "sources": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/DataSource"
+          },
+          "title": "Sources",
+          "type": "array"
+        },
+        "labour_account_codes": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Labour Account Codes",
+          "type": "array"
+        },
+        "vocabulary": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "title": "Vocabulary",
+          "type": "object"
+        },
+        "data_origin": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Data Origin"
+        }
+      },
+      "required": [
+        "tenant_id",
+        "available"
+      ],
+      "title": "Capabilities",
+      "type": "object"
+    },
+    "DataSource": {
+      "additionalProperties": false,
+      "description": "One system that feeds a tenant's data: a POS at some branches, an ERP for expenses, an inventory app...\n\nA tenant can have several (e.g. Foodics in Riyadh and Jeddah, Square in Dubai, Odoo for expenses).\n`capabilities` says what THIS source provides for ITS branches, so a branch whose POS has no waste\ntracking shows waste as unknown, never as zero.",
+      "properties": {
+        "source_id": {
+          "title": "Source Id",
+          "type": "string"
+        },
+        "kind": {
+          "default": "pos",
+          "enum": [
+            "pos",
+            "erp",
+            "inventory",
+            "payroll",
+            "file",
+            "other"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "vendor": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Vendor"
+        },
+        "name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Name"
+        },
+        "branch_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Branch Ids",
+          "type": "array"
+        },
+        "capabilities": {
+          "items": {
+            "enum": [
+              "sales",
+              "orders",
+              "expenses",
+              "labour_hours",
+              "inventory",
+              "suppliers",
+              "purchases",
+              "waste",
+              "bom",
+              "budgets",
+              "returns",
+              "batches",
+              "appointments"
+            ],
+            "type": "string"
+          },
+          "title": "Capabilities",
+          "type": "array"
+        },
+        "last_synced_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Last Synced At"
+        },
+        "data_until": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Data Until"
+        }
+      },
+      "required": [
+        "source_id",
+        "branch_ids",
+        "capabilities"
+      ],
+      "title": "DataSource",
+      "type": "object"
+    },
+    "Period": {
+      "additionalProperties": false,
+      "properties": {
+        "start": {
+          "format": "date",
+          "title": "Start",
+          "type": "string"
+        },
+        "end": {
+          "format": "date",
+          "title": "End",
+          "type": "string"
+        }
+      },
+      "required": [
+        "start",
+        "end"
+      ],
+      "title": "Period",
+      "type": "object"
+    },
+    "Scope": {
+      "additionalProperties": false,
+      "description": "What a result or signal is about. Leave a field empty when it does not apply.",
+      "properties": {
+        "branch_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Branch Id"
+        },
+        "product_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Product Id"
+        },
+        "item_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Item Id"
+        },
+        "category": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Category"
+        },
+        "hour": {
+          "anyOf": [
+            {
+              "maximum": 23,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Hour"
+        }
+      },
+      "title": "Scope",
+      "type": "object"
+    },
+    "EngineRun": {
+      "$defs": {
+        "Period": {
+          "additionalProperties": false,
+          "properties": {
+            "start": {
+              "format": "date",
+              "title": "Start",
+              "type": "string"
+            },
+            "end": {
+              "format": "date",
+              "title": "End",
+              "type": "string"
+            }
+          },
+          "required": [
+            "start",
+            "end"
+          ],
+          "title": "Period",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "run_id": {
+          "title": "Run Id",
+          "type": "string"
+        },
+        "tenant_id": {
+          "title": "Tenant Id",
+          "type": "string"
+        },
+        "engine_name": {
+          "title": "Engine Name",
+          "type": "string"
+        },
+        "engine_version": {
+          "title": "Engine Version",
+          "type": "string"
+        },
+        "input_snapshot_id": {
+          "title": "Input Snapshot Id",
+          "type": "string"
+        },
+        "period": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Period"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "status": {
+          "default": "completed",
+          "description": "run status. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+          "title": "Status",
+          "type": "string",
+          "x-known-values": [
+            "completed",
+            "skipped",
+            "failed"
+          ]
+        },
+        "warnings": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Warnings",
+          "type": "array"
+        },
+        "created_at": {
+          "format": "date-time",
+          "title": "Created At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "run_id",
+        "tenant_id",
+        "engine_name",
+        "engine_version",
+        "input_snapshot_id"
+      ],
+      "title": "EngineRun",
+      "type": "object"
+    },
+    "MetricRow": {
+      "additionalProperties": false,
+      "description": "One metric value for one branch and one period grain.",
+      "properties": {
+        "branch_id": {
+          "title": "Branch Id",
+          "type": "string"
+        },
+        "grain": {
+          "enum": [
+            "day",
+            "month"
+          ],
+          "title": "Grain",
+          "type": "string"
+        },
+        "period_key": {
+          "title": "Period Key",
+          "type": "string"
+        },
+        "metric": {
+          "title": "Metric",
+          "type": "string"
+        },
+        "value": {
+          "title": "Value",
+          "type": "number"
+        },
+        "unit": {
+          "enum": [
+            "money",
+            "count",
+            "pct",
+            "ratio"
+          ],
+          "title": "Unit",
+          "type": "string"
+        }
+      },
+      "required": [
+        "branch_id",
+        "grain",
+        "period_key",
+        "metric",
+        "value",
+        "unit"
+      ],
+      "title": "MetricRow",
+      "type": "object"
+    },
+    "MetricsResult": {
+      "$defs": {
+        "EngineRun": {
+          "additionalProperties": false,
+          "properties": {
+            "run_id": {
+              "title": "Run Id",
+              "type": "string"
+            },
+            "tenant_id": {
+              "title": "Tenant Id",
+              "type": "string"
+            },
+            "engine_name": {
+              "title": "Engine Name",
+              "type": "string"
+            },
+            "engine_version": {
+              "title": "Engine Version",
+              "type": "string"
+            },
+            "input_snapshot_id": {
+              "title": "Input Snapshot Id",
+              "type": "string"
+            },
+            "period": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Period"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "status": {
+              "default": "completed",
+              "description": "run status. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Status",
+              "type": "string",
+              "x-known-values": [
+                "completed",
+                "skipped",
+                "failed"
+              ]
+            },
+            "warnings": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "title": "Warnings",
+              "type": "array"
+            },
+            "created_at": {
+              "format": "date-time",
+              "title": "Created At",
+              "type": "string"
+            }
+          },
+          "required": [
+            "run_id",
+            "tenant_id",
+            "engine_name",
+            "engine_version",
+            "input_snapshot_id"
+          ],
+          "title": "EngineRun",
+          "type": "object"
+        },
+        "MetricRow": {
+          "additionalProperties": false,
+          "description": "One metric value for one branch and one period grain.",
+          "properties": {
+            "branch_id": {
+              "title": "Branch Id",
+              "type": "string"
+            },
+            "grain": {
+              "enum": [
+                "day",
+                "month"
+              ],
+              "title": "Grain",
+              "type": "string"
+            },
+            "period_key": {
+              "title": "Period Key",
+              "type": "string"
+            },
+            "metric": {
+              "title": "Metric",
+              "type": "string"
+            },
+            "value": {
+              "title": "Value",
+              "type": "number"
+            },
+            "unit": {
+              "enum": [
+                "money",
+                "count",
+                "pct",
+                "ratio"
+              ],
+              "title": "Unit",
+              "type": "string"
+            }
+          },
+          "required": [
+            "branch_id",
+            "grain",
+            "period_key",
+            "metric",
+            "value",
+            "unit"
+          ],
+          "title": "MetricRow",
+          "type": "object"
+        },
+        "Period": {
+          "additionalProperties": false,
+          "properties": {
+            "start": {
+              "format": "date",
+              "title": "Start",
+              "type": "string"
+            },
+            "end": {
+              "format": "date",
+              "title": "End",
+              "type": "string"
+            }
+          },
+          "required": [
+            "start",
+            "end"
+          ],
+          "title": "Period",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "run": {
+          "$ref": "#/$defs/EngineRun"
+        },
+        "metric_version": {
+          "title": "Metric Version",
+          "type": "string"
+        },
+        "rows": {
+          "items": {
+            "$ref": "#/$defs/MetricRow"
+          },
+          "title": "Rows",
+          "type": "array"
+        }
+      },
+      "required": [
+        "run",
+        "metric_version",
+        "rows"
+      ],
+      "title": "MetricsResult",
+      "type": "object"
+    },
+    "ForecastResult": {
+      "$defs": {
+        "EngineRun": {
+          "additionalProperties": false,
+          "properties": {
+            "run_id": {
+              "title": "Run Id",
+              "type": "string"
+            },
+            "tenant_id": {
+              "title": "Tenant Id",
+              "type": "string"
+            },
+            "engine_name": {
+              "title": "Engine Name",
+              "type": "string"
+            },
+            "engine_version": {
+              "title": "Engine Version",
+              "type": "string"
+            },
+            "input_snapshot_id": {
+              "title": "Input Snapshot Id",
+              "type": "string"
+            },
+            "period": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Period"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "status": {
+              "default": "completed",
+              "description": "run status. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Status",
+              "type": "string",
+              "x-known-values": [
+                "completed",
+                "skipped",
+                "failed"
+              ]
+            },
+            "warnings": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "title": "Warnings",
+              "type": "array"
+            },
+            "created_at": {
+              "format": "date-time",
+              "title": "Created At",
+              "type": "string"
+            }
+          },
+          "required": [
+            "run_id",
+            "tenant_id",
+            "engine_name",
+            "engine_version",
+            "input_snapshot_id"
+          ],
+          "title": "EngineRun",
+          "type": "object"
+        },
+        "ForecastBacktest": {
+          "additionalProperties": false,
+          "description": "Rolling-origin backtest of one method on one branch. `holdout` folds are never used to choose a model.",
+          "properties": {
+            "method": {
+              "title": "Method",
+              "type": "string"
+            },
+            "folds_selection": {
+              "title": "Folds Selection",
+              "type": "integer"
+            },
+            "folds_holdout": {
+              "title": "Folds Holdout",
+              "type": "integer"
+            },
+            "first_origin": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "First Origin"
+            },
+            "last_origin": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Last Origin"
+            },
+            "selection_wape": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Selection Wape"
+            },
+            "selection_mase": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Selection Mase"
+            },
+            "holdout_wape": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Holdout Wape"
+            },
+            "holdout_mase": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Holdout Mase"
+            },
+            "horizons": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/ForecastHorizonScore"
+              },
+              "title": "Horizons",
+              "type": "array"
+            },
+            "model_kind": {
+              "anyOf": [
+                {
+                  "description": "model kind. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+                  "type": "string",
+                  "x-known-values": [
+                    "baseline",
+                    "candidate",
+                    "experimental"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Model Kind"
+            },
+            "failed_folds": {
+              "default": 0,
+              "title": "Failed Folds",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "method",
+            "folds_selection",
+            "folds_holdout"
+          ],
+          "title": "ForecastBacktest",
+          "type": "object"
+        },
+        "ForecastBranch": {
+          "additionalProperties": false,
+          "description": "How one branch was forecast, or why it was not.",
+          "properties": {
+            "branch_id": {
+              "title": "Branch Id",
+              "type": "string"
+            },
+            "source_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Source Id"
+            },
+            "data_until": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Data Until"
+            },
+            "observed_until": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Observed Until"
+            },
+            "status": {
+              "description": "branch status. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Status",
+              "type": "string",
+              "x-known-values": [
+                "forecast",
+                "short_history",
+                "excluded"
+              ]
+            },
+            "model": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Model"
+            },
+            "model_version": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Model Version"
+            },
+            "training_cutoff": {
+              "format": "date",
+              "title": "Training Cutoff",
+              "type": "string"
+            },
+            "training_data_hash": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Training Data Hash"
+            },
+            "checks": {
+              "$ref": "#/$defs/ForecastDataChecks"
+            },
+            "reasons": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "title": "Reasons",
+              "type": "array"
+            },
+            "backtests": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/ForecastBacktest"
+              },
+              "title": "Backtests",
+              "type": "array"
+            },
+            "selection": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ForecastSelection"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "intervals": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ForecastIntervals"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            }
+          },
+          "required": [
+            "branch_id",
+            "status",
+            "training_cutoff",
+            "checks"
+          ],
+          "title": "ForecastBranch",
+          "type": "object"
+        },
+        "ForecastDataChecks": {
+          "additionalProperties": false,
+          "description": "What the Forecast engine found in one branch's daily history before forecasting it.",
+          "properties": {
+            "quality_status": {
+              "default": "ok",
+              "description": "quality status. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Quality Status",
+              "type": "string",
+              "x-known-values": [
+                "ok",
+                "warning",
+                "stale",
+                "excluded"
+              ]
+            },
+            "completeness_basis": {
+              "default": "unknown",
+              "description": "completeness basis. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Completeness Basis",
+              "type": "string",
+              "x-known-values": [
+                "source_data_until",
+                "observed",
+                "unknown"
+              ]
+            },
+            "first_date": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "First Date"
+            },
+            "last_sale_date": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Last Sale Date"
+            },
+            "last_usable_date": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Last Usable Date"
+            },
+            "total_days": {
+              "default": 0,
+              "title": "Total Days",
+              "type": "integer"
+            },
+            "day_counts": {
+              "$ref": "#/$defs/ForecastDayCounts",
+              "default": {
+                "normal": 0,
+                "zero_sales": 0,
+                "missing": 0,
+                "closed": 0,
+                "partial": 0,
+                "zero_net_activity": 0,
+                "negative_net_sales": 0,
+                "outlier": 0,
+                "pre_shift": 0,
+                "promotion": 0
+              }
+            },
+            "missing_pct": {
+              "default": 0.0,
+              "title": "Missing Pct",
+              "type": "number"
+            },
+            "classification_basis": {
+              "default": "inferred_from_amounts",
+              "description": "classification basis. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Classification Basis",
+              "type": "string",
+              "x-known-values": [
+                "inferred_from_amounts"
+              ]
+            },
+            "negative_line_days": {
+              "default": 0,
+              "title": "Negative Line Days",
+              "type": "integer"
+            },
+            "negative_line_amount": {
+              "default": 0.0,
+              "title": "Negative Line Amount",
+              "type": "number"
+            },
+            "outlier_dates": {
+              "default": [],
+              "items": {
+                "format": "date",
+                "type": "string"
+              },
+              "title": "Outlier Dates",
+              "type": "array"
+            },
+            "declared_closed_weekdays": {
+              "default": [],
+              "items": {
+                "type": "integer"
+              },
+              "title": "Declared Closed Weekdays",
+              "type": "array"
+            },
+            "possibly_closed_weekdays": {
+              "default": [],
+              "items": {
+                "type": "integer"
+              },
+              "title": "Possibly Closed Weekdays",
+              "type": "array"
+            },
+            "partial_dates": {
+              "default": [],
+              "items": {
+                "format": "date",
+                "type": "string"
+              },
+              "title": "Partial Dates",
+              "type": "array"
+            }
+          },
+          "title": "ForecastDataChecks",
+          "type": "object"
+        },
+        "ForecastDayCounts": {
+          "additionalProperties": false,
+          "description": "How a branch's days were classified, from its first sale to the training cutoff.",
+          "properties": {
+            "normal": {
+              "default": 0,
+              "title": "Normal",
+              "type": "integer"
+            },
+            "zero_sales": {
+              "default": 0,
+              "title": "Zero Sales",
+              "type": "integer"
+            },
+            "missing": {
+              "default": 0,
+              "title": "Missing",
+              "type": "integer"
+            },
+            "closed": {
+              "default": 0,
+              "title": "Closed",
+              "type": "integer"
+            },
+            "partial": {
+              "default": 0,
+              "title": "Partial",
+              "type": "integer"
+            },
+            "zero_net_activity": {
+              "default": 0,
+              "title": "Zero Net Activity",
+              "type": "integer"
+            },
+            "negative_net_sales": {
+              "default": 0,
+              "title": "Negative Net Sales",
+              "type": "integer"
+            },
+            "outlier": {
+              "default": 0,
+              "title": "Outlier",
+              "type": "integer"
+            },
+            "pre_shift": {
+              "default": 0,
+              "title": "Pre Shift",
+              "type": "integer"
+            },
+            "promotion": {
+              "default": 0,
+              "title": "Promotion",
+              "type": "integer"
+            }
+          },
+          "title": "ForecastDayCounts",
+          "type": "object"
+        },
+        "ForecastHorizonQuantile": {
+          "additionalProperties": false,
+          "properties": {
+            "horizon_days": {
+              "title": "Horizon Days",
+              "type": "integer"
+            },
+            "n": {
+              "title": "N",
+              "type": "integer"
+            },
+            "quantile": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Quantile"
+            }
+          },
+          "required": [
+            "horizon_days",
+            "n"
+          ],
+          "title": "ForecastHorizonQuantile",
+          "type": "object"
+        },
+        "ForecastHorizonScore": {
+          "additionalProperties": false,
+          "description": "Backtest error for one horizon. WAPE in %, MASE against seasonal naive on the training data.",
+          "properties": {
+            "split": {
+              "description": "backtest split. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Split",
+              "type": "string",
+              "x-known-values": [
+                "selection",
+                "holdout"
+              ]
+            },
+            "horizon_days": {
+              "maximum": 28,
+              "minimum": 1,
+              "title": "Horizon Days",
+              "type": "integer"
+            },
+            "n": {
+              "title": "N",
+              "type": "integer"
+            },
+            "wape": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Wape"
+            },
+            "mase": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Mase"
+            }
+          },
+          "required": [
+            "split",
+            "horizon_days",
+            "n"
+          ],
+          "title": "ForecastHorizonScore",
+          "type": "object"
+        },
+        "ForecastIntervals": {
+          "additionalProperties": false,
+          "description": "How the branch's prediction intervals were calibrated and validated (F4). Points carry lower / upper\nonly when `accepted`: holdout coverage within level +/- tolerance.",
+          "properties": {
+            "method": {
+              "title": "Method",
+              "type": "string"
+            },
+            "level": {
+              "exclusiveMaximum": 1,
+              "exclusiveMinimum": 0,
+              "title": "Level",
+              "type": "number"
+            },
+            "tolerance": {
+              "title": "Tolerance",
+              "type": "number"
+            },
+            "accepted": {
+              "title": "Accepted",
+              "type": "boolean"
+            },
+            "reason": {
+              "title": "Reason",
+              "type": "string"
+            },
+            "calibration_folds": {
+              "default": 0,
+              "title": "Calibration Folds",
+              "type": "integer"
+            },
+            "quantiles": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/ForecastHorizonQuantile"
+              },
+              "title": "Quantiles",
+              "type": "array"
+            },
+            "holdout_points": {
+              "default": 0,
+              "title": "Holdout Points",
+              "type": "integer"
+            },
+            "holdout_coverage": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Holdout Coverage"
+            }
+          },
+          "required": [
+            "method",
+            "level",
+            "tolerance",
+            "accepted",
+            "reason"
+          ],
+          "title": "ForecastIntervals",
+          "type": "object"
+        },
+        "ForecastPoint": {
+          "additionalProperties": false,
+          "properties": {
+            "branch_id": {
+              "title": "Branch Id",
+              "type": "string"
+            },
+            "date": {
+              "format": "date",
+              "title": "Date",
+              "type": "string"
+            },
+            "horizon_days": {
+              "maximum": 28,
+              "minimum": 1,
+              "title": "Horizon Days",
+              "type": "integer"
+            },
+            "target": {
+              "description": "forecast target. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Target",
+              "type": "string",
+              "x-known-values": [
+                "net_sales"
+              ]
+            },
+            "point": {
+              "title": "Point",
+              "type": "number"
+            },
+            "method": {
+              "description": "forecast method. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Method",
+              "type": "string",
+              "x-known-values": [
+                "last_week",
+                "earlier_week",
+                "declared_closed_weekday",
+                "declared_closure",
+                "recent_mean",
+                "model"
+              ]
+            },
+            "source_date": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Source Date"
+            },
+            "source_value": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Source Value"
+            },
+            "lower": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Lower"
+            },
+            "upper": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Upper"
+            },
+            "interval_level": {
+              "anyOf": [
+                {
+                  "exclusiveMaximum": 1,
+                  "exclusiveMinimum": 0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Interval Level"
+            }
+          },
+          "required": [
+            "branch_id",
+            "date",
+            "horizon_days",
+            "target",
+            "point",
+            "method"
+          ],
+          "title": "ForecastPoint",
+          "type": "object"
+        },
+        "ForecastProvenance": {
+          "additionalProperties": false,
+          "description": "Where the forecast's data came from.",
+          "properties": {
+            "tenant_id": {
+              "title": "Tenant Id",
+              "type": "string"
+            },
+            "input_snapshot_id": {
+              "title": "Input Snapshot Id",
+              "type": "string"
+            },
+            "data_window": {
+              "$ref": "#/$defs/Period"
+            },
+            "sources": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/ForecastSource"
+              },
+              "title": "Sources",
+              "type": "array"
+            },
+            "config_hash": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Config Hash"
+            },
+            "libraries": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "default": {},
+              "title": "Libraries",
+              "type": "object"
+            }
+          },
+          "required": [
+            "tenant_id",
+            "input_snapshot_id",
+            "data_window"
+          ],
+          "title": "ForecastProvenance",
+          "type": "object"
+        },
+        "ForecastSelection": {
+          "additionalProperties": false,
+          "description": "How the served model was chosen (F3). Ranking uses the selection folds only; the holdout is read once,\nas a gate: a model is served only if it beats seasonal naive there.",
+          "properties": {
+            "rule": {
+              "title": "Rule",
+              "type": "string"
+            },
+            "decision": {
+              "description": "selection decision. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Decision",
+              "type": "string",
+              "x-known-values": [
+                "selected",
+                "fallback_baseline",
+                "seasonal_naive",
+                "not_backtested",
+                "live_fit_failed"
+              ]
+            },
+            "chosen": {
+              "title": "Chosen",
+              "type": "string"
+            },
+            "served": {
+              "title": "Served",
+              "type": "string"
+            },
+            "reference": {
+              "default": "seasonal_naive",
+              "title": "Reference",
+              "type": "string"
+            },
+            "shared_selection_folds": {
+              "default": 0,
+              "title": "Shared Selection Folds",
+              "type": "integer"
+            },
+            "shared_holdout_folds": {
+              "default": 0,
+              "title": "Shared Holdout Folds",
+              "type": "integer"
+            },
+            "chosen_holdout_mase": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Chosen Holdout Mase"
+            },
+            "reference_holdout_mase": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Reference Holdout Mase"
+            },
+            "reason": {
+              "title": "Reason",
+              "type": "string"
+            },
+            "candidates": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/ForecastSelectionCandidate"
+              },
+              "title": "Candidates",
+              "type": "array"
+            }
+          },
+          "required": [
+            "rule",
+            "decision",
+            "chosen",
+            "served",
+            "reason"
+          ],
+          "title": "ForecastSelection",
+          "type": "object"
+        },
+        "ForecastSelectionCandidate": {
+          "additionalProperties": false,
+          "description": "One model in a branch's selection report. Scores are MASE on folds shared by every eligible model.",
+          "properties": {
+            "method": {
+              "title": "Method",
+              "type": "string"
+            },
+            "model_kind": {
+              "anyOf": [
+                {
+                  "description": "model kind. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+                  "type": "string",
+                  "x-known-values": [
+                    "baseline",
+                    "candidate",
+                    "experimental"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Model Kind"
+            },
+            "eligible": {
+              "title": "Eligible",
+              "type": "boolean"
+            },
+            "reason": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Reason"
+            },
+            "selection_mase": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Selection Mase"
+            },
+            "win_share": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Win Share"
+            },
+            "stable": {
+              "default": false,
+              "title": "Stable",
+              "type": "boolean"
+            },
+            "rank": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Rank"
+            },
+            "holdout_mase": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Holdout Mase"
+            }
+          },
+          "required": [
+            "method",
+            "eligible"
+          ],
+          "title": "ForecastSelectionCandidate",
+          "type": "object"
+        },
+        "ForecastSource": {
+          "additionalProperties": false,
+          "properties": {
+            "source_id": {
+              "title": "Source Id",
+              "type": "string"
+            },
+            "vendor": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Vendor"
+            },
+            "data_until": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Data Until"
+            }
+          },
+          "required": [
+            "source_id"
+          ],
+          "title": "ForecastSource",
+          "type": "object"
+        },
+        "Period": {
+          "additionalProperties": false,
+          "properties": {
+            "start": {
+              "format": "date",
+              "title": "Start",
+              "type": "string"
+            },
+            "end": {
+              "format": "date",
+              "title": "End",
+              "type": "string"
+            }
+          },
+          "required": [
+            "start",
+            "end"
+          ],
+          "title": "Period",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "description": "POST /ai/results/forecasts. An internal forecast, never an official financial KPI.\n\nCompatibility (contract_version \"forecast.v1\"): new OPTIONAL fields and new enum values (e.g. a new\n`method` or day class) may be added within v1; clients must ignore unknown fields and accept unknown enum\nvalues. Removing or renaming a field, or changing a type or unit, needs \"forecast.v2\".",
+      "properties": {
+        "contract_version": {
+          "default": "forecast.v1",
+          "description": "contract version. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+          "title": "Contract Version",
+          "type": "string",
+          "x-known-values": [
+            "forecast.v1"
+          ]
+        },
+        "run": {
+          "$ref": "#/$defs/EngineRun"
+        },
+        "provenance": {
+          "$ref": "#/$defs/ForecastProvenance"
+        },
+        "forecast_version": {
+          "title": "Forecast Version",
+          "type": "string"
+        },
+        "evaluation_status": {
+          "description": "evaluation status. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+          "title": "Evaluation Status",
+          "type": "string",
+          "x-known-values": [
+            "not_backtested",
+            "partially_backtested",
+            "backtested"
+          ]
+        },
+        "target": {
+          "description": "forecast target. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+          "title": "Target",
+          "type": "string",
+          "x-known-values": [
+            "net_sales"
+          ]
+        },
+        "unit": {
+          "default": "money",
+          "description": "unit. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+          "title": "Unit",
+          "type": "string",
+          "x-known-values": [
+            "money"
+          ]
+        },
+        "currency": {
+          "title": "Currency",
+          "type": "string"
+        },
+        "horizon_days": {
+          "maximum": 28,
+          "minimum": 1,
+          "title": "Horizon Days",
+          "type": "integer"
+        },
+        "branches": {
+          "items": {
+            "$ref": "#/$defs/ForecastBranch"
+          },
+          "title": "Branches",
+          "type": "array"
+        },
+        "points": {
+          "items": {
+            "$ref": "#/$defs/ForecastPoint"
+          },
+          "title": "Points",
+          "type": "array"
+        },
+        "data_origin": {
+          "default": "unknown",
+          "title": "Data Origin",
+          "type": "string"
+        },
+        "production_validated": {
+          "default": false,
+          "title": "Production Validated",
+          "type": "boolean"
+        },
+        "validation_label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Validation Label"
+        },
+        "output_hash": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Output Hash"
+        }
+      },
+      "required": [
+        "run",
+        "provenance",
+        "forecast_version",
+        "evaluation_status",
+        "target",
+        "currency",
+        "horizon_days",
+        "branches",
+        "points"
+      ],
+      "title": "ForecastResult",
+      "type": "object"
+    },
+    "ForecastBranch": {
+      "$defs": {
+        "ForecastBacktest": {
+          "additionalProperties": false,
+          "description": "Rolling-origin backtest of one method on one branch. `holdout` folds are never used to choose a model.",
+          "properties": {
+            "method": {
+              "title": "Method",
+              "type": "string"
+            },
+            "folds_selection": {
+              "title": "Folds Selection",
+              "type": "integer"
+            },
+            "folds_holdout": {
+              "title": "Folds Holdout",
+              "type": "integer"
+            },
+            "first_origin": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "First Origin"
+            },
+            "last_origin": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Last Origin"
+            },
+            "selection_wape": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Selection Wape"
+            },
+            "selection_mase": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Selection Mase"
+            },
+            "holdout_wape": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Holdout Wape"
+            },
+            "holdout_mase": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Holdout Mase"
+            },
+            "horizons": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/ForecastHorizonScore"
+              },
+              "title": "Horizons",
+              "type": "array"
+            },
+            "model_kind": {
+              "anyOf": [
+                {
+                  "description": "model kind. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+                  "type": "string",
+                  "x-known-values": [
+                    "baseline",
+                    "candidate",
+                    "experimental"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Model Kind"
+            },
+            "failed_folds": {
+              "default": 0,
+              "title": "Failed Folds",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "method",
+            "folds_selection",
+            "folds_holdout"
+          ],
+          "title": "ForecastBacktest",
+          "type": "object"
+        },
+        "ForecastDataChecks": {
+          "additionalProperties": false,
+          "description": "What the Forecast engine found in one branch's daily history before forecasting it.",
+          "properties": {
+            "quality_status": {
+              "default": "ok",
+              "description": "quality status. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Quality Status",
+              "type": "string",
+              "x-known-values": [
+                "ok",
+                "warning",
+                "stale",
+                "excluded"
+              ]
+            },
+            "completeness_basis": {
+              "default": "unknown",
+              "description": "completeness basis. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Completeness Basis",
+              "type": "string",
+              "x-known-values": [
+                "source_data_until",
+                "observed",
+                "unknown"
+              ]
+            },
+            "first_date": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "First Date"
+            },
+            "last_sale_date": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Last Sale Date"
+            },
+            "last_usable_date": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Last Usable Date"
+            },
+            "total_days": {
+              "default": 0,
+              "title": "Total Days",
+              "type": "integer"
+            },
+            "day_counts": {
+              "$ref": "#/$defs/ForecastDayCounts",
+              "default": {
+                "normal": 0,
+                "zero_sales": 0,
+                "missing": 0,
+                "closed": 0,
+                "partial": 0,
+                "zero_net_activity": 0,
+                "negative_net_sales": 0,
+                "outlier": 0,
+                "pre_shift": 0,
+                "promotion": 0
+              }
+            },
+            "missing_pct": {
+              "default": 0.0,
+              "title": "Missing Pct",
+              "type": "number"
+            },
+            "classification_basis": {
+              "default": "inferred_from_amounts",
+              "description": "classification basis. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Classification Basis",
+              "type": "string",
+              "x-known-values": [
+                "inferred_from_amounts"
+              ]
+            },
+            "negative_line_days": {
+              "default": 0,
+              "title": "Negative Line Days",
+              "type": "integer"
+            },
+            "negative_line_amount": {
+              "default": 0.0,
+              "title": "Negative Line Amount",
+              "type": "number"
+            },
+            "outlier_dates": {
+              "default": [],
+              "items": {
+                "format": "date",
+                "type": "string"
+              },
+              "title": "Outlier Dates",
+              "type": "array"
+            },
+            "declared_closed_weekdays": {
+              "default": [],
+              "items": {
+                "type": "integer"
+              },
+              "title": "Declared Closed Weekdays",
+              "type": "array"
+            },
+            "possibly_closed_weekdays": {
+              "default": [],
+              "items": {
+                "type": "integer"
+              },
+              "title": "Possibly Closed Weekdays",
+              "type": "array"
+            },
+            "partial_dates": {
+              "default": [],
+              "items": {
+                "format": "date",
+                "type": "string"
+              },
+              "title": "Partial Dates",
+              "type": "array"
+            }
+          },
+          "title": "ForecastDataChecks",
+          "type": "object"
+        },
+        "ForecastDayCounts": {
+          "additionalProperties": false,
+          "description": "How a branch's days were classified, from its first sale to the training cutoff.",
+          "properties": {
+            "normal": {
+              "default": 0,
+              "title": "Normal",
+              "type": "integer"
+            },
+            "zero_sales": {
+              "default": 0,
+              "title": "Zero Sales",
+              "type": "integer"
+            },
+            "missing": {
+              "default": 0,
+              "title": "Missing",
+              "type": "integer"
+            },
+            "closed": {
+              "default": 0,
+              "title": "Closed",
+              "type": "integer"
+            },
+            "partial": {
+              "default": 0,
+              "title": "Partial",
+              "type": "integer"
+            },
+            "zero_net_activity": {
+              "default": 0,
+              "title": "Zero Net Activity",
+              "type": "integer"
+            },
+            "negative_net_sales": {
+              "default": 0,
+              "title": "Negative Net Sales",
+              "type": "integer"
+            },
+            "outlier": {
+              "default": 0,
+              "title": "Outlier",
+              "type": "integer"
+            },
+            "pre_shift": {
+              "default": 0,
+              "title": "Pre Shift",
+              "type": "integer"
+            },
+            "promotion": {
+              "default": 0,
+              "title": "Promotion",
+              "type": "integer"
+            }
+          },
+          "title": "ForecastDayCounts",
+          "type": "object"
+        },
+        "ForecastHorizonQuantile": {
+          "additionalProperties": false,
+          "properties": {
+            "horizon_days": {
+              "title": "Horizon Days",
+              "type": "integer"
+            },
+            "n": {
+              "title": "N",
+              "type": "integer"
+            },
+            "quantile": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Quantile"
+            }
+          },
+          "required": [
+            "horizon_days",
+            "n"
+          ],
+          "title": "ForecastHorizonQuantile",
+          "type": "object"
+        },
+        "ForecastHorizonScore": {
+          "additionalProperties": false,
+          "description": "Backtest error for one horizon. WAPE in %, MASE against seasonal naive on the training data.",
+          "properties": {
+            "split": {
+              "description": "backtest split. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Split",
+              "type": "string",
+              "x-known-values": [
+                "selection",
+                "holdout"
+              ]
+            },
+            "horizon_days": {
+              "maximum": 28,
+              "minimum": 1,
+              "title": "Horizon Days",
+              "type": "integer"
+            },
+            "n": {
+              "title": "N",
+              "type": "integer"
+            },
+            "wape": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Wape"
+            },
+            "mase": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Mase"
+            }
+          },
+          "required": [
+            "split",
+            "horizon_days",
+            "n"
+          ],
+          "title": "ForecastHorizonScore",
+          "type": "object"
+        },
+        "ForecastIntervals": {
+          "additionalProperties": false,
+          "description": "How the branch's prediction intervals were calibrated and validated (F4). Points carry lower / upper\nonly when `accepted`: holdout coverage within level +/- tolerance.",
+          "properties": {
+            "method": {
+              "title": "Method",
+              "type": "string"
+            },
+            "level": {
+              "exclusiveMaximum": 1,
+              "exclusiveMinimum": 0,
+              "title": "Level",
+              "type": "number"
+            },
+            "tolerance": {
+              "title": "Tolerance",
+              "type": "number"
+            },
+            "accepted": {
+              "title": "Accepted",
+              "type": "boolean"
+            },
+            "reason": {
+              "title": "Reason",
+              "type": "string"
+            },
+            "calibration_folds": {
+              "default": 0,
+              "title": "Calibration Folds",
+              "type": "integer"
+            },
+            "quantiles": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/ForecastHorizonQuantile"
+              },
+              "title": "Quantiles",
+              "type": "array"
+            },
+            "holdout_points": {
+              "default": 0,
+              "title": "Holdout Points",
+              "type": "integer"
+            },
+            "holdout_coverage": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Holdout Coverage"
+            }
+          },
+          "required": [
+            "method",
+            "level",
+            "tolerance",
+            "accepted",
+            "reason"
+          ],
+          "title": "ForecastIntervals",
+          "type": "object"
+        },
+        "ForecastSelection": {
+          "additionalProperties": false,
+          "description": "How the served model was chosen (F3). Ranking uses the selection folds only; the holdout is read once,\nas a gate: a model is served only if it beats seasonal naive there.",
+          "properties": {
+            "rule": {
+              "title": "Rule",
+              "type": "string"
+            },
+            "decision": {
+              "description": "selection decision. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Decision",
+              "type": "string",
+              "x-known-values": [
+                "selected",
+                "fallback_baseline",
+                "seasonal_naive",
+                "not_backtested",
+                "live_fit_failed"
+              ]
+            },
+            "chosen": {
+              "title": "Chosen",
+              "type": "string"
+            },
+            "served": {
+              "title": "Served",
+              "type": "string"
+            },
+            "reference": {
+              "default": "seasonal_naive",
+              "title": "Reference",
+              "type": "string"
+            },
+            "shared_selection_folds": {
+              "default": 0,
+              "title": "Shared Selection Folds",
+              "type": "integer"
+            },
+            "shared_holdout_folds": {
+              "default": 0,
+              "title": "Shared Holdout Folds",
+              "type": "integer"
+            },
+            "chosen_holdout_mase": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Chosen Holdout Mase"
+            },
+            "reference_holdout_mase": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Reference Holdout Mase"
+            },
+            "reason": {
+              "title": "Reason",
+              "type": "string"
+            },
+            "candidates": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/ForecastSelectionCandidate"
+              },
+              "title": "Candidates",
+              "type": "array"
+            }
+          },
+          "required": [
+            "rule",
+            "decision",
+            "chosen",
+            "served",
+            "reason"
+          ],
+          "title": "ForecastSelection",
+          "type": "object"
+        },
+        "ForecastSelectionCandidate": {
+          "additionalProperties": false,
+          "description": "One model in a branch's selection report. Scores are MASE on folds shared by every eligible model.",
+          "properties": {
+            "method": {
+              "title": "Method",
+              "type": "string"
+            },
+            "model_kind": {
+              "anyOf": [
+                {
+                  "description": "model kind. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+                  "type": "string",
+                  "x-known-values": [
+                    "baseline",
+                    "candidate",
+                    "experimental"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Model Kind"
+            },
+            "eligible": {
+              "title": "Eligible",
+              "type": "boolean"
+            },
+            "reason": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Reason"
+            },
+            "selection_mase": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Selection Mase"
+            },
+            "win_share": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Win Share"
+            },
+            "stable": {
+              "default": false,
+              "title": "Stable",
+              "type": "boolean"
+            },
+            "rank": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Rank"
+            },
+            "holdout_mase": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Holdout Mase"
+            }
+          },
+          "required": [
+            "method",
+            "eligible"
+          ],
+          "title": "ForecastSelectionCandidate",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "description": "How one branch was forecast, or why it was not.",
+      "properties": {
+        "branch_id": {
+          "title": "Branch Id",
+          "type": "string"
+        },
+        "source_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source Id"
+        },
+        "data_until": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Data Until"
+        },
+        "observed_until": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Observed Until"
+        },
+        "status": {
+          "description": "branch status. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+          "title": "Status",
+          "type": "string",
+          "x-known-values": [
+            "forecast",
+            "short_history",
+            "excluded"
+          ]
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Model"
+        },
+        "model_version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Model Version"
+        },
+        "training_cutoff": {
+          "format": "date",
+          "title": "Training Cutoff",
+          "type": "string"
+        },
+        "training_data_hash": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Training Data Hash"
+        },
+        "checks": {
+          "$ref": "#/$defs/ForecastDataChecks"
+        },
+        "reasons": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Reasons",
+          "type": "array"
+        },
+        "backtests": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ForecastBacktest"
+          },
+          "title": "Backtests",
+          "type": "array"
+        },
+        "selection": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ForecastSelection"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "intervals": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ForecastIntervals"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "branch_id",
+        "status",
+        "training_cutoff",
+        "checks"
+      ],
+      "title": "ForecastBranch",
+      "type": "object"
+    },
+    "ForecastDataChecks": {
+      "$defs": {
+        "ForecastDayCounts": {
+          "additionalProperties": false,
+          "description": "How a branch's days were classified, from its first sale to the training cutoff.",
+          "properties": {
+            "normal": {
+              "default": 0,
+              "title": "Normal",
+              "type": "integer"
+            },
+            "zero_sales": {
+              "default": 0,
+              "title": "Zero Sales",
+              "type": "integer"
+            },
+            "missing": {
+              "default": 0,
+              "title": "Missing",
+              "type": "integer"
+            },
+            "closed": {
+              "default": 0,
+              "title": "Closed",
+              "type": "integer"
+            },
+            "partial": {
+              "default": 0,
+              "title": "Partial",
+              "type": "integer"
+            },
+            "zero_net_activity": {
+              "default": 0,
+              "title": "Zero Net Activity",
+              "type": "integer"
+            },
+            "negative_net_sales": {
+              "default": 0,
+              "title": "Negative Net Sales",
+              "type": "integer"
+            },
+            "outlier": {
+              "default": 0,
+              "title": "Outlier",
+              "type": "integer"
+            },
+            "pre_shift": {
+              "default": 0,
+              "title": "Pre Shift",
+              "type": "integer"
+            },
+            "promotion": {
+              "default": 0,
+              "title": "Promotion",
+              "type": "integer"
+            }
+          },
+          "title": "ForecastDayCounts",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "description": "What the Forecast engine found in one branch's daily history before forecasting it.",
+      "properties": {
+        "quality_status": {
+          "default": "ok",
+          "description": "quality status. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+          "title": "Quality Status",
+          "type": "string",
+          "x-known-values": [
+            "ok",
+            "warning",
+            "stale",
+            "excluded"
+          ]
+        },
+        "completeness_basis": {
+          "default": "unknown",
+          "description": "completeness basis. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+          "title": "Completeness Basis",
+          "type": "string",
+          "x-known-values": [
+            "source_data_until",
+            "observed",
+            "unknown"
+          ]
+        },
+        "first_date": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "First Date"
+        },
+        "last_sale_date": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Last Sale Date"
+        },
+        "last_usable_date": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Last Usable Date"
+        },
+        "total_days": {
+          "default": 0,
+          "title": "Total Days",
+          "type": "integer"
+        },
+        "day_counts": {
+          "$ref": "#/$defs/ForecastDayCounts",
+          "default": {
+            "normal": 0,
+            "zero_sales": 0,
+            "missing": 0,
+            "closed": 0,
+            "partial": 0,
+            "zero_net_activity": 0,
+            "negative_net_sales": 0,
+            "outlier": 0,
+            "pre_shift": 0,
+            "promotion": 0
+          }
+        },
+        "missing_pct": {
+          "default": 0.0,
+          "title": "Missing Pct",
+          "type": "number"
+        },
+        "classification_basis": {
+          "default": "inferred_from_amounts",
+          "description": "classification basis. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+          "title": "Classification Basis",
+          "type": "string",
+          "x-known-values": [
+            "inferred_from_amounts"
+          ]
+        },
+        "negative_line_days": {
+          "default": 0,
+          "title": "Negative Line Days",
+          "type": "integer"
+        },
+        "negative_line_amount": {
+          "default": 0.0,
+          "title": "Negative Line Amount",
+          "type": "number"
+        },
+        "outlier_dates": {
+          "default": [],
+          "items": {
+            "format": "date",
+            "type": "string"
+          },
+          "title": "Outlier Dates",
+          "type": "array"
+        },
+        "declared_closed_weekdays": {
+          "default": [],
+          "items": {
+            "type": "integer"
+          },
+          "title": "Declared Closed Weekdays",
+          "type": "array"
+        },
+        "possibly_closed_weekdays": {
+          "default": [],
+          "items": {
+            "type": "integer"
+          },
+          "title": "Possibly Closed Weekdays",
+          "type": "array"
+        },
+        "partial_dates": {
+          "default": [],
+          "items": {
+            "format": "date",
+            "type": "string"
+          },
+          "title": "Partial Dates",
+          "type": "array"
+        }
+      },
+      "title": "ForecastDataChecks",
+      "type": "object"
+    },
+    "ForecastPoint": {
+      "additionalProperties": false,
+      "properties": {
+        "branch_id": {
+          "title": "Branch Id",
+          "type": "string"
+        },
+        "date": {
+          "format": "date",
+          "title": "Date",
+          "type": "string"
+        },
+        "horizon_days": {
+          "maximum": 28,
+          "minimum": 1,
+          "title": "Horizon Days",
+          "type": "integer"
+        },
+        "target": {
+          "description": "forecast target. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+          "title": "Target",
+          "type": "string",
+          "x-known-values": [
+            "net_sales"
+          ]
+        },
+        "point": {
+          "title": "Point",
+          "type": "number"
+        },
+        "method": {
+          "description": "forecast method. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+          "title": "Method",
+          "type": "string",
+          "x-known-values": [
+            "last_week",
+            "earlier_week",
+            "declared_closed_weekday",
+            "declared_closure",
+            "recent_mean",
+            "model"
+          ]
+        },
+        "source_date": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source Date"
+        },
+        "source_value": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source Value"
+        },
+        "lower": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Lower"
+        },
+        "upper": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Upper"
+        },
+        "interval_level": {
+          "anyOf": [
+            {
+              "exclusiveMaximum": 1,
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Interval Level"
+        }
+      },
+      "required": [
+        "branch_id",
+        "date",
+        "horizon_days",
+        "target",
+        "point",
+        "method"
+      ],
+      "title": "ForecastPoint",
+      "type": "object"
+    },
+    "ForecastProvenance": {
+      "$defs": {
+        "ForecastSource": {
+          "additionalProperties": false,
+          "properties": {
+            "source_id": {
+              "title": "Source Id",
+              "type": "string"
+            },
+            "vendor": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Vendor"
+            },
+            "data_until": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Data Until"
+            }
+          },
+          "required": [
+            "source_id"
+          ],
+          "title": "ForecastSource",
+          "type": "object"
+        },
+        "Period": {
+          "additionalProperties": false,
+          "properties": {
+            "start": {
+              "format": "date",
+              "title": "Start",
+              "type": "string"
+            },
+            "end": {
+              "format": "date",
+              "title": "End",
+              "type": "string"
+            }
+          },
+          "required": [
+            "start",
+            "end"
+          ],
+          "title": "Period",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "description": "Where the forecast's data came from.",
+      "properties": {
+        "tenant_id": {
+          "title": "Tenant Id",
+          "type": "string"
+        },
+        "input_snapshot_id": {
+          "title": "Input Snapshot Id",
+          "type": "string"
+        },
+        "data_window": {
+          "$ref": "#/$defs/Period"
+        },
+        "sources": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ForecastSource"
+          },
+          "title": "Sources",
+          "type": "array"
+        },
+        "config_hash": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Config Hash"
+        },
+        "libraries": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "title": "Libraries",
+          "type": "object"
+        }
+      },
+      "required": [
+        "tenant_id",
+        "input_snapshot_id",
+        "data_window"
+      ],
+      "title": "ForecastProvenance",
+      "type": "object"
+    },
+    "ForecastSource": {
+      "additionalProperties": false,
+      "properties": {
+        "source_id": {
+          "title": "Source Id",
+          "type": "string"
+        },
+        "vendor": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Vendor"
+        },
+        "data_until": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Data Until"
+        }
+      },
+      "required": [
+        "source_id"
+      ],
+      "title": "ForecastSource",
+      "type": "object"
+    },
+    "ForecastDayCounts": {
+      "additionalProperties": false,
+      "description": "How a branch's days were classified, from its first sale to the training cutoff.",
+      "properties": {
+        "normal": {
+          "default": 0,
+          "title": "Normal",
+          "type": "integer"
+        },
+        "zero_sales": {
+          "default": 0,
+          "title": "Zero Sales",
+          "type": "integer"
+        },
+        "missing": {
+          "default": 0,
+          "title": "Missing",
+          "type": "integer"
+        },
+        "closed": {
+          "default": 0,
+          "title": "Closed",
+          "type": "integer"
+        },
+        "partial": {
+          "default": 0,
+          "title": "Partial",
+          "type": "integer"
+        },
+        "zero_net_activity": {
+          "default": 0,
+          "title": "Zero Net Activity",
+          "type": "integer"
+        },
+        "negative_net_sales": {
+          "default": 0,
+          "title": "Negative Net Sales",
+          "type": "integer"
+        },
+        "outlier": {
+          "default": 0,
+          "title": "Outlier",
+          "type": "integer"
+        },
+        "pre_shift": {
+          "default": 0,
+          "title": "Pre Shift",
+          "type": "integer"
+        },
+        "promotion": {
+          "default": 0,
+          "title": "Promotion",
+          "type": "integer"
+        }
+      },
+      "title": "ForecastDayCounts",
+      "type": "object"
+    },
+    "ForecastBacktest": {
+      "$defs": {
+        "ForecastHorizonScore": {
+          "additionalProperties": false,
+          "description": "Backtest error for one horizon. WAPE in %, MASE against seasonal naive on the training data.",
+          "properties": {
+            "split": {
+              "description": "backtest split. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Split",
+              "type": "string",
+              "x-known-values": [
+                "selection",
+                "holdout"
+              ]
+            },
+            "horizon_days": {
+              "maximum": 28,
+              "minimum": 1,
+              "title": "Horizon Days",
+              "type": "integer"
+            },
+            "n": {
+              "title": "N",
+              "type": "integer"
+            },
+            "wape": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Wape"
+            },
+            "mase": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Mase"
+            }
+          },
+          "required": [
+            "split",
+            "horizon_days",
+            "n"
+          ],
+          "title": "ForecastHorizonScore",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "description": "Rolling-origin backtest of one method on one branch. `holdout` folds are never used to choose a model.",
+      "properties": {
+        "method": {
+          "title": "Method",
+          "type": "string"
+        },
+        "folds_selection": {
+          "title": "Folds Selection",
+          "type": "integer"
+        },
+        "folds_holdout": {
+          "title": "Folds Holdout",
+          "type": "integer"
+        },
+        "first_origin": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "First Origin"
+        },
+        "last_origin": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Last Origin"
+        },
+        "selection_wape": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Selection Wape"
+        },
+        "selection_mase": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Selection Mase"
+        },
+        "holdout_wape": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Holdout Wape"
+        },
+        "holdout_mase": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Holdout Mase"
+        },
+        "horizons": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ForecastHorizonScore"
+          },
+          "title": "Horizons",
+          "type": "array"
+        },
+        "model_kind": {
+          "anyOf": [
+            {
+              "description": "model kind. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "type": "string",
+              "x-known-values": [
+                "baseline",
+                "candidate",
+                "experimental"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Model Kind"
+        },
+        "failed_folds": {
+          "default": 0,
+          "title": "Failed Folds",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "method",
+        "folds_selection",
+        "folds_holdout"
+      ],
+      "title": "ForecastBacktest",
+      "type": "object"
+    },
+    "ForecastHorizonScore": {
+      "additionalProperties": false,
+      "description": "Backtest error for one horizon. WAPE in %, MASE against seasonal naive on the training data.",
+      "properties": {
+        "split": {
+          "description": "backtest split. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+          "title": "Split",
+          "type": "string",
+          "x-known-values": [
+            "selection",
+            "holdout"
+          ]
+        },
+        "horizon_days": {
+          "maximum": 28,
+          "minimum": 1,
+          "title": "Horizon Days",
+          "type": "integer"
+        },
+        "n": {
+          "title": "N",
+          "type": "integer"
+        },
+        "wape": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Wape"
+        },
+        "mase": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Mase"
+        }
+      },
+      "required": [
+        "split",
+        "horizon_days",
+        "n"
+      ],
+      "title": "ForecastHorizonScore",
+      "type": "object"
+    },
+    "Signal": {
+      "$defs": {
+        "Period": {
+          "additionalProperties": false,
+          "properties": {
+            "start": {
+              "format": "date",
+              "title": "Start",
+              "type": "string"
+            },
+            "end": {
+              "format": "date",
+              "title": "End",
+              "type": "string"
+            }
+          },
+          "required": [
+            "start",
+            "end"
+          ],
+          "title": "Period",
+          "type": "object"
+        },
+        "Scope": {
+          "additionalProperties": false,
+          "description": "What a result or signal is about. Leave a field empty when it does not apply.",
+          "properties": {
+            "branch_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Branch Id"
+            },
+            "product_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Product Id"
+            },
+            "item_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Item Id"
+            },
+            "category": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Category"
+            },
+            "hour": {
+              "anyOf": [
+                {
+                  "maximum": 23,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Hour"
+            }
+          },
+          "title": "Scope",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "signal_id": {
+          "default": "",
+          "title": "Signal Id",
+          "type": "string"
+        },
+        "type": {
+          "title": "Type",
+          "type": "string"
+        },
+        "engine": {
+          "title": "Engine",
+          "type": "string"
+        },
+        "engine_version": {
+          "title": "Engine Version",
+          "type": "string"
+        },
+        "tenant_id": {
+          "title": "Tenant Id",
+          "type": "string"
+        },
+        "scope": {
+          "$ref": "#/$defs/Scope"
+        },
+        "period": {
+          "$ref": "#/$defs/Period"
+        },
+        "metric": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Metric"
+        },
+        "observed": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Observed"
+        },
+        "expected": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected"
+        },
+        "severity": {
+          "default": "info",
+          "enum": [
+            "info",
+            "low",
+            "medium",
+            "high",
+            "critical"
+          ],
+          "title": "Severity",
+          "type": "string"
+        },
+        "confidence": {
+          "default": 1.0,
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Confidence",
+          "type": "number"
+        },
+        "evidence_refs": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Evidence Refs",
+          "type": "array"
+        },
+        "details": {
+          "additionalProperties": true,
+          "default": {},
+          "title": "Details",
+          "type": "object"
+        },
+        "input_snapshot_id": {
+          "title": "Input Snapshot Id",
+          "type": "string"
+        },
+        "created_at": {
+          "format": "date-time",
+          "title": "Created At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "engine",
+        "engine_version",
+        "tenant_id",
+        "scope",
+        "period",
+        "input_snapshot_id"
+      ],
+      "title": "Signal",
+      "type": "object"
+    },
+    "Insight": {
+      "$defs": {
+        "Period": {
+          "additionalProperties": false,
+          "properties": {
+            "start": {
+              "format": "date",
+              "title": "Start",
+              "type": "string"
+            },
+            "end": {
+              "format": "date",
+              "title": "End",
+              "type": "string"
+            }
+          },
+          "required": [
+            "start",
+            "end"
+          ],
+          "title": "Period",
+          "type": "object"
+        },
+        "Scope": {
+          "additionalProperties": false,
+          "description": "What a result or signal is about. Leave a field empty when it does not apply.",
+          "properties": {
+            "branch_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Branch Id"
+            },
+            "product_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Product Id"
+            },
+            "item_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Item Id"
+            },
+            "category": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Category"
+            },
+            "hour": {
+              "anyOf": [
+                {
+                  "maximum": 23,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Hour"
+            }
+          },
+          "title": "Scope",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "description": "What the Insight Builder produces from several related signals. Shown on the Insights screen.",
+      "properties": {
+        "insight_id": {
+          "default": "",
+          "title": "Insight Id",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "opportunity",
+            "risk",
+            "observation"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "title_key": {
+          "title": "Title Key",
+          "type": "string"
+        },
+        "params": {
+          "additionalProperties": true,
+          "default": {},
+          "title": "Params",
+          "type": "object"
+        },
+        "scope": {
+          "$ref": "#/$defs/Scope"
+        },
+        "period": {
+          "$ref": "#/$defs/Period"
+        },
+        "expected_impact": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Impact"
+        },
+        "signal_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Signal Ids",
+          "type": "array"
+        },
+        "confidence": {
+          "default": 1.0,
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Confidence",
+          "type": "number"
+        }
+      },
+      "required": [
+        "kind",
+        "title_key",
+        "scope",
+        "period",
+        "signal_ids"
+      ],
+      "title": "Insight",
+      "type": "object"
+    },
+    "UserContext": {
+      "additionalProperties": false,
+      "description": "Built by .NET from the JWT. Never taken from the prompt or from LLM arguments.",
+      "properties": {
+        "tenant_id": {
+          "title": "Tenant Id",
+          "type": "string"
+        },
+        "user_id": {
+          "title": "User Id",
+          "type": "string"
+        },
+        "role": {
+          "title": "Role",
+          "type": "string"
+        },
+        "branch_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Branch Ids",
+          "type": "array"
+        },
+        "permissions": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Permissions",
+          "type": "array"
+        },
+        "language": {
+          "default": "ar",
+          "enum": [
+            "ar",
+            "en"
+          ],
+          "title": "Language",
+          "type": "string"
+        },
+        "user_token": {
+          "title": "User Token",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tenant_id",
+        "user_id",
+        "role",
+        "branch_ids",
+        "permissions",
+        "user_token"
+      ],
+      "title": "UserContext",
+      "type": "object"
+    },
+    "PageContext": {
+      "additionalProperties": false,
+      "description": "What the user is looking at, so 'why is this down?' can be resolved.",
+      "properties": {
+        "screen": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Screen"
+        },
+        "branch_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Branch Id"
+        },
+        "period": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Period"
+        }
+      },
+      "title": "PageContext",
+      "type": "object"
+    },
+    "ChatRequest": {
+      "$defs": {
+        "PageContext": {
+          "additionalProperties": false,
+          "description": "What the user is looking at, so 'why is this down?' can be resolved.",
+          "properties": {
+            "screen": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Screen"
+            },
+            "branch_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Branch Id"
+            },
+            "period": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Period"
+            }
+          },
+          "title": "PageContext",
+          "type": "object"
+        },
+        "UserContext": {
+          "additionalProperties": false,
+          "description": "Built by .NET from the JWT. Never taken from the prompt or from LLM arguments.",
+          "properties": {
+            "tenant_id": {
+              "title": "Tenant Id",
+              "type": "string"
+            },
+            "user_id": {
+              "title": "User Id",
+              "type": "string"
+            },
+            "role": {
+              "title": "Role",
+              "type": "string"
+            },
+            "branch_ids": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Branch Ids",
+              "type": "array"
+            },
+            "permissions": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Permissions",
+              "type": "array"
+            },
+            "language": {
+              "default": "ar",
+              "enum": [
+                "ar",
+                "en"
+              ],
+              "title": "Language",
+              "type": "string"
+            },
+            "user_token": {
+              "title": "User Token",
+              "type": "string"
+            }
+          },
+          "required": [
+            "tenant_id",
+            "user_id",
+            "role",
+            "branch_ids",
+            "permissions",
+            "user_token"
+          ],
+          "title": "UserContext",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "conversation_id": {
+          "title": "Conversation Id",
+          "type": "string"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        },
+        "user": {
+          "$ref": "#/$defs/UserContext"
+        },
+        "page": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PageContext"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "history": {
+          "default": [],
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "title": "History",
+          "type": "array"
+        }
+      },
+      "required": [
+        "conversation_id",
+        "message",
+        "user"
+      ],
+      "title": "ChatRequest",
+      "type": "object"
+    },
+    "ChatResponse": {
+      "$defs": {
+        "ToolCall": {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "title": "Id",
+              "type": "string"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            },
+            "arguments": {
+              "additionalProperties": true,
+              "title": "Arguments",
+              "type": "object"
+            }
+          },
+          "required": [
+            "id",
+            "name",
+            "arguments"
+          ],
+          "title": "ToolCall",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "conversation_id": {
+          "title": "Conversation Id",
+          "type": "string"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        },
+        "tool_calls": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ToolCall"
+          },
+          "title": "Tool Calls",
+          "type": "array"
+        },
+        "evidence_refs": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Evidence Refs",
+          "type": "array"
+        },
+        "suggestions": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Suggestions",
+          "type": "array"
+        }
+      },
+      "required": [
+        "conversation_id",
+        "text"
+      ],
+      "title": "ChatResponse",
+      "type": "object"
+    },
+    "ToolCall": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "arguments": {
+          "additionalProperties": true,
+          "title": "Arguments",
+          "type": "object"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "arguments"
+      ],
+      "title": "ToolCall",
+      "type": "object"
+    },
+    "ToolResult": {
+      "additionalProperties": false,
+      "properties": {
+        "call_id": {
+          "title": "Call Id",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "ok": {
+          "title": "Ok",
+          "type": "boolean"
+        },
+        "data": {
+          "default": null,
+          "title": "Data"
+        },
+        "error": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Error"
+        }
+      },
+      "required": [
+        "call_id",
+        "name",
+        "ok"
+      ],
+      "title": "ToolResult",
+      "type": "object"
+    }
+  }
+}

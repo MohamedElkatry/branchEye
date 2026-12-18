@@ -1,0 +1,5 @@
+           margin_full_month  margin_at_15_june  net_sales_at_15_june  opex_june
+branch_id                                                                       
+3                       30.6              -22.1               26006.0    25448.0
+5                       31.8              -17.8               25949.0    24246.0
+8                       31.6               -9.8               29098.0    24536.0

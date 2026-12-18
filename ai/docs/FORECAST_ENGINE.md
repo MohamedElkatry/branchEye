@@ -1,0 +1,430 @@
+# Forecast engine
+
+The Forecast engine is a **pipeline**, not a model. LightGBM, ETS and the rest are candidates inside it:
+
+```
+data checks  ->  features  ->  baselines + candidate models  ->  rolling backtest  ->  model selection
+             ->  prediction intervals (calibrated separately)  ->  versioned result
+```
+
+Code: `engines/forecast/`. Result kind: `forecasts` (`POST /ai/results/forecasts`, contract `ForecastResult`).
+
+| Module | Responsibility |
+|---|---|
+| `closures.py` | Declared facts per branch (`BranchMeta`: hours, POS source, `data_until`, `observed_until`, weekly closed days, closure dates), read from the snapshot; point-in-time closure rules (`apply_declared_closures`) |
+| `data_checks.py` | Branch daily frame, day classification, per-branch checks and quality status, usable values, history hash |
+| `baselines.py` | Seasonal naive and the 4-week weekday mean, with the source trace |
+| `candidates.py` | AutoETS, Theta, AutoARIMA, LightGBM (detrended), Ridge-Fourier, and the regular daily series they train on |
+| `versioning.py` | F5: config hash, library versions, output hash, data-origin label |
+| `intervals.py` | F4: calibration folds, per-horizon conformal quantiles, holdout coverage, acceptance |
+| `selection.py` | F3: per-branch selection on shared selection folds, the holdout gate, fallbacks, the selection report |
+| `models.py` | `ForecastModel`, the one interface every model implements (name, kind, minimum history, forecaster), the candidate registry and the served model. F2 adds candidates here only. |
+| `metrics.py` | WAPE, MASE and the MASE scale |
+| `backtest.py` | Fold plan (selection / holdout), the leak-free backtest run over models, per-horizon summaries |
+| `engine.py` | Orchestration only: per branch checks, forecast, backtest; then provenance and the result |
+
+## Scope of v1
+
+- **Branch × day net sales (revenue).** One series per branch.
+- It is an internal forecast. It is **not** an official financial KPI and is never shown as one
+  (see `dotnet/METRIC_OWNERSHIP.md`).
+- v1 is **not** proven good enough to drive Inventory, Labour or Recipe/BOM. Those engines need item- or hour-level
+  demand and their own backtests before they use it.
+
+## Install and deployment (Phase 0)
+
+- The candidates need the **`ml` extra** (statsmodels, lightgbm, scikit-learn). Install from the lock:
+  `uv sync --locked --extra ml`. The Docker image installs it; LightGBM also needs the system `libgomp1`, which the
+  image installs.
+- A missing or unloadable package raises `MissingDependencyError`. It is **never** turned into a `ModelError`, which
+  would quietly serve seasonal naive everywhere. The engine is marked `failed` ("missing package: …"), the run's
+  `outcome` is not `completed`, and `/internal/health` answers 503 (CONTRACTS_CHANGELOG C-001).
+- CI builds the image and runs `scripts/container_smoke.py`: the demo run must end with the forecast `completed`
+  and at least one forecast published. An image without `ml` must answer 503.
+- The image also installs the **`foundation` extra** (CPU torch, Chronos-3, TiRex-2) and bakes their weights at the
+  pinned revisions (engine 0.11.0); the build loads each model with `HF_HUB_OFFLINE=1` to prove the baked files are
+  complete, and the container keeps `HF_HUB_OFFLINE=1`. `BE_FORECAST_FOUNDATION` stays off by default.
+
+## Data source of the research numbers (notebook 03)
+
+Checked on 2026-12-14 in `datasets/coffee_chain/DATASET_README.md`:
+
+| Table | Source |
+|---|---|
+| `02_sales_lines.csv` | **Public dataset**: Maven Roasters "Coffee Shop Sales" (Maven Analytics / Kaggle), unmodified. 149,116 lines, 3 New York branches, 2023-01-01 to 2023-06-30, USD. Two derived columns (`line_total`, `order_id`). |
+| Everything else (orders' channel/payment, costs, recipes, purchases, stock, waste, staff, expenses) | **Generated** to be consistent with the sales |
+
+What this means:
+
+- The sales are real transactions, but **public demo data, not a BranchEye client's POS data**, and not Saudi.
+  There is no Ramadan, Eid, Friday/Saturday weekend, the 27th payday, or summer-heat effect in it.
+- Notebook 03's results (LightGBM 10.3% WAPE, ETS 12.6%, seasonal naive 17.9%, branch × day) are a **pipeline
+  sanity check only**. They are not evidence of accuracy for any tenant, and **not an independent out-of-sample
+  result**: the champion was picked on the same 4 cutoffs it is scored on. The independent test is Rossmann
+  Stage 2 (`eval/rossmann_stage2_report.md`; why the engine lost to a simple baseline and why its intervals fail:
+  `eval/rossmann_stage2_error_analysis.md`).
+- The data has a strong trend: average daily sales go from about 2,600 (January) to about 5,550 (June) and rise
+  inside every month (April: about 3,500/day in the first week, 3,900 in the last). LightGBM's gain from the
+  `day_of_month` feature is most likely this trend, not a real calendar effect. Tree models cannot extrapolate a
+  trend, so the engine must detrend or include trend-aware models, and `day_of_month` must earn its place in the
+  backtest.
+- Accuracy numbers are only quoted for a tenant after a backtest on that tenant's own data.
+
+## Steps (each must pass its checks before the next one)
+
+| Step | What | Gate |
+|---|---|---|
+| **F0** ✅ | Day classification, data checks, seasonal-naive forecast with a trace of the source day, provenance (tenant, snapshot, sources, data window) | Tests: classification, checks, traceability, no look-ahead, determinism, fallbacks, tenant isolation |
+| **F1** ✅ | Rolling-origin backtest: expanding window, weekly origins, horizons 1–14, WAPE/MASE per horizon and branch. A final holdout (6, 5 or 3 weekly folds) that model selection never sees. | Tests: origins, holdout separation, cutoff protection, leakage, hand-checked WAPE/MASE, reproducibility |
+| **F2** ✅ | Every model behind one interface (`ForecastModel`): baselines naive, seasonal naive, rolling average, drift, weekday mean; candidates AutoETS, Theta, AutoARIMA; experimental LightGBM (detrended), Ridge-Fourier. MSTL dropped: with one weekly season it is STL, already covered by ETS/Theta. | Every model goes through the same backtest; shared rules tested for each model; a failing model loses only its own folds |
+| **F3** ✅ | Model selection per branch on the **selection folds only**; the winner is served only if it also beats seasonal naive on the holdout, else the best stable baseline on the selection folds if it passes the same gate, else seasonal naive | Selection report stored with every branch (`branch.selection`); tests prove the holdout never ranks and nothing is served without passing |
+| **F4** ✅ | 80% split-conformal intervals per horizon, calibrated on dedicated folds (never used for selection), validated on the untouched holdout; published only when coverage is within 80% ± 10 points | Report in `branch.intervals`; tests: finite-sample quantile, dedicated folds, holdout never calibrates, accept / reject both ways. Demo: all 3 branches rejected (over-coverage), so no intervals are published |
+| **F5** ✅ | Versioning (model + version, training cutoff, data hash, metrics, config hash, library versions, output hash), published to `POST /ai/results/forecasts`, demo results labelled, deterministic, no LLM | Tests: reproducible output hash, config hash moves with any rule, label per data origin, per-tenant publishing, LLM-free imports |
+| F6 | Later: Chronos-Bolt challenger (ask before download), order-count target, product × day (Hijri calendar: step 4, engine 0.8.0) | Each must beat the current champion |
+
+## F0 day classification (`engines/forecast/data_checks.py`)
+
+Every day from a branch's first sale to the training cutoff gets one class. Missing POS data is **never** read as a
+closure, and transaction timestamps alone never make a day partial. Only `normal` and `zero_sales` days are used
+to train and to score.
+
+| Class | Rule | Used for |
+|---|---|---|
+| `normal` | sales lines with a positive net total | train + score |
+| `zero_sales` | **genuine zero**: no lines, but the branch has declared opening hours, is not declared closed, and its POS source confirms the day complete (on or before `data_until`) | train + score, as 0 |
+| `missing` | no lines and no such confirmation | not used |
+| `closed` | **declared only**: a closure date known at that point in time, or a declared weekly closed day | forecast 0, not scored |
+| `partial` | sales after the source's `data_until`; or a short trading day (opened 3+ h late / stopped 3+ h early against **declared** hours) with sales under half the median of the previous 4 same weekdays, on a day the source confirms complete | not used |
+| `zero_net_activity` | lines exist and the net total is exactly 0 | not used |
+| `negative_net_sales` | lines exist and the net total is below 0 | not used |
+
+- The last two are **inferred from amounts** (`classification_basis: inferred_from_amounts`). The sales contract
+  has no refund or void flag, so they say nothing about the cause (refund, void, discount, correction). Lines
+  with a negative amount are counted as they are (`negative_line_days`, `negative_line_amount`, sign kept); no
+  amount is ever changed.
+- A weekday with no sales in ≥ 80% of its last 8 weeks is only **reported** as `possibly_closed_weekdays`, with
+  a warning. Its days stay `missing` until .NET declares the closure.
+- **Point in time:** each declared closure has a `declared_on` date (if unknown, it counts as known from its own
+  date). The backtest uses a closure in a fold only if it was declared by that fold's origin. The actuals use
+  every closure. Declared weekly closed days are assumed valid for the whole history (no schedule history yet).
+- **Overnight branches** (closes earlier than it opens, e.g. 16:00–02:00): sales before the opening hour belong
+  to the previous evening and count as hour 24+.
+- Each rule uses only data up to the cutoff, and the partial-day rule compares a day only with earlier days, so
+  the same function is safe inside a backtest fold.
+- Declared closures and weekly closed days need a .NET endpoint that does not exist yet: see the contract request
+  in `dotnet/DOTNET_INTEGRATION.md` §3.6. Until then nothing is ever `closed`.
+
+## F0 data checks
+
+Per branch, on its classified days up to the snapshot's last day:
+
+| Check | Rule | Effect |
+|---|---|---|
+| Usable days | fewer than 14 `normal` + `zero_sales` days | branch **excluded** (`quality_status: excluded`) |
+| Usable days | fewer than 56 | `short_history`: baselines only (F2 will not try models) |
+| Recent sales | more than 7 days after the last **usable** day (a genuine zero is usable and resets the count) that are **open** (declared hours, not declared closed) and **complete**, with completeness **confirmed** by the source's `data_until` (`completeness_basis: source_data_until`) | branch **excluded** (closed, or sync broken) |
+| Recent sales, unconfirmed | the same gap, but completeness only **observed**: other branches of the source have data up to that day (`completeness_basis: observed`), which does not prove this branch's data is complete | `quality_status: stale` + warning; still forecast |
+| Missing days | more than 20% of the branch's days | warning |
+| Possibly closed weekdays, zero-net / negative-net / partial days | any | warning |
+| Completeness unknown | no `data_until` and no observed data for the source | warning (genuine zeros cannot be confirmed) |
+| Unusual days | robust z-score above 5 against the same weekday (median / MAD, spread floored at 1% of the level) | reported only, nothing removed |
+
+`quality_status` is `excluded`, `stale`, `warning` (any other warning) or `ok`.
+
+**Local time.** `business_date` and the sale `time` are the branch's local values (contract:
+`DOTNET_INTEGRATION.md`, "Local time per branch"), and `opens`/`closes` are local too. The engine never converts
+time zones, so every date and hour comparison is in the branch's own local time.
+
+## Result contract (`ForecastResult`, `contract_version: forecast.v1`)
+
+- **Money:** every value is in `currency` (the tenant's reporting currency, ISO 4217), with `unit: money`.
+- **Provenance:** tenant, snapshot, data window and POS sources (with `data_until`). Per branch: source,
+  `data_until`, `observed_until`, `completeness_basis`, training cutoff and history hash.
+- **Compatibility:** within v1, new optional fields and new enum values (a new `method` or day class) may be
+  added. Clients must ignore unknown fields and accept unknown enum values. To make that safe for strict
+  deserializers, every enum-like field is exported as a plain `string` with its current values listed in
+  `x-known-values` (no JSON Schema `enum`, so no generated C# enum). Removing or renaming a field, or
+  changing a type or unit, needs `forecast.v2`.
+- **Optional by design:** `lower`/`upper`/`interval_level` until F4, `model` for excluded branches,
+  `source_date`/`source_value` for closures and fallbacks, and `backtests` (empty when history is too short).
+
+## Traceability
+
+Every `ForecastPoint` says how it was made: `method` (`last_week`, `earlier_week` when last week's day was not
+usable, `declared_closed_weekday`, `declared_closure`, `recent_mean` when that weekday was never usable) with `source_date` and `source_value`,
+the exact history day it came from. `ForecastBranch.training_data_hash` is a sha256 of the (date, value, class)
+history the model saw; `ForecastResult.provenance` names the tenant, snapshot, data window and POS sources.
+
+## F2 models (`engines/forecast/models.py`, `baselines.py`, `candidates.py`)
+
+One interface: `ForecastModel(name, forecaster, kind, min_history_days, uses_calendar)`. A forecaster gets only the
+usable history up to the cutoff and the declared closed weekdays (and, for `uses_calendar` models, the calendar
+features as known at the cutoff), and returns one point per future day. Declared closure
+dates are applied afterwards, point in time. Shared output rule (`finish`): finite, non-negative, 0 on a declared
+closed weekday.
+
+| Model | Kind | Min usable days | How |
+|---|---|---|---|
+| `naive` | baseline | 14 | last usable value |
+| `seasonal_naive` | baseline (**reference**, default) | 14 | last usable same weekday, traced |
+| `rolling_average_7d` | baseline | 14 | mean of the last 7 usable values |
+| `drift` | baseline | 14 | last value + average daily change (first → last usable day) |
+| `weekday_mean_4w` | baseline | 14 | mean of the last 4 usable same weekdays |
+| `auto_ets` | candidate | 56 | ETS(A, N or Ad, A) weekly, chosen by AIC |
+| `theta` | candidate | 56 | Theta, weekly pattern removed additively |
+| `auto_arima` | candidate | 56 | SARIMA(p,0,q)(0,1,1)7 + constant, p, q ∈ {0, 1} by AIC |
+| `lightgbm_detrended` | experimental | 98 | LightGBM on sales / level (28-day mean, 14 days back); weekday + same-weekday ratios 14/21/28 days back; direct, no recursion |
+| `ridge_fourier` | experimental | 56 | Ridge on a linear trend + 3 weekly sine/cosine pairs, last 84 days |
+| `pooled_lightgbm` | candidate (off with `BE_FORECAST_POOLED_LGBM=0`) | 56 | one LightGBM per origin over all the tenant's branches (step 7, below) |
+| `chronos3`, `tirex2` | candidate (on with `BE_FORECAST_FOUNDATION=1`, off by default; needs the `foundation` extra) | 56 | zero-shot foundation models on CPU, median as the point (step 7b, below) |
+| `ensemble` | candidate (on with `BE_FORECAST_ENSEMBLE=1`, off by default) | 56 | equal-weight mean of the best statistical model, `pooled_lightgbm` and the best foundation model (step 7b) |
+
+- **Regular series:** the statistical and ML models need one value per day. A declared closed weekday is 0. Any
+  other gap gets the last **earlier** usable value of the same weekday (from before the model's window too), never
+  0 and never a later value: forward-fill only (since engine 0.7.2, first released in 0.7.5; 0.7.1 and earlier back-filled). The earlier value
+  may come from before the window. A weekday with no value in the whole history is a failed fold (as v0.7.1); one first seen
+  inside the window is not filled: the series starts after it. Fewer days than the model's minimum (56; 98 for LightGBM):
+  the model is skipped at that origin. A weekday with no usable value of its own in the window, or more than 20%
+  filled days in the series it trains on: a failed fold, as in v0.7.1. Known limit (unchanged from v0.7.1): within
+  those bounds a long gap is filled with the last value before it; intervals and live accuracy (steps 6, 10) are
+  where that shows.
+- **Calendar (step 4, engine 0.8.0, `engines/forecast/calendar_features.py`), off by default:** with
+  `BE_FORECAST_CALENDAR=1`. It failed the accuracy bar on the public development data (better on Sandwich, worse on
+  Recruit overall and on holiday weeks; CHANGELOG), so 0.8.0 gives the same forecasts as 0.7.9. Built from `data/calendar.py`
+  (`docs/CALENDAR.md`), point in time: each backtest origin gets the calendar known on that day (a moon-sighting
+  override announced later is not used). Dummies: holiday (Founding and National Day in SA; the branch's declared
+  public holidays), the day before and after a holiday or Eid, payday (SA only until a tenant declares one), Ramadan,
+  last 10 nights, Eid eve, days 1-3, days 4-7 (al-Fitr and al-Adha together). Hijri events only for SA, AE, EG; a
+  branch with no country and no declared holidays gets no calendar (models as in 0.7.9).
+  - `auto_arima`: regression on the dummies with SARIMA errors (series and dummies weekly differenced, seasonal
+    MA(1)); a dummy with fewer than 3 days in the training window is dropped.
+  - `auto_ets`, `theta`: day classes. A class (one per day, Eid first, payday last) with at least 3 past days gets a
+    factor: the median ratio of those days to the median of the same weekday's normal days in the 8 weeks before.
+    Days of such a class are left out of the fit (filled forward, not counted as filled), and the forecast for a day
+    of that class is multiplied by its factor. A class without enough history has no factor and stays in the fit.
+  - `lightgbm_detrended`: the dummies as features (never day of month); still experimental.
+  - Baselines never see the calendar. Off, the config hash has no calendar section.
+  - Every backtest row has a `segment` (eid, ramadan, holiday_week, normal), so each kind of day is scored apart.
+- **Pooled LightGBM (step 7, engine 0.9.0, `engines/forecast/pooled.py`), on by default**
+  (`BE_FORECAST_POOLED_LGBM=0` turns it off): `pooled_lightgbm` is one more **candidate** in every branch's selection (same folds,
+  same holdout gate: served only where it beats seasonal naive on the holdout). One LightGBM per origin, fitted on
+  all the tenant's branches with the data each had at that origin (usable days only, classified point in time);
+  the fit is cached per origin and shared by every branch.
+  - Target: the day's value / the branch's mean of its last 28 usable days at the anchor (the origin the row is
+    forecast from). Direct multi-horizon: one row per (day, horizon 1-14), horizon as a feature.
+  - Features: horizon, weekday, same-weekday lags 14/21/28/35 days and the 7-day mean ending 14 days back (scaled),
+    the step 4 calendar dummies (as known at the origin, whether or not `BE_FORECAST_CALENDAR` is on; NaN for a
+    branch whose calendar is unknown). No day of month, no branch id. A day without a usable value is NaN in every
+    lag (never 0, never filled).
+  - Three extra inputs, each with its own switch: `BE_FORECAST_POOLED_TWEEDIE` (**on** by default; Tweedie objective; the
+    variance power 1.1-1.5 is chosen per origin, tenant-wide, on the 8 weekly folds ending at least 70 days before
+    the origin, so no holdout ever picks it; with fewer than 3 such folds the L2 objective is used);
+    `BE_FORECAST_POOLED_HIJRI=1` (off; the value on the same Hijri date one Hijri year back, 354/355 days, and the 7-day
+    mean around it, Hijri months as known at the origin); `BE_FORECAST_POOLED_DISTANCE=1` (off; days to the next / since
+    the last Eid in Hijri countries, and to / since payday where the payday is known, capped at 45, calendar as
+    known at the origin; NaN where unknown).
+  - Results and why each switch is on or off: CHANGELOG (engine 0.9.0). Bottom-up tenant totals are scored in the
+    step 7 comparison there. The cleaning flags of step 2b are not yet pooled features.
+- **Foundation models and ensemble (step 7b, engine 0.10.0), both off by default.**
+  - `engines/forecast/foundation.py`, `BE_FORECAST_FOUNDATION=1`: `chronos3` (amazon/chronos-3-small) and `tirex2`
+    (NX-AI/TiRex-2-fevbench, the checkpoint that never saw the fev-bench data, which includes Recruit), Apache-2.0,
+    revisions pinned. Zero-shot, univariate, CPU: per origin one batch over all branches, each with its usable values
+    up to the origin (last 512 days, NaN where a day has no usable value). Point = the model's median; intervals stay
+    conformal. No covariates; Chronos-3's text steering is never used. Needs the `foundation` extra
+    (`uv sync --locked --extra ml --extra foundation`). Since engine 0.11.0 the Docker image installs it and bakes the
+    weights at the pinned revisions into `/opt/hf` at build time (`scripts/fetch_foundation_weights.py`); the
+    container runs with `HF_HUB_OFFLINE=1`, so production never calls Hugging Face (`INSTALL_FOUNDATION=false` builds
+    without them). Switched on without the extra, the engine warns and runs without them. Never committed.
+  - `engines/forecast/ensemble.py`, `BE_FORECAST_ENSEMBLE=1`: the mean of the best statistical model, the pooled
+    model and the best foundation model, each chosen at the origin on the branch's last 8 origins of scored days
+    known by then. Same gate as every candidate.
+  - Results and why both stay off: CHANGELOG (engine 0.10.0). The foundation models win on relative MASE and WAPE on
+    both public benchmarks but worsen the bias.
+- **Per-branch bias correction (engine 0.11.0), off by default** (`engines/forecast/bias.py`, `BE_FORECAST_BIAS=1`).
+  After selection, the served model's points (whatever model is served) are multiplied by one factor per branch:
+  sum(actual) / sum(forecast) over that model's own backtest rows of the last 8 origins whose windows end by the
+  cutoff (point in time), shrunk toward 1.0 by n / (n + 4) origins, capped to ±10%, and 1.0 with fewer than 2
+  origins. It never changes which model is served (the holdout gate judges uncorrected candidates); closures stay 0;
+  the relative conformal intervals move with the point (their coverage is still validated on uncorrected holdout
+  rows). The factor is written into `selection.reason` (no contract change). Parameters fixed before any run.
+  Results and why it stays off: CHANGELOG (engine 0.11.0).
+- **Deterministic:** fixed search spaces chosen by AIC; LightGBM with a fixed seed, one thread,
+  `deterministic=True`.
+- **Cleaning (step 2b, off by default):** with `BE_FORECAST_CLEANING=1`, three kinds of day are flagged from canonical values and earlier days only, and left out of training:
+  - outliers (robust z beyond 3.5 against the same weekday's previous 8 normal days, spread floored at 5%);
+  - days before an abrupt, lasting level shift;
+  - promotion days, when discounts are present.
+
+  It failed the accuracy bar on the public development data, so it is off.
+- **Failures:** a model that cannot forecast at an origin raises `ModelError`. It is counted in that model's
+  `failed_folds`, which makes the model ineligible for selection on that branch. Too little regular history
+  (`InsufficientHistory`, e.g. a weekday not yet seen at the start of the series) is a **skip**, exactly like a
+  usable history under the model's minimum: not counted as failed. Skips happen at the earliest origins, or while a
+  weekday first traded late is still new. If skips would leave fewer than 4 shared selection folds, the models that
+  skipped are left out of the comparison so the others keep their folds. Any other exception is a bug and is not
+  hidden.
+- **Same folds:** models with the same history need are scored on exactly the same folds.
+  `lightgbm_detrended` needs 98 days, so it has fewer selection folds; F3 must compare models on the folds they
+  share.
+- **Experimental** models are scored for comparison only and are never served in v1.
+
+### F2 backtest results (demo data only, not a claim for any tenant)
+
+Selection MASE (12 folds; LightGBM 6), then holdout WAPE % (3 folds). Lower is better; seasonal naive in bold.
+
+| Model | Branch 3 sel MASE / hold WAPE | Branch 5 | Branch 8 |
+|---|---|---|---|
+| naive | 1.778 / 19.28 | 1.103 / 16.02 | 1.492 / 14.04 |
+| **seasonal_naive** | **1.336 / 17.06** | **1.104 / 16.60** | **1.522 / 21.94** |
+| rolling_average_7d | 1.188 / 13.38 | 0.915 / 11.70 | 1.392 / 19.39 |
+| drift | 1.800 / 20.18 | 1.066 / 16.45 | 1.556 / 14.60 |
+| weekday_mean_4w | 1.353 / 15.06 | 1.105 / 12.32 | 1.336 / 17.04 |
+| auto_ets | 1.405 / 13.56 | 0.947 / 11.64 | 1.369 / 15.01 |
+| theta | 1.375 / 14.04 | 0.890 / 11.22 | 1.379 / 15.05 |
+| auto_arima | 1.156 / 13.94 | 0.924 / 10.23 | 1.243 / 14.00 |
+| lightgbm_detrended | 1.311 / 18.99 | 1.013 / 15.84 | 1.058 / 16.35 |
+| ridge_fourier | 1.180 / 13.82 | 0.907 / 9.78 | 1.269 / 15.27 |
+
+On every branch, several models beat seasonal naive on the selection folds. F3 decides which one is served.
+Three branches and six months of one public dataset prove nothing for production.
+
+## F3 model selection (`engines/forecast/selection.py`, rule `shared_fold_mase.v1`)
+
+Per branch and target. Deterministic. The final holdout never ranks any model: it is only a pass/fail gate
+(CLAUDE.md rule 7). 0.7.8 used it to pick among the simple baselines; the 0.7.8 code review found that tunes on the
+holdout and could serve an unstable baseline, so 0.7.9 went back to ranking on the selection folds.
+
+1. **Eligible to serve:** kind `baseline` or `candidate` (experimental models are never served; a
+   `short_history` branch allows baselines only), no failed selection fold.
+2. **Score:** MASE on the selection rows that every eligible model has (same origins, same days).
+3. **Stable:** at least as good as seasonal naive in at least 50% of the shared selection folds.
+4. **Choose:** the lowest shared-fold MASE among stable models; ties broken by model name.
+5. **Gate:** the chosen model is served only if its holdout MASE is **strictly below** seasonal naive's, on the
+   holdout rows both have, with no failed holdout fold. Otherwise the best **stable** baseline on the selection
+   folds (if it is not seasonal naive) faces the same gate. Otherwise seasonal naive (the reference) is served.
+
+Fewer than 4 shared selection folds, or no backtest at all (short history): seasonal naive is served.
+If the served model cannot fit the live history, seasonal naive is served (`decision: live_fit_failed`).
+
+**Report** (`branch.selection`, contract `ForecastSelection`): the rule id, `decision` (`selected`,
+`fallback_baseline`, `seasonal_naive`, `not_backtested`, `live_fit_failed`), the chosen and the served model,
+shared fold counts, the holdout MASE of the chosen model and of seasonal naive, and one row per model:
+eligibility and why, shared-fold selection MASE, share of folds at least as good as seasonal naive, stability,
+rank, and its holdout MASE (reported only, never used to rank).
+
+**Points:** seasonal-naive points keep their trace to a history day. Points from any other served model have
+`method: model` (the model is `branch.model`, versioned in `branch.model_version`), and `declared_closed_weekday`
+or `declared_closure` where those apply. `forecast_version` is the engine version (`forecast@0.5.0`).
+
+### F3 results (demo data only, not a claim for any tenant)
+
+| Branch | Chosen on selection folds (MASE) | Seasonal naive (selection MASE) | Holdout MASE: chosen vs seasonal naive | Served |
+|---|---|---|---|---|
+| 3 | auto_arima (1.156) | 1.336 | 1.249 vs 1.524 | auto_arima |
+| 5 | theta (0.890) | 1.104 | 0.834 vs 1.238 | theta |
+| 8 | auto_arima (1.243) | 1.522 | 1.181 vs 1.856 | auto_arima |
+
+The multi-POS demo tenant has 28 days per branch: no backtest, so seasonal naive is served
+(`decision: not_backtested`).
+
+## F5 versioning and publishing (`engines/forecast/versioning.py`)
+
+- **Training lifecycle (audited):** every run refits from scratch, and no fitted model is saved. Per branch:
+  each model is fitted at every backtest origin on the data known then; the selected procedure is fitted once
+  more on all usable history up to `training_cutoff`, then forecasts. A refit happens only when `.NET` calls
+  `POST /internal/runs` (there is no scheduler in the AI service).
+- **`training_cutoff`** is the last day the model learned from: the last usable or declared-closed day. When a
+  branch's data lags the snapshot (for example `data_until` two days behind), its forecast starts the day after its
+  own cutoff, so the days not yet received are forecast at horizons 1, 2, … and never filled in from earlier weeks.
+  `training_data_hash` covers exactly the days up to that cutoff. A run warning names each lagging branch.
+- **Stored with every result:** per branch `model`, `model_version`, `training_cutoff`, `training_data_hash`,
+  every model's backtest metrics, the selection report and the interval report. Per result:
+  - `provenance.config_hash`: sha256 of every rule and threshold (data checks, folds, model registry,
+    selection rule, interval method);
+  - `provenance.libraries`: numeric library versions;
+  - `output_hash`: sha256 of `branches` + `points`.
+- **Reproducible:** the same snapshot with the same `config_hash` and libraries gives the same `output_hash`
+  (tested).
+- **Published** by the orchestrator to `POST /ai/results/forecasts`, stored per tenant.
+- **Labelled:** `data_origin` comes from capabilities (contract request, `DOTNET_INTEGRATION.md` §3.7). Demo or
+  synthetic data gets `validation_label: "DEMO DATA — NOT PRODUCTION VALIDATED"`, also as the first run warning.
+  Unknown origin gets its own label. `production_validated` is always `false`.
+- **No LLM:** the forecast is computed with no language model. A test checks that importing the pipeline loads
+  no LLM package and that no forecast module imports the agent.
+
+## F4 prediction intervals (`engines/forecast/intervals.py`, method `split_conformal_relative.v1`)
+
+For the model each branch actually serves:
+
+1. **Calibration folds:** one origin 3 days before each selection origin, with at least 56 days of history.
+   These origins are never used to select a model, and their whole 14-day window ends before the holdout.
+   They share training history with the selection folds, so the holdout check below is the unbiased test.
+2. **Score:** relative error |actual − forecast| / forecast. Relative, because sales trend upward: absolute
+   errors from an older, lower level would make today's intervals too narrow. Forecasts of 0 are left out.
+3. **Quantile per horizon:** the ⌈(n + 1) × 0.8⌉-th smallest score of that horizon (finite-sample split
+   conformal). With 12 calibration folds that is the 11th of 12. Too few scores means no interval.
+4. **Interval:** [max(0, point × (1 − q_h)), point × (1 + q_h)].
+5. **Validation:** the same q_h on the served model's holdout forecasts. The holdout never calibrates anything.
+6. **Acceptance (agreed tolerance):** holdout coverage within **70–90%** and at least 20 holdout days.
+   Otherwise no point gets `lower` / `upper`, and `branch.intervals.reason` says why.
+
+**Report** (`branch.intervals`, contract `ForecastIntervals`): method, level, tolerance, accepted, reason,
+calibration folds, the quantile and score count per horizon, holdout days and coverage.
+
+### F4 results (demo data only)
+
+| Branch | Served | Calibration folds | Holdout days | Holdout coverage | Accepted |
+|---|---|---|---|---|---|
+| 3 | auto_arima | 12 | 42 | 97.6% | no: above 90% |
+| 5 | theta | 12 | 42 | 92.9% | no: above 90% |
+| 8 | auto_arima | 12 | 42 | 95.2% | no: above 90% |
+
+The intervals are too wide on this data, so the gate rejects them and none are published. Likely causes: 12
+scores per horizon make split conformal conservative (expected coverage 11/13 ≈ 85% even when perfectly
+calibrated), and the models are relatively more accurate in the later months than in the calibration period.
+The method was not changed after seeing the holdout result: doing so would make the holdout a tuning set. A
+change (for example more calibration origins per horizon) needs new, unseen data to validate it.
+
+## F1 backtest (`engines/forecast/backtest.py`)
+
+- **Origins:** weekly. The first one has at least 56 days of training. Each training window is everything up
+  to its origin (expanding).
+- **Holdout:** 6 weekly folds (the last 49 days) when at least 8 selection folds remain before them, else 5
+  (42 days) on the same condition, else 3 (the last 28 days at the default horizon, as before 0.7.8). The
+  margin of 8 (0.7.9; 0.7.8 used 6) keeps a young branch of 150-165 days on the 3-fold holdout, so skipped folds
+  don't drop it below 4 shared selection folds. Selection origins are placed so their whole 14-day window ends before the
+  holdout. Holdout origins start the day before it. **F3 selects a model on selection-fold scores only**; the
+  holdout is read once, afterwards, to confirm the winner beats seasonal naive. A test rewrites every holdout
+  day and checks that no selection score changes.
+- **Point in time:** a fold applies only closures declared by its origin.
+- **Holdout isolation:** a selection origin whose window reaches the holdout raises an error.
+- **Short folds:** an origin with fewer than 14 usable days is skipped. The fold counts reported are the folds
+  actually scored. A backtest error in one branch becomes a warning, and the other branches still run.
+- **No leakage:** at each origin the day classes are recomputed from data up to that origin. The forecaster
+  receives only usable values at or before it, and a forecast dated at or before the origin raises an error.
+- **Scoring:** only usable actual days (`normal`, `zero_sales`) are scored. A forecast day's horizon is its
+  distance in days from the origin.
+  - **WAPE** = Σ|error| / Σ|actual| × 100.
+  - **MASE** = mean of |error| / scale. The scale is seasonal naive's in-sample error (pairs of usable days 7
+    apart) in that fold's training data.
+  - Both are reported per horizon, per split, per branch and per method.
+- **Methods backtested:** every model in `models.CANDIDATES` (see F2). The served model is chosen by F3.
+
+### First backtest results (demo data only, not a claim for any tenant)
+
+Coffee chain demo, engine 0.7.7 and earlier: 12 selection folds + 3 holdout folds per branch, horizons 1–14.
+Since 0.7.8 the same history gives 9 + 6 folds; holdout WAPE seasonal naive / weekday mean 4w: Astoria 16.63% /
+14.93%, Lower Manhattan 16.71% / 14.90%, Hell's Kitchen 20.35% / 16.64%.
+
+| Branch | Method | Selection WAPE | Selection MASE | Holdout WAPE | Holdout MASE |
+|---|---|---|---|---|---|
+| 3 Astoria | seasonal naive | 17.35% | 1.336 | 17.06% | 1.524 |
+| 3 Astoria | weekday mean 4w | 17.56% | 1.353 | 15.06% | 1.349 |
+| 5 Lower Manhattan | seasonal naive | 17.31% | 1.104 | 16.60% | 1.238 |
+| 5 Lower Manhattan | weekday mean 4w | 17.45% | 1.105 | 12.32% | 0.915 |
+| 8 Hell's Kitchen | seasonal naive | 21.35% | 1.522 | 21.94% | 1.856 |
+| 8 Hell's Kitchen | weekday mean 4w | 18.84% | 1.336 | 17.04% | 1.439 |
+
+Seasonal naive's ~17–21% matches notebook 03's 17.9%. MASE above 1 means the 14-day-ahead forecast is worse than
+a one-week-ahead naive forecast on the training data. That is expected: the data trends upward and the horizon is
+longer. The multi-POS demo tenant has 28 days per branch, too short to backtest, so it is `not_backtested`.

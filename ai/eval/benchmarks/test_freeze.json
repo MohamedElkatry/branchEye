@@ -1,0 +1,5 @@
+{
+  "note": "The only engine keys (version-confighash-sourcehash) allowed to run the public test windows (CLAUDE.md rule 7). No test run until the step 12 freeze sets 'after'. 'before' is the unchanged v0.7.1 engine (step 1 baseline); 'after' is the final engine and needs a development run on every dataset. Once per key, at most twice per dataset, enforced in code. Changing this file needs Mohamed's approval.",
+  "before": "0.7.1-02aaef1f-812906e3",
+  "after": null
+}

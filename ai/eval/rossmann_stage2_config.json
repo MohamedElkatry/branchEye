@@ -1,0 +1,190 @@
+{
+  "frozen_at": "2026-12-14T22:41:03+00:00",
+  "experiment": {
+    "id": "rossmann_stage2.v1",
+    "purpose": "independent out-of-sample evaluation of the unchanged Forecast engine on public retail data",
+    "sample_as_of": "2015-06-19",
+    "origins": [
+      "2015-06-19",
+      "2015-06-26",
+      "2015-07-03",
+      "2015-07-10",
+      "2015-07-17",
+      "2015-07-24"
+    ],
+    "score_until": "2015-07-31",
+    "smoke_origin": "2015-05-29",
+    "scored_actuals": "Open = 1 and Sales > 0; closed and missing days are not scored; open days with Sales = 0 are counted separately",
+    "closures": "weekly schedule = weekdays closed at every occurrence up to the origin (>= 8 occurrences); other Open = 0 days up to the origin as past closures; no future closure is read",
+    "baseline_rule": "per origin and store: eligible baseline with the lowest selection-fold MASE",
+    "metrics": {
+      "wape": "100 * sum|f - a| / sum a",
+      "mase": "mean(|f - a| / scale), scale = mean |y_t - y_t-7| over usable days up to the origin",
+      "bias": "100 * sum(f - a) / sum a",
+      "coverage": "share of scored actuals inside [lower, upper], points with accepted intervals only"
+    },
+    "retrospective": [
+      "Promo",
+      "SchoolHoliday",
+      "StateHoliday"
+    ],
+    "rule": "results are reported once; no tuning on this period followed by reporting it again as independent"
+  },
+  "data": {
+    "train.csv": "f6e4597c142d7d909a13d53b68a8e85c00b9a4c7b5ff40adbb37d6829cc1f4cc",
+    "store.csv": "f56bd124a2849489e6bbb5c000f5fc9640204355e316475c918ae4d089afb344"
+  },
+  "sample": [
+    {
+      "store": 28,
+      "reason": "most open days with 0 sales (anomalies)"
+    },
+    {
+      "store": 41,
+      "reason": "2014 H2 missing (184 days)"
+    },
+    {
+      "store": 262,
+      "reason": "type b, high volume"
+    },
+    {
+      "store": 274,
+      "reason": "type b, low volume"
+    },
+    {
+      "store": 530,
+      "reason": "open on Sundays (no weekly closed day)"
+    },
+    {
+      "store": 568,
+      "reason": "type d, low volume"
+    },
+    {
+      "store": 574,
+      "reason": "type d, high volume"
+    },
+    {
+      "store": 634,
+      "reason": "type d, median volume"
+    },
+    {
+      "store": 684,
+      "reason": "2014 H2 missing (184 days)"
+    },
+    {
+      "store": 722,
+      "reason": "type a, high volume"
+    },
+    {
+      "store": 770,
+      "reason": "type a, median volume"
+    },
+    {
+      "store": 852,
+      "reason": "type c, low volume"
+    },
+    {
+      "store": 914,
+      "reason": "type c, high volume"
+    },
+    {
+      "store": 958,
+      "reason": "type a, low volume"
+    },
+    {
+      "store": 962,
+      "reason": "type c, median volume"
+    }
+  ],
+  "engine": {
+    "name": "forecast",
+    "version": "0.7.1",
+    "config_hash": "02aaef1ffd459e00e61476f6467c4cd789b7e2ad68d00c9362cd25f9577929c6",
+    "models": [
+      {
+        "name": "naive",
+        "kind": "baseline",
+        "min_history_days": 14,
+        "forecaster": "engines.forecast.baselines.naive"
+      },
+      {
+        "name": "seasonal_naive",
+        "kind": "baseline",
+        "min_history_days": 14,
+        "forecaster": "engines.forecast.baselines.seasonal_naive"
+      },
+      {
+        "name": "rolling_average_7d",
+        "kind": "baseline",
+        "min_history_days": 14,
+        "forecaster": "engines.forecast.baselines.rolling_average"
+      },
+      {
+        "name": "drift",
+        "kind": "baseline",
+        "min_history_days": 14,
+        "forecaster": "engines.forecast.baselines.drift"
+      },
+      {
+        "name": "weekday_mean_4w",
+        "kind": "baseline",
+        "min_history_days": 14,
+        "forecaster": "engines.forecast.baselines.weekday_mean"
+      },
+      {
+        "name": "auto_ets",
+        "kind": "candidate",
+        "min_history_days": 56,
+        "forecaster": "engines.forecast.candidates.auto_ets"
+      },
+      {
+        "name": "theta",
+        "kind": "candidate",
+        "min_history_days": 56,
+        "forecaster": "engines.forecast.candidates.theta"
+      },
+      {
+        "name": "auto_arima",
+        "kind": "candidate",
+        "min_history_days": 56,
+        "forecaster": "engines.forecast.candidates.auto_arima"
+      },
+      {
+        "name": "lightgbm_detrended",
+        "kind": "experimental",
+        "min_history_days": 98,
+        "forecaster": "engines.forecast.candidates.lightgbm_detrended"
+      },
+      {
+        "name": "ridge_fourier",
+        "kind": "experimental",
+        "min_history_days": 56,
+        "forecaster": "engines.forecast.candidates.ridge_fourier"
+      }
+    ],
+    "evaluated": [
+      "naive",
+      "seasonal_naive",
+      "rolling_average_7d",
+      "drift",
+      "weekday_mean_4w",
+      "auto_ets",
+      "theta",
+      "auto_arima",
+      "lightgbm_detrended",
+      "ridge_fourier"
+    ]
+  },
+  "libraries": {
+    "python": "3.12.15",
+    "numpy": "2.5.5",
+    "pandas": "3.1.2",
+    "statsmodels": "0.15.0",
+    "scikit-learn": "1.10.0",
+    "lightgbm": "4.7.0"
+  },
+  "code": {
+    "engine_sources": "21698aa20a01bbbb523865d75cf450450beddffe112336afe1d7edb4a59d0e09",
+    "adapter_and_runner": "313a90258cf3fabce77a848936c8d7ec85c777c145840849aae6f996f3ca0985"
+  }
+}

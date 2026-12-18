@@ -1,0 +1,61 @@
+# Calendar layer (`data/calendar.py`)
+
+Forecast plan step 3 (`docs/plans/FORECAST_COMPLETE.md`). One deterministic function, `build_calendar(start, end,
+country, city=None, payday_day=27, overrides=..., as_of=None)`, gives one row per date for marts, models, intervals,
+alerts and the assistant. The LLM never works dates out. The marts weekend uses it; step 4 (engine 0.8.0) wired it
+into the forecast models behind `BE_FORECAST_CALENDAR` (off: failed the accuracy bar; see "In the models" below).
+
+## What each column means
+
+| Column | Rule |
+|---|---|
+| `hijri_year/month/day` | Umm al-Qura via `hijridate` (MIT, 1343-1500 AH), month starts corrected by announced overrides |
+| `weekend` | per country with effective dates: SA Fri-Sat since 29 Jun 2013 (Thu-Fri before); AE Sat-Sun since 1 Jan 2022 (Fri-Sat before); EG Fri-Sat; US and DE Sat-Sun (demo and benchmark data). **Unknown country: `<NA>`, never a default** |
+| `ramadan_day`, `last_10_nights` | 1..29/30 in Ramadan, else `<NA>`; last 10 nights from Ramadan 21 |
+| `eid_fitr_day`, `eid_adha_day` | window index around Eid day 1 (1 Shawwal; 10 Dhu al-Hijjah): -2..7, 0 = the eve; else `<NA>` |
+| `arafah` | 9 Dhu al-Hijjah |
+| `founding_day`, `national_day` | 22 Feb (from 2022), 23 Sep |
+| `payday` | the tenant's payday (default the 27th, government salary day; private sector varies, D11), moved to the previous workday when on a weekend, possibly into the previous month; not moved when the country is unknown |
+| `hajj_season`, `umrah_peak` | 1-13 Dhu al-Hijjah and Ramadan, Makkah and Madinah branches only |
+| `school_holiday` | `data/calendars/sa_school_holidays.csv`; `<NA>` until a Ministry of Education source is entered. National rows only: a regional row is refused, not applied to every region |
+| `riyadh_season` | `data/calendars/sa_riyadh_season.csv`, Riyadh branches only; `<NA>` until a cited source is entered |
+| `status` | `confirmed` when an announced override fixes that Hijri month (and the Eid al-Fitr window before a confirmed 1 Shawwal), else `expected` |
+| `source` | `override` or `umm_al_qura (hijridate)` |
+
+Official Eid holiday lengths are not in the table: they need a cited source first (plan step 3).
+
+Business dates: `local_date(ts, "Asia/Riyadh")` turns a UTC timestamp into the branch's local day (23:30 UTC is the
+next day in Riyadh).
+
+## Point in time and moon sighting
+
+Umm al-Qura dates count as known in advance but stay `expected`. A moon-sighting change (start of Ramadan, Shawwal or
+Dhu al-Hijjah) is a row in `data/calendars/sa_overrides.csv` (`event, hijri_year, month_start, announced_at,
+source`); it counts only from `announced_at`, so `build_calendar(..., as_of=day)` is what was known that day and an
+earlier view never changes. An unknown `event` is an error. `changed_dates(old, new)` lists the dates whose event
+features moved, and `forecasts_to_rerun(changed, horizons)` the branches whose published horizon contains one;
+.NET triggers the re-run.
+
+## Marts (closes F-06)
+
+`branch_daily.is_weekend` is per branch, from the branch's `country` (`Marts.branch_countries`). A branch without a
+known country gets `<NA>` and a logged warning. It was `dow >= 5` (Sat-Sun) for every branch.
+
+## In the models (step 4, `engines/forecast/calendar_features.py`)
+
+`features_for(meta, start, end, as_of)` turns the table into 0/1 model features per date, as known on `as_of`:
+`holiday` (Founding and National Day for SA, plus the branch's declared public holidays), `pre_holiday`,
+`post_holiday`, `payday` (SA: the 27th; other countries only when declared), `ramadan`, `last_10_nights`, `eid_eve`
+(Arafah is the al-Adha eve), `eid_1_3`, `eid_4_7`. Hijri events apply in SA, AE and EG only. A branch with no country
+and no declared holidays gets no features. `segment` labels each date eid / ramadan / holiday_week / normal for
+scoring. How each model uses them: `docs/FORECAST_ENGINE.md` (F2, Calendar). Off by default; `BE_FORECAST_CALENDAR=1` turns it on.
+
+## Tables and versions
+
+`data/calendars/README.md` lists each table, its source and who maintains it. `sa_month_starts.csv` is generated
+(`python -m data.calendar`) and a test checks `hijridate` still gives the same dates, so a library update cannot
+silently move Ramadan or Eid.
+
+### Changelog
+- 2026-12-17, v1: month starts 1444-1450 from `hijridate` 2.6.0; no overrides; school holidays and Riyadh Season
+  empty (unknown) until a cited source is entered.

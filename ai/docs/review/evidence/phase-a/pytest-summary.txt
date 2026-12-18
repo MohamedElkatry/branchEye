@@ -1,0 +1,38 @@
+# pytest results per environment (commit 5695136, 16 Dec 2026). Generated from junit XML.
+pytest-ci-nodata {'tests': 346, 'failures': 22, 'errors': 7, 'skipped': 20, 'time': 33.079} passed= 297
+  failure tests.test_forecast_models::test_one_finite_non_negative_point_per_future_day[auto_ets] | ModuleNotFoundError: No module named 'statsmodels'
+  failure tests.test_forecast_models::test_one_finite_non_negative_point_per_future_day[theta] | ModuleNotFoundError: No module named 'statsmodels'
+  failure tests.test_forecast_models::test_one_finite_non_negative_point_per_future_day[auto_arima] | ModuleNotFoundError: No module named 'statsmodels'
+  failure tests.test_forecast_models::test_one_finite_non_negative_point_per_future_day[lightgbm_detrended] | ModuleNotFoundError: No module named 'lightgbm'
+  failure tests.test_forecast_models::test_one_finite_non_negative_point_per_future_day[ridge_fourier] | ModuleNotFoundError: No module named 'sklearn'
+  failure tests.test_forecast_models::test_deterministic[auto_ets] | ModuleNotFoundError: No module named 'statsmodels'
+  failure tests.test_forecast_models::test_deterministic[theta] | ModuleNotFoundError: No module named 'statsmodels'
+  failure tests.test_forecast_models::test_deterministic[auto_arima] | ModuleNotFoundError: No module named 'statsmodels'
+  failure tests.test_forecast_models::test_deterministic[lightgbm_detrended] | ModuleNotFoundError: No module named 'lightgbm'
+  failure tests.test_forecast_models::test_deterministic[ridge_fourier] | ModuleNotFoundError: No module named 'sklearn'
+  failure tests.test_forecast_models::test_no_look_ahead[auto_ets] | ModuleNotFoundError: No module named 'statsmodels'
+  failure tests.test_forecast_models::test_no_look_ahead[theta] | ModuleNotFoundError: No module named 'statsmodels'
+  failure tests.test_forecast_models::test_no_look_ahead[auto_arima] | ModuleNotFoundError: No module named 'statsmodels'
+  failure tests.test_forecast_models::test_no_look_ahead[lightgbm_detrended] | ModuleNotFoundError: No module named 'lightgbm'
+  failure tests.test_forecast_models::test_no_look_ahead[ridge_fourier] | ModuleNotFoundError: No module named 'sklearn'
+  failure tests.test_forecast_models::test_declared_closed_weekday_is_zero[auto_ets] | ModuleNotFoundError: No module named 'statsmodels'
+  failure tests.test_forecast_models::test_declared_closed_weekday_is_zero[theta] | ModuleNotFoundError: No module named 'statsmodels'
+  failure tests.test_forecast_models::test_declared_closed_weekday_is_zero[auto_arima] | ModuleNotFoundError: No module named 'statsmodels'
+  failure tests.test_forecast_models::test_declared_closed_weekday_is_zero[lightgbm_detrended] | ModuleNotFoundError: No module named 'lightgbm'
+  failure tests.test_forecast_models::test_declared_closed_weekday_is_zero[ridge_fourier] | ModuleNotFoundError: No module named 'sklearn'
+  failure tests.test_forecast_models::test_auto_arima_rebuilds_sales_from_weekly_differences | ModuleNotFoundError: No module named 'statsmodels'
+  failure tests.test_forecast_models::test_every_model_goes_through_the_same_backtest | ModuleNotFoundError: No module named 'statsmodels'
+  error tests.test_forecast_models::test_engine_scores_every_model_on_every_branch | failed on setup with "ModuleNotFoundError: No module named 'statsmodels'"
+  error tests.test_forecast_models::test_engine_f2_does_not_change_the_f1_baseline_scores | failed on setup with "ModuleNotFoundError: No module named 'statsmodels'"
+  error tests.test_forecast_models::test_engine_with_every_model_is_deterministic | failed on setup with "ModuleNotFoundError: No module named 'statsmodels'"
+  error tests.test_forecast_selection::test_every_branch_carries_a_selection_report_and_serves_it | failed on setup with "ModuleNotFoundError: No module named 'statsmodels'"
+  error tests.test_forecast_selection::test_a_served_model_other_than_seasonal_naive_passed_the_gate | failed on setup with "ModuleNotFoundError: No module named 'statsmodels'"
+  error tests.test_forecast_selection::test_model_points_are_labelled_and_untraced | failed on setup with "ModuleNotFoundError: No module named 'statsmodels'"
+  error tests.test_forecast_selection::test_selection_is_deterministic | failed on setup with "ModuleNotFoundError: No module named 'statsmodels'"
+
+pytest-full-nodata {'tests': 346, 'failures': 0, 'errors': 0, 'skipped': 20, 'time': 76.209} passed= 326
+
+pytest-full-data {'tests': 346, 'failures': 0, 'errors': 0, 'skipped': 2, 'time': 78.49199999999999} passed= 344
+
+pytest-full311-data {'tests': 346, 'failures': 0, 'errors': 0, 'skipped': 2, 'time': 80.21700000000001} passed= 344
+

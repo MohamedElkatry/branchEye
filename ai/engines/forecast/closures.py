@@ -1,0 +1,163 @@
+"""Declared facts about each branch and the point-in-time rules that use them (F0).
+
+Everything here is DECLARED by .NET, never inferred from sales: opening hours, the POS source and how far its
+data is confirmed complete (data_until), weekly closed days and closure dates. A closure counts only once it
+was declared (`as_of`), so a backtest fold never benefits from a closure announced after its origin.
+Declared closure dates and weekly closed days have no .NET contract yet (DOTNET_INTEGRATION.md §3.6).
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import date, time
+from typing import Literal
+
+import numpy as np
+import pandas as pd
+
+from contracts.data import DataSource
+from data.calendar import DEFAULT_PAYDAY
+from data.snapshot import Snapshot
+from engines.forecast.calendar_features import SAUDI_PAYDAY_COUNTRIES
+
+CompletenessBasis = Literal["source_data_until", "observed", "unknown"]
+
+
+@dataclass(frozen=True)
+class Closure:
+    """A declared closure. `declared_on` is when it became known; None means it is only known from its own
+    date onwards (recorded after the fact), so a backtest never uses it to forecast that day in advance."""
+
+    day: date
+    declared_on: date | None = None
+
+    def known_by(self, as_of: date | None) -> bool:
+        return as_of is None or (self.declared_on or self.day) <= as_of
+
+
+@dataclass(frozen=True)
+class BranchMeta:
+    """What the engine knows about a branch besides its sales. Declared = sent by .NET, never inferred."""
+
+    source_id: str | None = None
+    opens_hour: int | None = None
+    closes_hour: int | None = None  # hour of the last trading hour (20 for 20:30)
+    data_until: date | None = None  # last complete business day for ALL the source's branches,
+    # as the source reports it: the only CONFIRMED completeness
+    observed_until: date | None = None  # last day the same source has sales for ANY branch: evidence
+    # only, it does not prove THIS branch is complete
+    closed_weekdays: frozenset[int] = frozenset()  # declared weekly closed days, 0 = Monday
+    closures: tuple[Closure, ...] = ()  # declared closure dates (contract request: see docs)
+    # calendar (step 4, engines/forecast/calendar_features.py): from the branch list; payday only when known
+    country: str | None = None  # ISO 3166-1 alpha-2
+    city: str | None = None
+    payday_day: int | None = None  # the 27th for SA (government salary day); else none until declared (D11)
+    holidays: tuple[date, ...] = ()  # declared public holidays (benchmarks; no .NET contract yet)
+
+    @property
+    def has_declared_hours(self) -> bool:
+        return self.opens_hour is not None and self.closes_hour is not None
+
+    @property
+    def complete_until(self) -> date | None:
+        """Last day the data is known or believed complete: data_until (confirmed), else observed_until (not)."""
+        return self.data_until or self.observed_until
+
+    @property
+    def completeness_confirmed(self) -> bool:
+        return self.data_until is not None
+
+    @property
+    def completeness_basis(self) -> CompletenessBasis:
+        return "source_data_until" if self.data_until else "observed" if self.observed_until else "unknown"
+
+    def closed_dates(self, as_of: date | None = None) -> set[date]:
+        return {c.day for c in self.closures if c.known_by(as_of)}
+
+    def is_declared_closed(self, day: date, as_of: date | None = None) -> bool:
+        return day.weekday() in self.closed_weekdays or day in self.closed_dates(as_of)
+
+
+def overnight(meta: BranchMeta | None) -> bool:
+    """The branch trades past midnight (e.g. opens 16:00, closes 02:00)."""
+    return (
+        meta is not None
+        and meta.opens_hour is not None
+        and meta.closes_hour is not None
+        and meta.closes_hour < meta.opens_hour
+    )
+
+
+def _hour(t: object) -> int | None:
+    if t is None or (isinstance(t, float) and pd.isna(t)):
+        return None
+    if isinstance(t, time):
+        return t.hour
+    try:
+        return int(str(t)[:2])
+    except ValueError:
+        return None
+
+
+def branch_meta(snapshot: Snapshot) -> dict[str, BranchMeta]:
+    """What is DECLARED about each branch: opening hours (branch list), its POS source and that source's
+    data_until, plus observed_until = the last day the same source has sales for any branch.
+
+    Declared closure dates and weekly closed days have no .NET contract yet (DOTNET_INTEGRATION.md §3.6), so
+    they are empty here: no closure is ever inferred from empty POS days."""
+    sources: dict[str, DataSource] = {}
+    for source in snapshot.capabilities.sources:
+        if source.kind == "pos" or "sales" in source.capabilities:
+            for b in source.branch_ids:
+                sources.setdefault(str(b), source)
+    sales = snapshot.tables["sales-lines"]
+    last_sale = pd.to_datetime(sales["business_date"]).groupby(sales["branch_id"].astype(str)).max()
+    branches = snapshot.tables.get("branches")
+    rows = branches.to_dict("records") if branches is not None else []
+    source_of = {
+        str(r["branch_id"]): (
+            sources[str(r["branch_id"])].source_id if str(r["branch_id"]) in sources else r.get("source_id")
+        )
+        for r in rows
+    }
+    observed: dict[str | None, date] = {}
+    for bid, day in last_sale.items():
+        key = source_of.get(str(bid))
+        observed[key] = max(observed.get(key, day.date()), day.date())
+    out = {}
+    for r in rows:
+        bid = str(r["branch_id"])
+        src = sources.get(bid)
+        out[bid] = BranchMeta(
+            source_id=source_of[bid],
+            opens_hour=_hour(r.get("opens")),
+            closes_hour=_hour(r.get("closes")),
+            data_until=src.data_until if src else None,
+            observed_until=observed.get(source_of[bid]),
+            country=(country := _text(r.get("country"), upper=True)),
+            city=_text(r.get("city")),
+            payday_day=DEFAULT_PAYDAY if country in SAUDI_PAYDAY_COUNTRIES else None,
+        )
+    return out
+
+
+def _text(v: object, upper: bool = False) -> str | None:
+    if v is None or (isinstance(v, float) and np.isnan(v)) or not str(v).strip():
+        return None
+    return str(v).strip().upper() if upper else str(v).strip()
+
+
+def apply_declared_closures(forecast: pd.DataFrame, meta: BranchMeta, as_of: date | None) -> pd.DataFrame:
+    """Set declared closure dates to 0. Point in time: only closures known by `as_of` are used (None = the live
+    run, where everything in the snapshot is known), so a backtest never benefits from a closure announced
+    after its origin."""
+    shut = forecast.index.isin([pd.Timestamp(d) for d in meta.closed_dates(as_of)])
+    if not shut.any():
+        return forecast
+    out = forecast.copy()
+    out.loc[shut, "point"] = 0.0
+    if "method" in out.columns:
+        out.loc[shut, "method"] = "declared_closure"
+        out.loc[shut, "source_date"] = None
+        out.loc[shut, "source_value"] = np.nan
+    return out

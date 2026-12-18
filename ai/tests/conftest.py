@@ -1,0 +1,66 @@
+import pytest
+from fastapi.testclient import TestClient
+
+from clients.dotnet_client import DotNetClient
+from data.snapshot import build_snapshot
+from engines.forecast.engine import ForecastEngine
+from mock_dotnet.csv_repo import DEFAULT_DIR as COFFEE_CHAIN_DIR
+from mock_dotnet.main import app as mock_app
+
+# The demo tenant's data (datasets/coffee_chain) is git-ignored: the repo is public and holds no data (README
+# "Datasets"). When it is absent (a clean checkout, public CI), a test that fails only because it tried to read one of
+# its files is reported as skipped with this reason. Where the data is present this hook changes nothing, and
+# BE_STRICT_SKIPS=1 still fails any other skip (tests/skip_guard.py).
+COFFEE_CHAIN_MISSING = "coffee_chain demo dataset not in datasets/coffee_chain (git-ignored; README Datasets)"
+
+
+def _missing_coffee_chain(excinfo: pytest.ExceptionInfo[BaseException]) -> bool:
+    exc: BaseException | None = excinfo.value
+    while exc is not None:  # the read can be wrapped (fixture setup, HTTP mock): walk the cause chain
+        if isinstance(exc, FileNotFoundError) and str(COFFEE_CHAIN_DIR) in str(exc.filename or ""):
+            return True
+        exc = exc.__cause__ or exc.__context__
+    return False
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo[None]):  # type: ignore[no-untyped-def]
+    report = yield
+    if (
+        report.failed
+        and call.excinfo is not None
+        and not (COFFEE_CHAIN_DIR / "02_sales_lines.csv").is_file()
+        and _missing_coffee_chain(call.excinfo)
+    ):
+        report.outcome = "skipped"
+        report.longrepr = (str(item.path), item.location[1] or 0, f"Skipped: {COFFEE_CHAIN_MISSING}")
+    return report
+
+
+@pytest.fixture(scope="session")
+def mock_http():
+    return TestClient(mock_app)
+
+
+@pytest.fixture(scope="session")
+def client(mock_http):
+    return DotNetClient("http://mock", "test-token", page_size=20000, http=mock_http)
+
+
+@pytest.fixture(scope="session")
+def snapshot(client):
+    return build_snapshot(client)
+
+
+pytest_plugins = ["tests.skip_guard"]
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _no_pooled_model():
+    """The engine tests pin the per-branch candidates they check; the pooled model (step 7, on by default) is tested
+    on its own in test_forecast_pooled.py, and through the engine where a test sets use_pool back to True. Session
+    scoped, so module-scoped engine outputs are built the same way."""
+    saved = ForecastEngine.use_pool, ForecastEngine.use_foundation
+    ForecastEngine.use_pool = ForecastEngine.use_foundation = False
+    yield
+    ForecastEngine.use_pool, ForecastEngine.use_foundation = saved
