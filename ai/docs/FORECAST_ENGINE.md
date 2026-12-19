@@ -43,7 +43,8 @@ Code: `engines/forecast/`. Result kind: `forecasts` (`POST /ai/results/forecasts
   and at least one forecast published. An image without `ml` must answer 503.
 - The image also installs the **`foundation` extra** (CPU torch, Chronos-3, TiRex-2) and bakes their weights at the
   pinned revisions (engine 0.11.0); the build loads each model with `HF_HUB_OFFLINE=1` to prove the baked files are
-  complete, and the container keeps `HF_HUB_OFFLINE=1`. `BE_FORECAST_FOUNDATION` stays off by default.
+  complete, and the container keeps `HF_HUB_OFFLINE=1`. `BE_FORECAST_FOUNDATION` is on by default since engine 0.14.0
+  (checked with `docker run --network none`).
 
 ## Data source of the research numbers (notebook 03)
 
@@ -176,7 +177,7 @@ closed weekday.
 | `lightgbm_detrended` | experimental | 98 | LightGBM on sales / level (28-day mean, 14 days back); weekday + same-weekday ratios 14/21/28 days back; direct, no recursion |
 | `ridge_fourier` | experimental | 56 | Ridge on a linear trend + 3 weekly sine/cosine pairs, last 84 days |
 | `pooled_lightgbm` | candidate (off with `BE_FORECAST_POOLED_LGBM=0`) | 56 | one LightGBM per origin over all the tenant's branches (step 7, below) |
-| `chronos3`, `tirex2` | candidate (on with `BE_FORECAST_FOUNDATION=1`, off by default; needs the `foundation` extra) | 56 | zero-shot foundation models on CPU, median as the point (step 7b, below) |
+| `chronos3`, `tirex2` | candidate (on by default since 0.14.0, off with `BE_FORECAST_FOUNDATION=0`; needs the `foundation` extra) | 56 | zero-shot foundation models on CPU, mean of the quantiles as the point (step 7b, below) |
 | `ensemble` | candidate (on with `BE_FORECAST_ENSEMBLE=1`, off by default) | 56 | equal-weight mean of the best statistical model, `pooled_lightgbm` and the best foundation model (step 7b) |
 
 - **Regular series:** the statistical and ML models need one value per day. A declared closed weekday is 0. Any
@@ -240,23 +241,24 @@ closed weekday.
     known by then. Same gate as every candidate.
   - Results and why both stay off: CHANGELOG (engine 0.10.0). The foundation models win on relative MASE and WAPE on
     both public benchmarks but worsen the bias.
-- **Per-branch bias correction (engine 0.11.0), off by default** (`engines/forecast/bias.py`, `BE_FORECAST_BIAS=1`).
+- **Per-branch bias correction (engine 0.11.0), on by default since 0.14.0** (`engines/forecast/bias.py`, off with
+  `BE_FORECAST_BIAS=0`).
   After selection, the served model's points (whatever model is served) are multiplied by one factor per branch:
   sum(actual) / sum(forecast) over that model's own backtest rows of the last 8 origins whose windows end by the
   cutoff (point in time), shrunk toward 1.0 by n / (n + 4) origins, capped to ±10%, and 1.0 with fewer than 2
   origins. It never changes which model is served (the holdout gate judges uncorrected candidates); closures stay 0;
   the relative conformal intervals move with the point (their coverage is still validated on uncorrected holdout
   rows). The factor is written into `selection.reason` (no contract change). Parameters fixed before any run.
-  Results and why it stays off: CHANGELOG (engine 0.11.0).
+  Results: CHANGELOG (engine 0.11.0, accuracy round 1, engine 0.14.0).
 - **Orders × AOV (step 5a, engine 0.12.0), off by default** (`engines/forecast/decompose.py`,
   `BE_FORECAST_ORDERS_AOV=1`). The net_sales candidate `orders_x_aov` multiplies the orders forecast (the pooled
   LightGBM above, fitted on the tenant's orders) by an AOV forecast (the mean of the last 4 usable same-weekday
   values of net_sales / orders, days with orders > 0 only). Point in time, the same gate as every candidate. A tenant
   without orders gets a warning, and the candidate is skipped. Publishing orders and AOV as their own results is step
   5b (C-002). Results and why it stays off: CHANGELOG (engine 0.12.0).
-- **Foundation point (engine 0.13.0), off by default** (`BE_FORECAST_FOUNDATION_POINT=mean`, with
-  `BE_FORECAST_FOUNDATION=1`): the mean of the 9 quantiles 0.1..0.9 instead of the median. Best rel. MASE of the
-  foundation variants on both public benchmarks, bias still worse on the second: off (Mohamed, 19 Dec). CHANGELOG.
+- **Foundation point (engine 0.13.0), the default since 0.14.0** (`BE_FORECAST_FOUNDATION_POINT=mean`; `median`
+  restores the 0.10.0 point): the mean of the 9 quantiles 0.1..0.9 instead of the median. With the bias correction it
+  passed accuracy round 1 on both public benchmarks and became the default (Mohamed, 19 Dec). CHANGELOG.
 - **Weather (engine 0.13.0), off by default** (`engines/forecast/weather.py`, `BE_FORECAST_WEATHER=1`): four daily
   weather columns for the pooled model from `BranchMeta.weather` (benchmarks only; .NET sends none). No gain on
   Sandwich even with the observed weather (an upper bound). CHANGELOG.
@@ -274,7 +276,7 @@ closed weekday.
   the .NET client's `published_results`; the mock serves it, C-006 pending) on usable days only, with scale and
   seasonal naive from each forecast's own history; summaries per branch, horizon bucket and segment; drift alerts
   (relative MASE above 1 over 28 days, now and a week ago, or coverage outside 70-90%) as `forecast_drift` signals
-  with i18n keys. Nothing new is posted to .NET (C-005 pending).
+  with i18n keys. Since 0.14.0 also published as `ForecastAccuracyResult` (C-005, below).
 - **Explanations (step 11, engine 0.13.0), off by default** (`engines/forecast/explain.py`, `BE_FORECAST_EXPLAIN=1`):
   per served branch, from code only: model, decision and reason; accuracy to date (live, else backtest holdout,
   labelled); per day the range and the calendar drivers with their past effect at that branch (unknown, never 0,
@@ -288,6 +290,14 @@ closed weekday.
   - `BE_FORECAST_BLEND=1` (`engines/forecast/blend.py`, with `BE_FORECAST_FOUNDATION_POINT=mean`): candidate
     `blend_pooled_foundation` = 0.5 × pooled + 0.5 × the mean of the foundation models, fixed weight, through the
     same backtest and gate. Needs the foundation extra. Passed the bar on both benchmarks.
+- **Targets orders and AOV (step 5b, C-002, engine 0.14.0), off by default** (`engines/forecast/targets.py`,
+  `BE_FORECAST_TARGETS=net_sales,orders,aov`): one `ForecastResult` per target per run. Orders: the same pipeline on
+  the daily order count (pooled and foundation models fitted on orders), unit `count`. AOV: forecast net_sales /
+  forecast orders per branch-day, no interval and no backtest of its own (said in the branch). No order counts: only
+  net_sales, with the reason. On once .NET stores one result per target (CONTRACTS_CHANGELOG).
+- **Live accuracy published (C-005, C-006, engine 0.14.0)**: with `BE_FORECAST_ACCURACY=1` the engine reads its
+  net_sales forecasts of the last 91 days back with filters (`GET /ai/results/forecasts?target=&issued_from=`) and
+  publishes a `ForecastAccuracyResult` to `POST /ai/results/forecast-accuracy`; a failed post is a run warning.
 - **Deterministic:** fixed search spaces chosen by AIC; LightGBM with a fixed seed, one thread,
   `deterministic=True`.
 - **Cleaning (step 2b, off by default):** with `BE_FORECAST_CLEANING=1`, three kinds of day are flagged from canonical values and earlier days only, and left out of training:

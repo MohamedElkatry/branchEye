@@ -11,9 +11,10 @@ Every PUBLISHED forecast is scored once its days are usable (missing and closed 
                1.0, or the coverage of those DRIFT_DAYS days outside LEVEL +/- TOLERANCE (with enough rows): an
                alert with an i18n key (forecast.drift.relative_mase / forecast.drift.interval_coverage)
 
-Where the published forecasts come from: the .NET read endpoint for published results (C-006, pending .NET; the
-mock serves it). The scores and alerts stay inside the service (engine data and the signal store): the result kind
-`forecast_accuracy` (C-005) is not posted until .NET confirms it.
+Where the published forecasts come from: GET /ai/results/forecasts?target=net_sales&issued_from=<as_of - READ_DAYS>
+(C-006; the mock serves it, .NET implements it). The summary and the alerts are published as their own result,
+ForecastAccuracyResult, to POST /ai/results/forecast-accuracy (C-005), and the alerts also go to the signal store.
+Off by default until .NET serves both endpoints.
 """
 
 from __future__ import annotations
@@ -32,6 +33,8 @@ from engines.forecast.intervals import LEVEL, TOLERANCE
 from engines.forecast.metrics import mase_scale
 
 DRIFT_DAYS = 28
+READ_DAYS = 91  # published forecasts read back (C-006 issued_from): the last 13 weeks
+RESULT_KIND = "forecast-accuracy"  # POST /ai/results/forecast-accuracy (C-005)
 MIN_DRIFT_ROWS = 14
 MIN_COVERAGE_ROWS = 20
 ROW_COLUMNS = [
@@ -49,7 +52,7 @@ ENABLED = enabled(os.environ)
 
 
 def config() -> dict[str, object] | bool:
-    return {"DRIFT_DAYS": DRIFT_DAYS, "MIN_DRIFT_ROWS": MIN_DRIFT_ROWS} if ENABLED else False
+    return {"DRIFT_DAYS": DRIFT_DAYS, "MIN_DRIFT_ROWS": MIN_DRIFT_ROWS, "READ_DAYS": READ_DAYS} if ENABLED else False
 
 
 def _bucket(h: int) -> str:

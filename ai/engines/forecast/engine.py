@@ -36,8 +36,11 @@ from contracts.signals import Signal
 from contracts.data import money_currency
 from contracts.results import (
     EngineRun,
+    ForecastAccuracyResult,
+    ForecastAccuracyRow,
     ForecastBacktest,
     ForecastBranch,
+    ForecastDriftAlert,
     ForecastPoint,
     ForecastProvenance,
     ForecastResult,
@@ -63,6 +66,7 @@ from engines.forecast import (
     foundation,
     hourly,
     pooled,
+    targets,
     thief,
 )
 from engines.forecast.cold_start import ColdStart
@@ -83,7 +87,11 @@ EvaluationStatus = Literal["not_backtested", "partially_backtested", "backtested
 
 
 def forecast_points(
-    branch_id: str, forecast: pd.DataFrame, closed_weekdays: frozenset[int], quantiles: dict[int, float] | None = None
+    branch_id: str,
+    forecast: pd.DataFrame,
+    closed_weekdays: frozenset[int],
+    quantiles: dict[int, float] | None = None,
+    target: str = TARGET,
 ) -> list[ForecastPoint]:
     """Contract points (horizon 1 = the first forecast day). Seasonal naive is traced to a history day; any other
     served model's points have method "model" (branch.model names it), or the declared-closure method.
@@ -109,7 +117,7 @@ def forecast_points(
                 branch_id=branch_id,
                 date=d.date(),
                 horizon_days=h,
-                target=TARGET,
+                target=target,
                 point=point,
                 method=method,
                 source_date=None if pd.isna(src) else src,
@@ -255,6 +263,7 @@ class ForecastEngine(Engine):
     use_hourly: bool = hourly.ENABLED  # step 9: hourly split, in-process only (BE_FORECAST_HOURLY)
     use_accuracy: bool = accuracy.ENABLED  # step 10: score past published forecasts (BE_FORECAST_ACCURACY)
     use_explain: bool = explain.ENABLED  # step 11: explanation per branch, in-process only (BE_FORECAST_EXPLAIN)
+    targets: tuple[str, ...] = targets.ENABLED_TARGETS  # step 5b / C-002: net_sales [, orders [, aov]]
 
     def forecast_branch(
         self,
@@ -264,6 +273,7 @@ class ForecastEngine(Engine):
         pools: Sequence[PooledLightGBM | FoundationForecasts] = (),  # OrdersTimesAOV is a PooledLightGBM
         pool_until: pd.Timestamp | None = None,
         cold: ColdStart | None = None,
+        target: str = TARGET,
     ) -> tuple[ForecastBranch, list[ForecastPoint], list[str]]:
         """data checks -> served model forecast (+ declared closures) -> backtest, for one branch. Each pool (the
         pooled model, the foundation models: models fitted once per origin over all branches) adds one candidate;
@@ -271,7 +281,7 @@ class ForecastEngine(Engine):
         (step 8, BE_FORECAST_COLD_START)."""
         m = ctx.marts
         window_end = ctx.snapshot.window[1]
-        frame = branch_frame(m.branch_daily, m.sales, branch_id, TARGET, meta)
+        frame = branch_frame(m.branch_daily, m.sales, branch_id, target, meta)
         check = check_branch(frame, window_end, meta)
         # the last day the model learns from; a branch whose data lags the snapshot is forecast from there,
         # so horizon 1 is the first day it has not seen (never trailing days filled in from earlier weeks)
@@ -360,7 +370,7 @@ class ForecastEngine(Engine):
             intervals=intervals,
             **base,
         )
-        return branch, forecast_points(branch_id, forecast, meta.closed_weekdays, quantiles), warnings
+        return branch, forecast_points(branch_id, forecast, meta.closed_weekdays, quantiles, target), warnings
 
     def run(self, ctx: RunContext) -> EngineOutput:
         # No ML = nothing published (ADR-0002): check every package up front, since a tenant whose branches only
@@ -370,42 +380,11 @@ class ForecastEngine(Engine):
                 import_module(package)
         snap = ctx.snapshot
         metas = branch_meta(snap)
-        branches: list[ForecastBranch] = []
-        points: list[ForecastPoint] = []
         warnings: list[str] = []
         ids = sorted(ctx.marts.branch_daily["branch_id"].astype(str).unique())
-        m = ctx.marts
-        frames = {b: branch_frame(m.branch_daily, m.sales, b, TARGET, metas.get(b, BranchMeta())) for b in ids}
-        pools: list[Any] = [PooledLightGBM(frames, metas)] if self.use_pool else []
-        members: list[FoundationForecasts] = []
-        if self.use_foundation or self.use_blend:
-            if foundation.available():
-                members = [FoundationForecasts(name, frames, metas) for name in foundation.MODELS]
-                pools += members if self.use_foundation else []
-                if self.use_blend and self.use_pool:
-                    pools.append(BlendForecasts(pools[0], members))
-                elif self.use_blend:
-                    warnings.append("blend switched on but the pooled model is off: not used")
-            else:
-                warnings.append("foundation models switched on but the foundation extra is not installed: not used")
-        if self.use_orders_aov:
-            daily = m.branch_daily
-            if "orders" in daily.columns and (daily["orders"] > 0).any():
-                orders = {b: branch_frame(daily, m.sales, b, "orders", metas.get(b, BranchMeta())) for b in ids}
-                pools.append(OrdersTimesAOV(orders, frames, metas))
-            else:
-                warnings.append("orders x AOV switched on but the data has no orders: not used")
-        cold = ColdStart(frames, metas) if self.use_cold_start else None
+        frames, branches, points, notes = self._forecast_target(ctx, TARGET, ids, metas)
+        warnings += notes
         live = self.live_accuracy(ctx, frames, metas, warnings) if self.use_accuracy else None
-        for branch_id in ids:
-            meta = metas.get(branch_id, BranchMeta())
-            branch, pts, notes = self.forecast_branch(ctx, branch_id, meta, pools, cold=cold)
-            branches.append(branch)
-            points += pts
-            warnings += notes
-        # a foundation model that failed to load or forecast was a failed candidate everywhere: said once, by name
-        warnings += [f"{m.error}; {m.name} not used in this run" for m in members if m.error]
-
         if not points:
             return EngineOutput(
                 status="skipped", warnings=["no branch has enough recent history to forecast", *warnings]
@@ -419,8 +398,113 @@ class ForecastEngine(Engine):
         if self.use_hourly:  # step 9: in-process only (C-004 pending), so the published result is unchanged
             hourly_out, notes = hourly_split(ctx, shared)
             warnings += notes
+        others: list[tuple[str, list[ForecastBranch], list[ForecastPoint], list[str]]] = []
+        target_warnings: list[str] = []
+        if len(self.targets) > 1:  # step 5b / C-002: one ForecastResult per target
+            others, target_warnings = self._other_targets(ctx, ids, metas, branches, points)
         origin, label = validation_label(snap.capabilities.data_origin)
-        warnings = [label, *warnings]
+        warnings = [label, *warnings, *target_warnings]
+        published = self._result(ctx, TARGET, branches, points, warnings)
+        extra = [(self.result_kind, self._result(ctx, t, b, p, [label, *w])) for t, b, p, w in others]
+        frame_out = pd.DataFrame([p.model_dump() for p in points])
+        data: dict[str, Any] = {"daily": frame_out, "branches": branches}
+        if hourly_out is not None:
+            data["hourly"] = hourly_out
+        signals: list[Signal] = []
+        if live is not None:
+            summary, signals, alerts, read = live
+            data["accuracy"] = summary
+            extra.append((accuracy.RESULT_KIND, self._accuracy_result(ctx, summary, alerts, read, origin, label)))
+        if self.use_explain:  # step 11: C-007 pending, so the published result is unchanged
+            data["explanations"] = [
+                explain.explain_branch(
+                    b,
+                    shared.points.get(b.branch_id, []),
+                    shared.usable(b),
+                    shared.meta(b.branch_id),
+                    data.get("accuracy"),
+                    applied=explain.applies_calendar(b.model or ""),
+                )
+                for b in served
+            ]
+        return EngineOutput(data=data, result=published, warnings=warnings, signals=signals, extra_results=extra)
+
+    def _forecast_target(
+        self, ctx: RunContext, target: str, ids: list[str], metas: dict[str, BranchMeta]
+    ) -> tuple[dict[str, pd.DataFrame], list[ForecastBranch], list[ForecastPoint], list[str]]:
+        """Every branch's forecast of one target: its frames, branches, points and warnings. The pools (pooled and
+        foundation models) are fitted on this target's values; orders x AOV and cold start serve net_sales only."""
+        m = ctx.marts
+        warnings: list[str] = []
+        frames = {b: branch_frame(m.branch_daily, m.sales, b, target, metas.get(b, BranchMeta())) for b in ids}
+        pools: list[Any] = [PooledLightGBM(frames, metas)] if self.use_pool else []
+        members: list[FoundationForecasts] = []
+        if self.use_foundation or self.use_blend:
+            if foundation.available():
+                members = [FoundationForecasts(name, frames, metas) for name in foundation.MODELS]
+                pools += members if self.use_foundation else []
+                if self.use_blend and self.use_pool:
+                    pools.append(BlendForecasts(pools[0], members))
+                elif self.use_blend:
+                    warnings.append("blend switched on but the pooled model is off: not used")
+            else:
+                warnings.append("foundation models switched on but the foundation extra is not installed: not used")
+        if self.use_orders_aov and target == TARGET:
+            daily = m.branch_daily
+            if "orders" in daily.columns and (daily["orders"] > 0).any():
+                orders = {b: branch_frame(daily, m.sales, b, "orders", metas.get(b, BranchMeta())) for b in ids}
+                pools.append(OrdersTimesAOV(orders, frames, metas))
+            else:
+                warnings.append("orders x AOV switched on but the data has no orders: not used")
+        cold = ColdStart(frames, metas) if self.use_cold_start and target == TARGET else None
+        branches: list[ForecastBranch] = []
+        points: list[ForecastPoint] = []
+        for branch_id in ids:
+            meta = metas.get(branch_id, BranchMeta())
+            branch, pts, notes = self.forecast_branch(ctx, branch_id, meta, pools, cold=cold, target=target)
+            branches.append(branch)
+            points += pts
+            warnings += notes
+        # a foundation model that failed to load or forecast was a failed candidate everywhere: said once, by name
+        warnings += [f"{f.error}; {f.name} not used in this run" for f in members if f.error]
+        return frames, branches, points, warnings
+
+    def _other_targets(
+        self,
+        ctx: RunContext,
+        ids: list[str],
+        metas: dict[str, BranchMeta],
+        sales_branches: list[ForecastBranch],
+        sales_points: list[ForecastPoint],
+    ) -> tuple[list[tuple[str, list[ForecastBranch], list[ForecastPoint], list[str]]], list[str]]:
+        """orders and aov (targets.py) when switched on and the data has order counts; else the reason."""
+        daily = ctx.marts.branch_daily
+        if "orders" not in daily.columns or not (daily["orders"] > 0).any():
+            return [], ["targets orders and aov not published: the data has no order counts"]
+        _, o_branches, o_points, o_notes = self._forecast_target(ctx, "orders", ids, metas)
+        out = []
+        if o_points:
+            out.append(("orders", o_branches, o_points, [f"orders: {w}" for w in o_notes]))
+        else:
+            return [], ["target orders not published: no branch has enough order history", *o_notes]
+        if "aov" in self.targets:
+            a_branches, a_points = targets.aov(sales_branches, sales_points, o_branches, o_points)
+            if a_points:
+                out.append(("aov", a_branches, a_points, []))
+        return out, []
+
+    def _result(
+        self,
+        ctx: RunContext,
+        target: str,
+        branches: list[ForecastBranch],
+        points: list[ForecastPoint],
+        warnings: list[str],
+    ) -> dict[str, Any]:
+        snap = ctx.snapshot
+        served = [b for b in branches if b.status != "excluded"]
+        origin, label = validation_label(snap.capabilities.data_origin)
+        aov_only = target == "aov"
         result = ForecastResult(
             run=EngineRun(
                 run_id=ctx.run_id,
@@ -436,8 +520,9 @@ class ForecastEngine(Engine):
             forecast_version=f"{self.name}@{self.version}",
             data_origin=origin,
             validation_label=label,
-            evaluation_status=evaluation_status(served),
-            target=TARGET,
+            evaluation_status="not_backtested" if aov_only else evaluation_status(served),
+            target=target,
+            unit=targets.UNITS[target],
             currency=money_currency(snap.capabilities),
             horizon_days=HORIZON_DAYS,
             branches=branches,
@@ -445,45 +530,57 @@ class ForecastEngine(Engine):
         )
         published = result.model_dump(mode="json")
         published["output_hash"] = output_hash(published)
-        frame_out = pd.DataFrame([p.model_dump() for p in points])
-        data: dict[str, Any] = {"daily": frame_out, "branches": branches}
-        if hourly_out is not None:
-            data["hourly"] = hourly_out
-        signals: list[Signal] = []
-        if live is not None:
-            data["accuracy"], signals = live
-        if self.use_explain:  # step 11: C-007 pending, so the published result is unchanged
-            data["explanations"] = [
-                explain.explain_branch(
-                    b,
-                    shared.points.get(b.branch_id, []),
-                    shared.usable(b),
-                    shared.meta(b.branch_id),
-                    data.get("accuracy"),
-                    applied=explain.applies_calendar(b.model or ""),
-                )
-                for b in served
-            ]
-        return EngineOutput(data=data, result=published, warnings=warnings, signals=signals)
+        return published
+
+    def _accuracy_result(
+        self, ctx: RunContext, summary: pd.DataFrame, alerts: list[dict[str, Any]], read: int, origin: str, label: str
+    ) -> dict[str, Any]:
+        """C-005: the live accuracy as its own result (NaN -> null)."""
+        snap = ctx.snapshot
+        rows = [] if summary.empty else summary.astype(object).where(summary.notna(), None).to_dict("records")
+        scored = next((int(r["n"]) for r in rows if r["branch_id"] == r["horizon_bucket"] == r["segment"] == "all"), 0)
+        result = ForecastAccuracyResult(
+            run=EngineRun(
+                run_id=ctx.run_id,
+                tenant_id=snap.tenant_id,
+                engine_name=self.name,
+                engine_version=self.version,
+                input_snapshot_id=snap.snapshot_id,
+            ),
+            target=TARGET,
+            as_of=snap.window[1],
+            published_runs=read,
+            scored_days=scored,
+            summary=[ForecastAccuracyRow(**r) for r in rows],
+            alerts=[ForecastDriftAlert(**{k: a[k] for k in ForecastDriftAlert.model_fields}) for a in alerts],
+            data_origin=origin,
+            validation_label=label,
+        )
+        return result.model_dump(mode="json")
 
     def live_accuracy(
         self, ctx: RunContext, frames: dict[str, pd.DataFrame], metas: dict[str, BranchMeta], warnings: list[str]
-    ) -> tuple[pd.DataFrame, list[Signal]] | None:
-        """Step 10: score the forecasts published before this run; drift alerts become signals (in the service
-        only: C-005 and C-006 are pending .NET). A read failure is a warning, never a failed forecast."""
+    ) -> tuple[pd.DataFrame, list[Signal], list[dict[str, Any]], int] | None:
+        """Step 10: score the net_sales forecasts published in the last accuracy.READ_DAYS days (C-006 read, with
+        filters); drift alerts become signals, and the summary and alerts are published as their own result
+        (C-005). A read failure is a warning, never a failed forecast. Returns (summary, signals, alerts, results
+        read)."""
         reader = ctx.results_reader
         if reader is None:
             warnings.append("live accuracy switched on but no results reader is available: not scored")
             return None
+        snap = ctx.snapshot
+        as_of = snap.window[1]
+        since = as_of - timedelta(days=accuracy.READ_DAYS)
         try:
-            past = reader.published_results(self.result_kind)
+            past = reader.published_results(self.result_kind, target=TARGET, issued_from=since.isoformat())
         except Exception as exc:  # noqa: BLE001 - the forecast itself must not fail on this read
             warnings.append(f"live accuracy: could not read past forecasts ({type(exc).__name__}): not scored")
             return None
-        snap = ctx.snapshot
-        as_of = snap.window[1]
+        past = [r for r in past if r.get("target", TARGET) == TARGET]  # a store that ignores the filter
         rows = accuracy.score_published(past, frames, metas, as_of)
         warnings.append(f"live accuracy: {len(rows)} past forecast days scored from {len(past)} published runs")
+        alerts = accuracy.drift(rows, as_of)
         signals = [
             Signal(
                 type="forecast_drift",
@@ -499,6 +596,6 @@ class ForecastEngine(Engine):
                 details={"i18n_key": a["i18n_key"], "params": a["params"]},
                 input_snapshot_id=snap.snapshot_id,
             )
-            for a in accuracy.drift(rows, as_of)
+            for a in alerts
         ]
-        return accuracy.summarize(rows) if len(rows) else pd.DataFrame(), signals
+        return accuracy.summarize(rows) if len(rows) else pd.DataFrame(), signals, alerts, len(past)

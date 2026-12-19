@@ -118,4 +118,10 @@ class Orchestrator:
                     self.signal_store.replace(snapshot.tenant_id, name, snapshot.window, out.signals)
                 if publish and self.publisher and engine.result_kind and out.result is not None:
                     self.publisher.post_result(engine.result_kind, out.result)
+                    for kind, payload in out.extra_results:  # the main result is published: a failed extra is
+                        try:  # a warning on the run, never a failed engine
+                            self.publisher.post_result(kind, payload)
+                        except Exception as exc:  # noqa: BLE001
+                            log.warning("engine %s: extra result %s not published: %s", name, kind, exc)
+                            report.warnings[name] = [*out.warnings, f"{kind} result not published: {exc}"]
         return report

@@ -20,10 +20,13 @@ from contracts.common import SCHEMA_VERSION, Period, Scope
 from contracts.data import DATASETS, Capabilities, DataSource
 from contracts.results import (
     EngineRun,
+    ForecastAccuracyResult,
+    ForecastAccuracyRow,
     ForecastBacktest,
     ForecastBranch,
     ForecastDataChecks,
     ForecastDayCounts,
+    ForecastDriftAlert,
     ForecastHorizonQuantile,
     ForecastHorizonScore,
     ForecastIntervals,
@@ -59,6 +62,9 @@ EXTRA: dict[str, type[BaseModel]] = {
     "ForecastDayCounts": ForecastDayCounts,
     "ForecastBacktest": ForecastBacktest,
     "ForecastHorizonScore": ForecastHorizonScore,
+    "ForecastAccuracyResult": ForecastAccuracyResult,
+    "ForecastAccuracyRow": ForecastAccuracyRow,
+    "ForecastDriftAlert": ForecastDriftAlert,
     "Signal": Signal,
     "Insight": Insight,
     "UserContext": UserContext,

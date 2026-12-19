@@ -255,7 +255,10 @@ Reproducibility fields in `ForecastResult` (store them with the result):
   `intervals`.
 
 The engine publishes with `POST /ai/results/forecasts` (service token). The forecast is deterministic and
-involves no LLM.
+involves no LLM. With `BE_FORECAST_TARGETS=net_sales,orders,aov` (C-002) one run posts one `ForecastResult` per
+target (same `run.run_id`, told apart by `target`); with `BE_FORECAST_ACCURACY=1` it reads its past forecasts back
+through `GET /ai/results/forecasts?target=&branch_id=&issued_from=&issued_to=` (C-006) and posts a
+`ForecastAccuracyResult` to `POST /ai/results/forecast-accuracy` (C-005). Exact changes: CONTRACTS_CHANGELOG.md.
 
 ---
 
@@ -270,7 +273,8 @@ and the assistant, service token for internal use).
 | `kind` | Produced by | Shown on |
 |---|---|---|
 | `metrics` | Metrics engine | **Not shown on dashboards.** Engine working numbers only (baselines, deltas, mixes). Official KPIs come from you (§3.5). Open question: remove it, or rename to `engine-features` (`METRIC_OWNERSHIP.md` §7). |
-| `forecasts` | Forecast engine | Forecast screen, labour and inventory screens |
+| `forecasts` | Forecast engine | Forecast screen, labour and inventory screens (one result per `target`, C-002) |
+| `forecast-accuracy` | Forecast engine (C-005) | Forecast screen: accuracy to date, drift alerts |
 | `alerts` | Anomaly engine | Alerts list |
 | `root-causes` | Root cause engine | "Why" panels |
 | `products` | Product performance | Menu / product matrix |

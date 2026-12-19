@@ -112,8 +112,9 @@ def test_drift_on_coverage_outside_the_band() -> None:
 
 
 def test_engine_scores_forecasts_published_to_the_mock(mock_http, monkeypatch) -> None:
-    """Mock .NET (proves the code, not accuracy): a forecast published earlier is read back through the client,
-    scored against the snapshot's actuals, and kept in the engine's data; nothing new is published to .NET."""
+    """Mock .NET (proves the code, not accuracy): a forecast published earlier is read back through the client
+    (C-006), scored against the snapshot's actuals, kept in the engine's data and published as its own result
+    (C-005, a valid ForecastAccuracyResult)."""
     pytest.importorskip("statsmodels")
     from clients.dotnet_client import DotNetClient
     from connect.orchestrator import Orchestrator
@@ -135,12 +136,17 @@ def test_engine_scores_forecasts_published_to_the_mock(mock_http, monkeypatch) -
     client.post_result("forecasts", old)
 
     monkeypatch.setattr(ForecastEngine, "use_accuracy", True)
-    posted: list[str] = []
-    monkeypatch.setattr(client, "post_result", lambda kind, payload: posted.append(kind))
+    posted: dict[str, list[dict]] = {}
+    monkeypatch.setattr(client, "post_result", lambda kind, payload: posted.setdefault(kind, []).append(payload))
     report = Orchestrator(all_engines(), publisher=client).run(snap, only=["forecast"], publish=True)
     out = report.outputs["forecast"]
     assert out.status == "completed" and "forecasts" in posted
-    assert set(posted) <= {"metrics", "forecasts"}  # no accuracy result kind is posted (C-005 pending)
+    from contracts.results import ForecastAccuracyResult
+
+    (acc,) = posted["forecast-accuracy"]
+    res = ForecastAccuracyResult.model_validate(acc)
+    assert res.target == "net_sales" and res.published_runs >= 1 and res.scored_days > 0
+    assert res.summary[0].branch_id == "all" and res.run.run_id == report.run_id
     summary = out.data["accuracy"]
     assert not summary.empty and summary.iloc[0]["branch_id"] == "all" and summary.iloc[0]["n"] > 0
     assert any("live accuracy:" in w for w in out.warnings)
@@ -151,7 +157,7 @@ def test_switch_off_never_reads_past_forecasts(snapshot) -> None:
     from engines.forecast.engine import ForecastEngine
 
     class Reader:
-        def published_results(self, kind):
+        def published_results(self, kind, **filters):
             raise AssertionError("read with the switch off")
 
     out = ForecastEngine().run(RunContext(run_id="r", snapshot=snapshot, outputs={}, results_reader=Reader()))

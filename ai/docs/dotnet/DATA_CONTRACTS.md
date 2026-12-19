@@ -263,8 +263,8 @@ Every result carries an `EngineRun` so any number can be traced to its data and 
 | `provenance` | ForecastProvenance | yes |  |
 | `forecast_version` | string | yes |  |
 | `evaluation_status` | string, open set: `not_backtested` \| `partially_backtested` \| `backtested` | yes |  |
-| `target` | string, open set: `net_sales` | yes |  |
-| `unit` | string, open set: `money` | no | default `"money"` |
+| `target` | string, open set: `net_sales` \| `orders` \| `aov` | yes |  |
+| `unit` | string, open set: `money` \| `count` | no | default `"money"` |
 | `currency` | string | yes |  |
 | `horizon_days` | int | yes | range 1..28 |
 | `branches` | list[ForecastBranch] | yes |  |
@@ -433,7 +433,7 @@ Every result carries an `EngineRun` so any number can be traced to its data and 
 | `branch_id` | string | yes |  |
 | `date` | date (YYYY-MM-DD) | yes |  |
 | `horizon_days` | int | yes | range 1..28 |
-| `target` | string, open set: `net_sales` | yes |  |
+| `target` | string, open set: `net_sales` \| `orders` \| `aov` | yes |  |
 | `point` | decimal | yes |  |
 | `method` | string, open set: `last_week` \| `earlier_week` \| `declared_closed_weekday` \| `declared_closure` \| `recent_mean` \| `model` | yes |  |
 | `source_date` | date (YYYY-MM-DD) \| null | no | default `null` |

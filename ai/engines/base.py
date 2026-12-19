@@ -57,7 +57,7 @@ def requires_package(package: str) -> Iterator[None]:
 class ResultsReader(Protocol):
     """Reads results published earlier for the run's tenant (clients.dotnet_client.DotNetClient)."""
 
-    def published_results(self, kind: str) -> list[dict[str, Any]]: ...
+    def published_results(self, kind: str, **filters: Any) -> list[dict[str, Any]]: ...
 
 
 @dataclass
@@ -67,6 +67,9 @@ class EngineOutput:
     signals: list[Signal] = field(default_factory=list)  # go to the Signal Store
     result: dict[str, Any] | None = None  # published to .NET /ai/results/{result_kind}
     warnings: list[str] = field(default_factory=list)
+    # more results of the same run, each published to /ai/results/{kind} after `result`: the forecast's other
+    # targets (C-002, kind "forecasts") and its live accuracy (C-005, kind "forecast-accuracy")
+    extra_results: list[tuple[str, dict[str, Any]]] = field(default_factory=list)
 
 
 @dataclass

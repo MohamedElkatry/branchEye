@@ -35,6 +35,7 @@ from engines.forecast import (
     intervals,
     pooled,
     selection,
+    targets,
     thief,
 )
 from engines.forecast.models import CANDIDATES
@@ -125,6 +126,7 @@ def config() -> dict[str, Any]:
         "ensemble": ensemble.config(),  # False unless BE_FORECAST_ENSEMBLE=1
         **({"blend": blend.config()} if blend.ENABLED else {}),  # only when on: default hash unchanged
         **({"thief": thief.config()} if thief.ENABLED else {}),  # round 2 (A), likewise
+        **({"targets": targets.config()} if len(targets.ENABLED_TARGETS) > 1 else {}),  # step 5b, likewise
         "bias": bias.config(),  # False unless BE_FORECAST_BIAS=1
         "orders_aov": decompose.config(),  # False unless BE_FORECAST_ORDERS_AOV=1
         "cold_start": cold_start.config(),  # False unless BE_FORECAST_COLD_START=1

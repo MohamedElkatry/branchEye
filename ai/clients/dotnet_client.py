@@ -99,10 +99,12 @@ class DotNetClient:
     def post_result(self, kind: str, payload: dict[str, Any]) -> Any:
         return self._post(f"/ai/results/{kind}", payload)
 
-    def published_results(self, kind: str) -> list[dict[str, Any]]:
-        """Results of `kind` published earlier for this tenant. Read only by live forecast accuracy
-        (BE_FORECAST_ACCURACY, off): the .NET endpoint is pending (C-006); the mock serves it."""
-        items = self._get(f"/ai/results/{kind}").get("items", [])
+    def published_results(self, kind: str, **filters: Any) -> list[dict[str, Any]]:
+        """Results of `kind` published earlier for this tenant, as published (C-006). Filters, all optional, sent as
+        query parameters: branch_id, target, issued_from, issued_to (ISO dates, on the run's created_at). Read by
+        live forecast accuracy (BE_FORECAST_ACCURACY); the mock serves it, .NET implements it (C-006)."""
+        params = {k: str(v) for k, v in filters.items() if v is not None}
+        items = self._get(f"/ai/results/{kind}", params=params or None).get("items", [])
         return [i for i in items if isinstance(i, dict)]
 
     # ------------------------------------------------------------ tools (user token)

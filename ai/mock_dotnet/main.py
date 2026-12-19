@@ -4,7 +4,8 @@ Serves demo tenants through the same endpoints the real .NET backend will expose
   GET  /ai/data/capabilities
   GET  /ai/data/{dataset}?page=1&page_size=10000&branch_id=&date_from=&date_to=
   POST /ai/results/{kind}        (engines write results here)
-  GET  /ai/results/{kind}        (screens and the agent read them)
+  GET  /ai/results/{kind}        (screens and the agent read them; C-006 filters target, branch_id,
+                                  issued_from, issued_to)
 
 Tenancy, like the real backend: the bearer token identifies ONE tenant. A request whose `X-Tenant-Id`
 header names another tenant gets 403, an unknown token gets 401, and results are stored per tenant.
@@ -19,6 +20,7 @@ Run:  uvicorn mock_dotnet.main:app --port 8001 --reload
 from __future__ import annotations
 
 import os
+from datetime import date
 from typing import Any
 
 import pandas as pd
@@ -145,8 +147,28 @@ def post_result(kind: str, body: dict[str, Any], tenant: str = Depends(require_t
 
 
 @app.get("/ai/results/{kind}")
-def get_results(kind: str, tenant: str = Depends(require_tenant)) -> dict[str, Any]:
-    return {"kind": kind, "items": _RESULTS.get((tenant, kind), [])}
+def get_results(
+    kind: str,
+    tenant: str = Depends(require_tenant),
+    branch_id: str | None = None,
+    target: str | None = None,
+    issued_from: date | None = None,
+    issued_to: date | None = None,
+) -> dict[str, Any]:
+    """C-006: the payloads as published, oldest first. Optional filters: results holding `branch_id` (whole payloads,
+    not trimmed), of `target`, and whose run.created_at day is within issued_from..issued_to (inclusive)."""
+
+    def keep(body: dict[str, Any]) -> bool:
+        if target is not None and body.get("target") != target:
+            return False
+        if branch_id is not None and not any(b.get("branch_id") == branch_id for b in body.get("branches", [])):
+            return False
+        created = str((body.get("run") or {}).get("created_at") or "")[:10]
+        if issued_from is not None and (not created or created < issued_from.isoformat()):
+            return False
+        return issued_to is None or (bool(created) and created <= issued_to.isoformat())
+
+    return {"kind": kind, "items": [b for b in _RESULTS.get((tenant, kind), []) if keep(b)]}
 
 
 @app.get("/health")

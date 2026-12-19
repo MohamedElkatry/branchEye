@@ -57,11 +57,11 @@ Direction approved by Mohamed on 16 Dec 2026; **every item is pending .NET confi
 
 | ID | Change | Needed by | Status |
 |---|---|---|---|
-| C-002 | Forecast targets `orders` and `aov` besides `net_sales`. **One `ForecastResult` per target** per run; new `unit` value `count` (orders). AOV is published as forecast `net_sales / orders`; the direct AOV forecast is reported in the result for comparison. A target the tenant's data can't support is not published, and the run says why | after launch scope | pending .NET confirmation |
+| C-002 | Forecast targets `orders` and `aov` besides `net_sales`. **One `ForecastResult` per target** per run; new `unit` value `count` (orders). AOV is published as forecast `net_sales / orders`; the direct AOV forecast is reported in the result for comparison. A target the tenant's data can't support is not published, and the run says why | after launch scope | built on the AI side (20 Dec 2026, below), pending .NET implementation |
 | C-003 | Optional backtest scores per calendar segment (normal, holiday week, Ramadan, last 10 nights, Eid); V1.1 interval report fields (`coverage_folds`, `rolling_coverage`, `weekday_coverage`); per point `interval_basis` (`calibrated` \| `low_history`) | with the forecast | pending .NET confirmation |
 | C-004 | Optional `hourly_points` per target (date, hour, point, basis day class). Only when the tenant's data has receipt times and the day class has the tenant's own history | after launch | pending .NET confirmation |
-| C-005 | **New result kind `forecast_accuracy`** (`POST /ai/results/forecast-accuracy`): published forecasts scored against actuals (WAPE, MASE, bias, coverage) per branch, target, horizon bucket, day class and segment; plus a forecast-drift alert signal (i18n key) | **before launch** | pending .NET confirmation |
-| C-006 | **Read previously published forecasts**: `GET /ai/results/forecasts?branch_id=&issued_from=&issued_to=&target=` returning the stored `ForecastResult` payloads as published. .NET already stores them; the AI service needs to read them back to score them (C-005). The mock implements it first | **before launch** | pending .NET confirmation |
+| C-005 | **New result kind `forecast_accuracy`** (`POST /ai/results/forecast-accuracy`): published forecasts scored against actuals (WAPE, MASE, bias, coverage) per branch, target, horizon bucket, day class and segment; plus a forecast-drift alert signal (i18n key) | **before launch** | built on the AI side (20 Dec 2026, below), pending .NET implementation |
+| C-006 | **Read previously published forecasts**: `GET /ai/results/forecasts?branch_id=&issued_from=&issued_to=&target=` returning the stored `ForecastResult` payloads as published. .NET already stores them; the AI service needs to read them back to score them (C-005). The mock implements it first | **before launch** | built on the AI side (20 Dec 2026, below), pending .NET implementation |
 | C-007 | Optional `drivers` on forecast points (i18n key + numeric params, e.g. `forecast.driver.ramadan_day {day: 12, effect_pct: -18}`), optional `explanation` on branches; branch status `cold_start`; new `method` and `decision` values; a run-level list of targets and features with `available` or `not available: reason` | with the forecast | pending .NET confirmation |
 | C-008 | Calendar inputs: branch `country` and `city` required (overlaps F-08); tenant payday rule (default: the 27th, moved to the previous workday; set per tenant); calendar overrides (moon sighting) delivered by .NET later; in the AI repo file for now. A response field `affected_branches` / `rerun_reason` when an override changes dates inside a published horizon, so .NET can trigger a re-run | with the calendar | pending .NET confirmation |
 | C-009 | Metrics (Phase 1, D-P1, D-P3): cost and price **coverage shares** on daily and monthly metrics; gross and operating margins **not published (null, with a reason) when cost coverage is below 95%** of net sales; AI working metrics reconcile with the .NET official metrics within 0.5% of net sales per branch-day and 0.01 pp on margins | Phase 1 | pending .NET confirmation |
@@ -86,3 +86,44 @@ Additive, within `forecast.v1`. **Pending .NET confirmation.**
 - `ForecastDayCounts` gets `outlier`, `pre_shift` and `promotion` (integers, default 0): days the step 2b cleaning flagged and left out of training.
 - The cleaning is **off by default** (it failed the accuracy bar), so these stay 0 unless `BE_FORECAST_CLEANING=1`.
 - The `outlier_dates` comment now says outliers are also excluded from training when cleaning is on.
+
+---
+
+## C-002, C-005, C-006 built on the AI side; .NET adapts to them (20 Dec 2026, engine 0.14.0)
+
+Mohamed, 19 Dec 2026: the .NET backend adapts to what the AI service publishes. All three are **additive** (no field
+removed or renamed, `forecast.v1` unchanged) and each is **off by default** in the AI service until .NET serves it, so
+nothing changes for .NET until a flag is turned on. Schemas: `contracts.schema.json`, `DATA_CONTRACTS.md` (regenerated).
+**Status: built on the AI side, pending .NET implementation.**
+
+### C-002: forecast targets `orders` and `aov` (flag `BE_FORECAST_TARGETS=net_sales,orders,aov`)
+- One `ForecastResult` per target per run, each a separate `POST /ai/results/forecasts`, the `net_sales` one first.
+  All share `run.run_id`; `target` tells them apart. `target` gets the values `orders` and `aov`; `unit` gets `count`
+  (orders). AOV is `money`, in the same reporting `currency`.
+- `orders`: the full pipeline on the daily order count (backtest, selection, holdout gate, intervals).
+- `aov`: forecast net_sales / forecast orders per branch-day, so the three always agree. `model`
+  `net_sales_over_orders`, `evaluation_status` `not_backtested`, no `lower`/`upper` (intervals not accepted, the
+  reason says why), no backtests. A day whose orders forecast is 0 (a declared closure) has no AOV point.
+- A target the data can't support (no order counts) is not published; the net_sales result's `run.warnings` say why.
+- **.NET must:** store forecasts keyed by (`run.run_id`, `target`) instead of `run_id` alone; accept `unit` `count`;
+  show orders as a count, AOV as money; not expect intervals on AOV.
+
+### C-005: live accuracy result (flag `BE_FORECAST_ACCURACY=1`)
+- New result `ForecastAccuracyResult` (`contract_version` `forecast_accuracy.v1`) to
+  **`POST /ai/results/forecast-accuracy`**, once per run after the forecasts: `target`, `as_of`, `published_runs`,
+  `scored_days`, `summary` (rows per `branch_id` x `horizon_bucket` x `segment`, each also `all`: `n`, `wape`, `mase`,
+  `relative_mase`, `bias_pct`, `coverage`, `interval_rows`; unknown values `null`) and `alerts` (drift alerts:
+  `branch_id`, `metric` `relative_mase` | `interval_coverage`, `observed`, `expected`, `i18n_key`, `params`). The
+  alerts also go to the signal store as `forecast_drift` signals, as before.
+- A failed post of this result is a warning on the run; the forecast is still published.
+- **.NET must:** add the endpoint (service token, tenant from the token like every `/ai/results/*`), store the latest
+  per tenant and target, and show the label (`validation_label`) with the numbers.
+
+### C-006: read published forecasts back, with filters (needed by C-005)
+- **`GET /ai/results/forecasts?target=&branch_id=&issued_from=&issued_to=`**, all filters optional, returning
+  `{"items": [<ForecastResult as published>, ...]}` oldest first, for the token's tenant only.
+  `target`: that target only. `branch_id`: results that contain the branch (whole payloads, not trimmed).
+  `issued_from` / `issued_to`: ISO dates, inclusive, on the day of `run.created_at`.
+- The AI service asks for `target=net_sales&issued_from=<snapshot end - 91 days>` and also filters on its side, so
+  a store that ignores a filter is still read correctly (only slower). The mock implements exactly this.
+- **.NET must:** add the endpoint with these filters and return the payloads unchanged.

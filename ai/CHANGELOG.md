@@ -4,6 +4,21 @@ Changes to `.NET`-facing contracts are recorded separately in `docs/dotnet/CONTR
 
 ## Unreleased (branch `ai/main`)
 
+### Step 5b and the AI side of C-002, C-005, C-006 (.NET adapts to them; Mohamed, 19 Dec 2026)
+- `BE_FORECAST_TARGETS=net_sales,orders,aov` (`engines/forecast/targets.py`, off by default): one `ForecastResult`
+  per target per run. Orders run the whole pipeline on the daily order count (unit `count`); AOV is forecast
+  net_sales / forecast orders (no interval, not backtested on its own, said in the branch). Data without order
+  counts: net_sales only, with the reason. The net_sales branches and points are the same with or without the flag
+  (same `output_hash`, test).
+- `BE_FORECAST_ACCURACY=1` now publishes its scores as `ForecastAccuracyResult` (`POST /ai/results/forecast-accuracy`,
+  C-005) and reads past forecasts with filters (`target`, `issued_from` = snapshot end - 91 days; C-006). The client
+  sends the filters; the mock implements them.
+- `EngineOutput.extra_results`: the orchestrator publishes a run's other results after the main one; a failed extra
+  post is a run warning, never a failed engine.
+- Contracts: `target` gets `orders`, `aov`; `unit` gets `count`; new `ForecastAccuracyResult`, `ForecastAccuracyRow`,
+  `ForecastDriftAlert` (additive, `forecast.v1` unchanged). What .NET must build: `docs/dotnet/CONTRACTS_CHANGELOG.md`
+  (20 Dec 2026). Both flags stay off until .NET serves the endpoints.
+
 ### Engine 0.14.0: foundation models (mean point) and the bias correction on by default (Mohamed, 19 Dec 2026)
 - Defaults now `BE_FORECAST_FOUNDATION=1`, `BE_FORECAST_FOUNDATION_POINT=mean`, `BE_FORECAST_BIAS=1`: round 1's B,
   the best single change on Sandwich and better on the second benchmark with |bias| within 0.5 points (table below:

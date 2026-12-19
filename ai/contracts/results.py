@@ -49,13 +49,16 @@ COMPLETENESS_BASES = ("source_data_until", "observed", "unknown")
 CLASSIFICATION_BASES = ("inferred_from_amounts",)
 SPLITS = ("selection", "holdout")
 BRANCH_STATUSES = ("forecast", "short_history", "excluded")
-TARGETS = ("net_sales",)
-UNITS = ("money",)
+TARGETS = ("net_sales", "orders", "aov")  # orders, aov: C-002 (one ForecastResult per target)
+UNITS = ("money", "count")  # count: orders
 MODEL_KINDS = ("baseline", "candidate", "experimental")
 METHODS = ("last_week", "earlier_week", "declared_closed_weekday", "declared_closure", "recent_mean", "model")
 SELECTION_DECISIONS = ("selected", "fallback_baseline", "seasonal_naive", "not_backtested", "live_fit_failed")
 EVALUATION_STATUSES = ("not_backtested", "partially_backtested", "backtested")
 CONTRACT_VERSIONS = ("forecast.v1",)
+ACCURACY_CONTRACT_VERSIONS = ("forecast_accuracy.v1",)
+DRIFT_METRICS = ("relative_mase", "interval_coverage")
+HORIZON_BUCKETS = ("all", "1-7", "8-14")
 RUN_STATUSES = ("completed", "skipped", "failed")
 
 QualityStatus = Annotated[str, *_open(QUALITY_STATUSES, "quality status")]
@@ -71,6 +74,9 @@ SelectionDecision = Annotated[str, *_open(SELECTION_DECISIONS, "selection decisi
 EvaluationStatus = Annotated[str, *_open(EVALUATION_STATUSES, "evaluation status")]
 ContractVersion = Annotated[str, *_open(CONTRACT_VERSIONS, "contract version")]
 RunStatus = Annotated[str, *_open(RUN_STATUSES, "run status")]
+AccuracyContractVersion = Annotated[str, *_open(ACCURACY_CONTRACT_VERSIONS, "accuracy contract version")]
+DriftMetric = Annotated[str, *_open(DRIFT_METRICS, "drift metric")]
+HorizonBucket = Annotated[str, *_open(HORIZON_BUCKETS, "horizon bucket")]
 
 
 class EngineRun(Contract):
@@ -294,3 +300,49 @@ class ForecastResult(Contract):
     production_validated: bool = False  # never claimed by the engine itself
     validation_label: str | None = None  # e.g. "DEMO DATA — NOT PRODUCTION VALIDATED": show it with the numbers
     output_hash: str | None = None  # sha256 of branches + points: reproducibility check
+
+
+# ---------------------------------------------------------------- C-005: live accuracy of published forecasts
+ACCURACY_CONTRACT_VERSION: Final = "forecast_accuracy.v1"
+
+
+class ForecastAccuracyRow(Contract):
+    """Scores of published forecasts against usable actuals for one slice. "all" in a key = every value of it."""
+
+    branch_id: str  # a branch id, or "all"
+    horizon_bucket: HorizonBucket  # "all", "1-7" or "8-14" days ahead
+    segment: str  # "all", or the calendar segment of the day: normal, holiday_week, ramadan, eid (open set)
+    n: int = Field(ge=0)  # scored days
+    wape: float | None = None  # percent
+    mase: float | None = None
+    relative_mase: float | None = None  # served forecast vs seasonal naive on the same days; < 1 = better
+    bias_pct: float | None = None  # percent; > 0 = over-forecast
+    coverage: float | None = None  # share of days with an interval whose actual fell inside it
+    interval_rows: int = Field(default=0, ge=0)
+
+
+class ForecastDriftAlert(Contract):
+    branch_id: str
+    metric: DriftMetric
+    observed: float
+    expected: float
+    i18n_key: str  # e.g. "forecast.drift.relative_mase"; the screen text comes from the i18n tables
+    params: dict[str, float | int] = {}
+
+
+class ForecastAccuracyResult(Contract):
+    """POST /ai/results/forecast-accuracy (C-005). Live accuracy of the forecasts published before this run, read
+    back through GET /ai/results/forecasts (C-006). Accuracy of the client's own data: shown with its label until
+    there is enough of it."""
+
+    contract_version: AccuracyContractVersion = ACCURACY_CONTRACT_VERSION
+    run: EngineRun
+    target: Target
+    as_of: date  # the last day whose actuals were used
+    published_runs: int = Field(ge=0)  # published forecast results read
+    scored_days: int = Field(ge=0)  # branch-days scored over all of them
+    summary: list[ForecastAccuracyRow] = []
+    alerts: list[ForecastDriftAlert] = []
+    data_origin: str = "unknown"
+    production_validated: bool = False
+    validation_label: str | None = None
