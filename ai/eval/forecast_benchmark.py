@@ -271,7 +271,8 @@ def fit_foundation(frames: dict[str, pd.DataFrame], metas: dict[str, Any], origi
     from engines.forecast import foundation
     from engines.forecast.foundation import FoundationForecasts
 
-    h = hashlib.sha256(json.dumps([foundation.MODELS, foundation.CONTEXT_DAYS], sort_keys=True).encode())
+    key = [foundation.MODELS, foundation.CONTEXT_DAYS] + ([foundation.POINT] if foundation.POINT != "median" else [])
+    h = hashlib.sha256(json.dumps(key, sort_keys=True).encode())  # the median keeps the 0.10.0 cache files
     for b in sorted(frames):
         h.update(b.encode() + pd.util.hash_pandas_object(frames[b]["value"]).to_numpy().tobytes())
     cache = RESULTS / ".foundation_cache" / f"{h.hexdigest()[:16]}.pkl"

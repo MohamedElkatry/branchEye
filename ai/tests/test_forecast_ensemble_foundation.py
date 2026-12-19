@@ -66,6 +66,25 @@ def test_foundation_off_by_default_and_pinned() -> None:
     assert fd.MODELS["tirex2"]["repo"].endswith("fevbench")  # the checkpoint that never saw Recruit
 
 
+def test_point_is_the_median_by_default_or_the_mean_of_the_quantiles() -> None:
+    """BE_FORECAST_FOUNDATION_POINT: median (q0.5, the 0.10.0 behaviour) or the mean of the 9 quantiles 0.1..0.9."""
+    assert fd.point_method({}) == "median"
+    assert fd.point_method({"BE_FORECAST_FOUNDATION_POINT": "mean"}) == "mean"
+    with pytest.raises(ValueError, match="BE_FORECAST_FOUNDATION_POINT"):
+        fd.point_method({"BE_FORECAST_FOUNDATION_POINT": "p90"})
+    assert fd.QUANTILES == (0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9)
+    q = np.array([[1.0, 10.0], [2, 20], [3, 30], [4, 40], [5, 50], [6, 60], [7, 70], [8, 80], [30, 900]])  # 9 x h
+    np.testing.assert_allclose(fd.point_from_quantiles(q, "median"), [5.0, 50.0])
+    np.testing.assert_allclose(fd.point_from_quantiles(q, "mean"), [q[:, 0].mean(), q[:, 1].mean()])
+
+
+def test_point_method_is_in_the_config_when_on(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(fd, "ENABLED", True)
+    monkeypatch.setattr(fd, "POINT", "mean")
+    cfg = fd.config()
+    assert isinstance(cfg, dict) and cfg["point"] == "mean"
+
+
 def test_one_batch_per_origin_shared_by_every_branch() -> None:
     stub = StubPredictor()
     frames = _frames()

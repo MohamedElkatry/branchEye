@@ -12,7 +12,9 @@ warns and runs without these candidates.
 
 Zero-shot, univariate: per origin, every branch's usable values up to that origin (the last CONTEXT_DAYS days; a day
 without a usable value is NaN, never 0 or filled: both models take missing values) go to the model in one batch;
-the median of its forecast is the point (baselines.finish: finite, >= 0, declared closures 0). The models' own
+the median of its forecast is the point by default, or the mean of its 9 quantiles 0.1..0.9 with
+BE_FORECAST_FOUNDATION_POINT=mean (off by default; an approximation of the mean, which the median under-forecasts on
+right-skewed sales) (baselines.finish: finite, >= 0, declared closures 0). The models' own
 quantiles are not used: published intervals stay conformal (intervals.py). No calendar covariates and no text
 steering (Chronos-3's text steering calls a hosted LLM: never used). Weights are downloaded once to the Hugging Face
 cache outside the repo; nothing is committed.
@@ -42,23 +44,38 @@ MODELS: dict[str, dict[str, str]] = {
     "chronos3": {"repo": "amazon/chronos-3-small", "revision": "807c03969daac1d7048aa2af2b7dadcee11d4747"},
     "tirex2": {"repo": "NX-AI/TiRex-2-fevbench", "revision": "acd6153b8ee2179f38cfd3cc4fd64a3c045a424f"},
 }
-TIREX_MEDIAN = 4  # TiRex-2 returns the quantiles 0.1 .. 0.9
+QUANTILES = (0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9)  # what TiRex-2 returns; Chronos-3 is asked for the same
+POINTS = ("median", "mean")
 
-Predictor = Callable[[list[np.ndarray], int], list[np.ndarray]]  # contexts -> one median path per context
+Predictor = Callable[[list[np.ndarray], int], list[np.ndarray]]  # contexts -> one point path per context
 
 
 def enabled(env: Mapping[str, str]) -> bool:
     return env.get("BE_FORECAST_FOUNDATION", "0") == "1"
 
 
-# OFF by default (CHANGELOG, engine 0.10.0)
+def point_method(env: Mapping[str, str]) -> str:
+    value = env.get("BE_FORECAST_FOUNDATION_POINT", "median")
+    if value not in POINTS:
+        raise ValueError(f"BE_FORECAST_FOUNDATION_POINT must be one of {POINTS}, not {value!r}")
+    return value
+
+
+def point_from_quantiles(q: np.ndarray, method: str) -> np.ndarray:
+    """One path from the quantiles (QUANTILES x horizon): the 0.5 quantile, or the mean of all of them."""
+    q = np.asarray(q, dtype=float)
+    return q[QUANTILES.index(0.5)] if method == "median" else q.mean(axis=0)
+
+
+# OFF by default (CHANGELOG, engine 0.10.0); the point: median by default (mean: CHANGELOG, engine 0.13.0)
 ENABLED = enabled(os.environ)
+POINT = point_method(os.environ)
 
 
 def config() -> dict[str, object] | bool:
     if not ENABLED:
         return False
-    return {"MODELS": MODELS, "CONTEXT_DAYS": CONTEXT_DAYS, "point": "median", "covariates": None}
+    return {"MODELS": MODELS, "CONTEXT_DAYS": CONTEXT_DAYS, "point": POINT, "covariates": None}
 
 
 def _chronos3() -> Predictor:
@@ -70,8 +87,9 @@ def _chronos3() -> Predictor:
     pipe = Chronos3Pipeline.from_pretrained(spec["repo"], revision=spec["revision"], device_map="cpu")
 
     def predict(contexts: list[np.ndarray], horizon: int) -> list[np.ndarray]:
-        q, _ = pipe.predict_quantiles(contexts, prediction_length=horizon, quantile_levels=[0.5])
-        return [np.asarray(x, dtype=float).reshape(-1, horizon, 1)[0, :, 0] for x in q]
+        q, _ = pipe.predict_quantiles(contexts, prediction_length=horizon, quantile_levels=list(QUANTILES))
+        paths = [np.asarray(x, dtype=float).reshape(-1, horizon, len(QUANTILES))[0] for x in q]  # horizon x Q
+        return [point_from_quantiles(p.T, POINT) for p in paths]
 
     return predict
 
@@ -91,7 +109,7 @@ def _tirex2() -> Predictor:
             for c in contexts
         ]  # fmt: skip
         out = model.forecast(ts, horizon, output_type="numpy")
-        return [np.asarray(o, dtype=float)[0, TIREX_MEDIAN, :] for o in out]
+        return [point_from_quantiles(np.asarray(o, dtype=float)[0], POINT) for o in out]  # Q x horizon
 
     return predict
 
