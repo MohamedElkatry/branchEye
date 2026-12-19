@@ -29,6 +29,16 @@ Three extra inputs, each behind its own switch (the accuracy bar decides, plan s
     BE_FORECAST_WEATHER=1          off by default. Four daily weather columns (weather.py) where the branch has
                                    weather (benchmarks only; .NET sends none); the forecast days' weather is
                                    whatever the caller supplies (the benchmark: observed, an upper bound)
+    BE_FORECAST_POOLED_HGROUPS=1   off by default (accuracy round 1). A second model per origin for days
+                                   1..SHORT_HORIZON, trained on those horizons only, with fresher same-weekday lags
+                                   SHORT_LAGS (lag 7 is known at the anchor only for h <= 7) and the mean of the
+                                   MEAN_DAYS days ending at the anchor (day - h) instead of the 14-day-back mean;
+                                   days SHORT_HORIZON+1..H come from the model above, unchanged
+    BE_FORECAST_POOLED_ROLLING=1   off by default (accuracy round 1). Four features as of the anchor: the mean and
+                                   the standard deviation of the last ROLL_DAYS calendar days (scaled), the mean of the
+                                   last MEAN_DAYS over the mean of the last ROLL_DAYS, and the mean of the last
+                                   SAME_WEEKDAY_WEEKS values of the day's weekday on or before the anchor (scaled)
+Every feature of a training row uses only values up to that row's anchor (day - h): the rule the forecast rows obey.
 The pooled model itself: BE_FORECAST_POOLED_LGBM, ON by default (0 turns it off). It is one more candidate in each
 branch's selection, through the same backtest and holdout gate (selection.py), so it is served only where it beats
 seasonal naive on the holdout (rule 7).
@@ -60,6 +70,10 @@ SCALE_DAYS = 28
 MIN_LAG = 14  # >= the horizon: every lag of a forecast day is known at the origin
 LAGS = (14, 21, 28, 35)
 MEAN_DAYS = 7
+SHORT_HORIZON = 7  # BE_FORECAST_POOLED_HGROUPS
+SHORT_LAGS = (7, 14, 21, 28)
+ROLL_DAYS = 28  # BE_FORECAST_POOLED_ROLLING
+SAME_WEEKDAY_WEEKS = 4
 WINDOW_DAYS = 365  # target days per branch per fit (the lags reach further back)
 HISTORY_DAYS = WINDOW_DAYS + 400  # history kept per branch: room for the Hijri year-ago lag and its 7-day mean
 HIJRI_HALF_WINDOW = 3
@@ -89,6 +103,11 @@ class PooledOptions:
     hijri_lag: bool = False
     distance: bool = False
     weather: bool = False  # weather.py: four daily weather columns, where the branch has weather
+    hgroups: bool = False  # a fresher-lag model for days 1..SHORT_HORIZON
+    rolling: bool = False  # rolling level, spread and same-weekday features as of the anchor
+
+
+ROUND1 = ("hgroups", "rolling")  # in the config only when on, so the default config hash is unchanged
 
 
 def _on(env: Mapping[str, str], name: str, default: str = "0") -> bool:
@@ -105,6 +124,8 @@ def options_from(env: Mapping[str, str]) -> PooledOptions:
         hijri_lag=_on(env, "BE_FORECAST_POOLED_HIJRI"),
         distance=_on(env, "BE_FORECAST_POOLED_DISTANCE"),
         weather=_on(env, "BE_FORECAST_WEATHER"),
+        hgroups=_on(env, "BE_FORECAST_POOLED_HGROUPS"),
+        rolling=_on(env, "BE_FORECAST_POOLED_ROLLING"),
     )
 
 
@@ -122,8 +143,15 @@ def config() -> dict[str, object] | bool:
 
 def settings() -> dict[str, object]:
     """Every setting a PooledLightGBM fit depends on (the orders x AOV candidate records them too, decompose.py)."""
+    options = {k: v for k, v in asdict(OPTIONS).items() if k not in ROUND1 or v}
+    extra: dict[str, object] = {}
+    if OPTIONS.hgroups:
+        extra |= {"SHORT_HORIZON": SHORT_HORIZON, "SHORT_LAGS": list(SHORT_LAGS)}
+    if OPTIONS.rolling:
+        extra |= {"ROLL_DAYS": ROLL_DAYS, "SAME_WEEKDAY_WEEKS": SAME_WEEKDAY_WEEKS}
     return {
-        "options": asdict(OPTIONS),
+        **extra,
+        "options": options,
         "SCALE_DAYS": SCALE_DAYS,
         "LAGS": list(LAGS),
         "MEAN_DAYS": MEAN_DAYS,
@@ -177,6 +205,17 @@ class _Design:
     value_features: np.ndarray  # divided by the anchor's scale per row
     plain_features: np.ndarray
     origin_pos: int
+    short_features: np.ndarray | None = None  # hgroups: lags SHORT_LAGS of the day (scaled per row)
+    mean_at: np.ndarray | None = None  # hgroups / rolling: the mean of the MEAN_DAYS days ending at each day
+    roll_at: np.ndarray | None = None  # rolling: (mean, std) of the ROLL_DAYS days ending at each day
+
+
+def _at(a: np.ndarray, pos: np.ndarray) -> np.ndarray:
+    """a[pos] (rows of a 1-D or 2-D array), NaN where pos < 0."""
+    out = np.full((len(pos), *a.shape[1:]), np.nan)
+    ok = pos >= 0
+    out[ok] = a[pos[ok]]
+    return out
 
 
 class PooledLightGBM:
@@ -216,8 +255,13 @@ class PooledLightGBM:
         if not todo:
             return
         X, y, preds = self._matrix(origin)
+        short = self._matrix(origin, short=True) if self.options.hgroups else None
         for objective in todo:
-            self._fits[(origin, objective)] = self._fit(objective, X, y, preds)
+            fit = self._fit(objective, X, y, preds)
+            if short is not None:  # days 1..SHORT_HORIZON from the fresher-lag model, where it has a forecast
+                near = self._fit(objective, *short)
+                fit = {b: np.concatenate([near[b], p[SHORT_HORIZON:]]) if b in near else p for b, p in fit.items()}
+            self._fits[(origin, objective)] = fit
 
     def points(self, branch_id: str, origin: pd.Timestamp, objective: str | None = None) -> np.ndarray:
         origin = pd.Timestamp(origin)
@@ -302,7 +346,8 @@ class PooledLightGBM:
         scale = rolled.reindex(rolled.index.union(days)).ffill().reindex(days).to_numpy(dtype=float, copy=True)
         scale[days > origin] = np.nan
         val_cols = [_shift(values, k) for k in LAGS]
-        val_cols.append(_shift(y.rolling(MEAN_DAYS, min_periods=4).mean().to_numpy(dtype=float), MIN_LAG))
+        mean_at = y.rolling(MEAN_DAYS, min_periods=4).mean().to_numpy(dtype=float)
+        val_cols.append(_shift(mean_at, MIN_LAG))
         plain = [days.day_of_week.to_numpy(dtype=float)]
         as_of = origin.date()
         calendar = cf.features_for(meta, days[0], days[-1], as_of=as_of, force=True)
@@ -321,7 +366,15 @@ class PooledLightGBM:
             plain += self._distance_columns(meta, days, as_of)
         if self.options.weather:
             plain += weather.columns_for(meta, days)
-        return _Design(days, values, scale, np.column_stack(val_cols), np.column_stack(plain), days.get_loc(origin))
+        d = _Design(days, values, scale, np.column_stack(val_cols), np.column_stack(plain), days.get_loc(origin))
+        if self.options.hgroups:
+            d.short_features = np.column_stack([_shift(values, k) for k in SHORT_LAGS])
+        if self.options.hgroups or self.options.rolling:
+            d.mean_at = mean_at
+        if self.options.rolling:
+            roll = y.rolling(ROLL_DAYS, min_periods=ROLL_DAYS // 2)
+            d.roll_at = np.column_stack([roll.mean().to_numpy(dtype=float), roll.std().to_numpy(dtype=float)])
+        return d
 
     def _distance_columns(self, meta: BranchMeta, days: pd.DatetimeIndex, as_of) -> list[np.ndarray]:
         nan = np.full(len(days), np.nan)
@@ -337,8 +390,12 @@ class PooledLightGBM:
             pay = list(_distances(days, f.index[f["payday"].to_numpy() == 1]))
         return [*eid, *pay]
 
-    def _matrix(self, origin: pd.Timestamp) -> tuple[np.ndarray, np.ndarray, dict[str, tuple[np.ndarray, float]]]:
-        """Training rows of every branch and the H prediction rows of each branch with a scale at the origin."""
+    def _matrix(
+        self, origin: pd.Timestamp, short: bool = False
+    ) -> tuple[np.ndarray, np.ndarray, dict[str, tuple[np.ndarray, float]]]:
+        """Training rows of every branch and the H prediction rows of each branch with a scale at the origin
+        (short: horizons 1..SHORT_HORIZON only, with the fresher-lag features)."""
+        horizons = range(1, (SHORT_HORIZON if short else self.horizon) + 1)
         xs, ys = [], []
         preds: dict[str, tuple[np.ndarray, float]] = {}
         first_target = origin - pd.Timedelta(days=WINDOW_DAYS - 1)
@@ -350,28 +407,44 @@ class PooledLightGBM:
             pos = np.arange(n)
             target_ok = (d.days <= origin) & (d.days >= first_target) & ~np.isnan(d.values)
             rows = []
-            for h in range(1, self.horizon + 1):
+            for h in horizons:
                 anchor = pos - h
                 sc = np.where(anchor >= 0, d.scale[np.maximum(anchor, 0)], np.nan)
                 ok = target_ok & (sc > 0)
                 if ok.any():
-                    xs.append(self._rows(d, pos[ok], sc[ok], h))
+                    xs.append(self._rows(d, pos[ok], sc[ok], h, short))
                     ys.append(d.values[ok] / sc[ok])
                 rows.append(d.origin_pos + h)
             s0 = d.scale[d.origin_pos]
             if np.isfinite(s0) and s0 > 0:
                 idx = np.array(rows)
-                rows_h = [self._rows(d, idx[[h - 1]], np.array([s0]), h) for h in range(1, self.horizon + 1)]
+                rows_h = [self._rows(d, idx[[h - 1]], np.array([s0]), h, short) for h in horizons]
                 preds[b] = (np.vstack(rows_h), s0)
         X = np.vstack(xs) if xs else np.empty((0, 0))
         y = np.concatenate(ys) if ys else np.empty(0)
         return X, y, preds
 
     @staticmethod
-    def _rows(d: _Design, idx: np.ndarray, sc: np.ndarray, h: int) -> np.ndarray:
-        return np.column_stack(
-            [np.full(len(idx), float(h)), d.plain_features[idx], d.value_features[idx] / sc[:, None]]
-        ).astype(np.float32)
+    def _rows(d: _Design, idx: np.ndarray, sc: np.ndarray, h: int, short: bool = False) -> np.ndarray:
+        """Feature rows of the days at idx forecast h days ahead; sc: each row's anchor scale. Day-indexed lags are
+        at least h days back; the anchor features are read at idx - h."""
+        anchor = idx - h
+        cols = [np.full(len(idx), float(h)), d.plain_features[idx]]
+        if short:
+            assert d.short_features is not None and d.mean_at is not None
+            cols += [d.short_features[idx] / sc[:, None], _at(d.mean_at, anchor) / sc]
+        else:
+            cols.append(d.value_features[idx] / sc[:, None])
+        if d.roll_at is not None and d.mean_at is not None:
+            roll = _at(d.roll_at, anchor)
+            first = -(-h // 7)  # the first same weekday on or before the anchor is `first` weeks back
+            same = np.column_stack([_at(d.values, idx - 7 * (first + k)) for k in range(SAME_WEEKDAY_WEEKS)])
+            n = (~np.isnan(same)).sum(axis=1)
+            wd = np.where(n > 0, np.nansum(same, axis=1) / np.maximum(n, 1), np.nan)
+            with np.errstate(invalid="ignore", divide="ignore"):
+                ratio = _at(d.mean_at, anchor) / roll[:, 0]
+            cols += [roll / sc[:, None], ratio, wd / sc]
+        return np.column_stack(cols).astype(np.float32)
 
     def _fit(
         self, objective: str, X: np.ndarray, y: np.ndarray, preds: dict[str, tuple[np.ndarray, float]]
@@ -388,5 +461,5 @@ class PooledLightGBM:
         model = lgb.LGBMRegressor(**params)
         model.fit(X, y, categorical_feature=[1])  # column 1: weekday
         names = list(preds)
-        out = np.asarray(model.predict(np.vstack([preds[b][0] for b in names]))).reshape(len(names), self.horizon)
+        out = np.asarray(model.predict(np.vstack([preds[b][0] for b in names]))).reshape(len(names), -1)
         return {b: out[i] * preds[b][1] for i, b in enumerate(names)}

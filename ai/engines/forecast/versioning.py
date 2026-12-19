@@ -22,6 +22,7 @@ from engines.forecast import (
     accuracy,
     backtest,
     bias,
+    blend,
     calendar_features,
     candidates,
     cold_start,
@@ -121,6 +122,7 @@ def config() -> dict[str, Any]:
         "pooled": pooled.config(),  # False when BE_FORECAST_POOLED_LGBM=0
         "foundation": foundation.config(),  # False unless BE_FORECAST_FOUNDATION=1
         "ensemble": ensemble.config(),  # False unless BE_FORECAST_ENSEMBLE=1
+        **({"blend": blend.config()} if blend.ENABLED else {}),  # only when on: default hash unchanged
         "bias": bias.config(),  # False unless BE_FORECAST_BIAS=1
         "orders_aov": decompose.config(),  # False unless BE_FORECAST_ORDERS_AOV=1
         "cold_start": cold_start.config(),  # False unless BE_FORECAST_COLD_START=1

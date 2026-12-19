@@ -244,15 +244,20 @@ def _set_pool(
     stores, with the fits made earlier (a foundation model is loaded in a worker only for an origin that was not
     fitted first). `orders`: the stores' orders frames, only when the orders x AOV candidate is on."""
     decompose, foundation, pooled = (_optional_module(n) for n in ("decompose", "foundation", "pooled"))
+    blend = _optional_module("blend")
 
     _POOLS.clear()
     if pooled.ENABLED:
         _POOLS.append(pooled.PooledLightGBM(frames, metas))
         _POOLS[-1].preload(fits or {})
-    if foundation.ENABLED:
+    if foundation.ENABLED or blend.ENABLED:
+        members = []
         for name in foundation.MODELS:
-            _POOLS.append(foundation.FoundationForecasts(name, frames, metas, load=False))  # never torch in a worker
-            _POOLS[-1].preload({k: v for k, v in (foundation_fits or {}).items() if k[1] == name})
+            members.append(foundation.FoundationForecasts(name, frames, metas, load=False))  # never torch in a worker
+            members[-1].preload({k: v for k, v in (foundation_fits or {}).items() if k[1] == name})
+        _POOLS.extend(members if foundation.ENABLED else [])
+        if blend.ENABLED and pooled.ENABLED:
+            _POOLS.append(blend.BlendForecasts(_POOLS[0], members))
     if decompose.ENABLED and orders is not None:
         _POOLS.append(decompose.OrdersTimesAOV(orders, frames, metas))
         _POOLS[-1].preload(orders_fits or {})
@@ -362,6 +367,7 @@ def execute(name: str, part: Part, target: str, stores: list[str], processes: in
     """Each task carries its own store series, so workers never reload the dataset. With the pooled model on (step 7),
     every origin is fitted once first (in parallel) and the store-origin workers start with those fits."""
     decompose, foundation, pooled = (_optional_module(n) for n in ("decompose", "foundation", "pooled"))
+    use_foundation = foundation.ENABLED or _optional_module("blend").ENABLED  # the blend needs the foundation fits
 
     b = benchmark(name)
     series = store_series(b, target)
@@ -376,14 +382,14 @@ def execute(name: str, part: Part, target: str, stores: list[str], processes: in
     use_orders = decompose.ENABLED and target == "net_sales" and "orders" in b.daily.columns
     if decompose.ENABLED and not use_orders:
         print(f"orders x AOV is on but {name} has no net sales and orders: not run", flush=True)
-    if pooled.ENABLED or foundation.ENABLED or use_orders:
+    if pooled.ENABLED or use_foundation or use_orders:
         until = pd.Timestamp(max(t[2] for t in tasks))
         frames, metas = pool_inputs(name, series, stores, until)
         orders = pool_inputs(name, store_series(b, "orders"), stores, until)[0] if use_orders else None
         first = min(series[s].index.min() for s in stores).date()
         origins = pool_origins([t[2] for t in tasks], first)
         fits = fit_pool(pooled.NAME, partial(_set_pool, frames, metas), origins, processes) if pooled.ENABLED else {}
-        foundation_fits = fit_foundation(frames, metas, origins) if foundation.ENABLED else {}
+        foundation_fits = fit_foundation(frames, metas, origins) if use_foundation else {}
         orders_fits = (
             fit_pool(decompose.NAME, partial(_set_pool, frames, metas, orders=orders), origins, processes)
             if use_orders

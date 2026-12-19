@@ -52,9 +52,10 @@ from engines.forecast.closures import BranchMeta, apply_declared_closures, branc
 from engines.forecast.data_checks import branch_frame, check_branch, history_hash, trained_cutoff
 from engines.forecast.baselines import InsufficientHistory, ModelError
 from engines.forecast.models import CANDIDATES, SERVED_MODEL, ForecastModel
-from engines.forecast import accuracy, bias, cold_start, decompose, ensemble, explain, foundation, hourly, pooled
+from engines.forecast import accuracy, bias, blend, cold_start, decompose, ensemble, explain, foundation, hourly, pooled
 from engines.forecast.cold_start import ColdStart
 from engines.forecast.decompose import OrdersTimesAOV
+from engines.forecast.blend import BlendForecasts
 from engines.forecast.foundation import FoundationForecasts
 from engines.forecast.pooled import PooledLightGBM
 from engines.forecast.intervals import LEVEL as INTERVAL_LEVEL
@@ -222,6 +223,7 @@ class ForecastEngine(Engine):
     # models (BE_FORECAST_FOUNDATION, needs the foundation extra)
     use_pool: bool = pooled.ENABLED
     use_foundation: bool = foundation.ENABLED
+    use_blend: bool = blend.ENABLED  # round 1 (C): pooled x foundation 50/50 (BE_FORECAST_BLEND)
     use_orders_aov: bool = decompose.ENABLED  # step 5a: the orders x AOV candidate (BE_FORECAST_ORDERS_AOV)
     use_cold_start: bool = cold_start.ENABLED  # step 8: young branches (BE_FORECAST_COLD_START)
     use_hourly: bool = hourly.ENABLED  # step 9: hourly split, in-process only (BE_FORECAST_HOURLY)
@@ -341,10 +343,15 @@ class ForecastEngine(Engine):
         ids = sorted(ctx.marts.branch_daily["branch_id"].astype(str).unique())
         m = ctx.marts
         frames = {b: branch_frame(m.branch_daily, m.sales, b, TARGET, metas.get(b, BranchMeta())) for b in ids}
-        pools: list[PooledLightGBM | FoundationForecasts] = [PooledLightGBM(frames, metas)] if self.use_pool else []
-        if self.use_foundation:
+        pools: list[Any] = [PooledLightGBM(frames, metas)] if self.use_pool else []
+        if self.use_foundation or self.use_blend:
             if foundation.available():
-                pools += [FoundationForecasts(name, frames, metas) for name in foundation.MODELS]
+                members = [FoundationForecasts(name, frames, metas) for name in foundation.MODELS]
+                pools += members if self.use_foundation else []
+                if self.use_blend and self.use_pool:
+                    pools.append(BlendForecasts(pools[0], members))
+                elif self.use_blend:
+                    warnings.append("blend switched on but the pooled model is off: not used")
             else:
                 warnings.append("foundation models switched on but the foundation extra is not installed: not used")
         if self.use_orders_aov:
