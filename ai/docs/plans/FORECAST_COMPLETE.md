@@ -535,5 +535,7 @@ Split in two, because only the second half changes what .NET receives:
 11. 19 Dec 2026 (engine 0.13.0): CI fixed (pip-audit on CPU torch; no ML = nothing published). Foundation re-measured
     with a mean-of-quantiles point: dev, public benchmark, not client accuracy, Sandwich rel. MASE 0.8516 → 0.8194,
     better on the second benchmark too but bias worse there: **off, decision for Mohamed**. Then weather, steps 6, 8,
-    9, 10, 11 behind switches (off), and step 12 (CHANGELOG).
+    9, 10, 11 behind switches (off; weekday intervals on, Mohamed). Step 12: frozen test once per key; Sandwich test
+    rel. MASE 0.8478 (v0.7.1) → 0.8349, 9 of 11 final checks pass (bias −5.7% and week totals fail), second benchmark
+    all pass: `docs/review/FORECAST_REPORT.md`. 5b held (.NET).
 

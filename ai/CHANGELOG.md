@@ -4,6 +4,18 @@ Changes to `.NET`-facing contracts are recorded separately in `docs/dotnet/CONTR
 
 ## Unreleased (branch `ai/main`)
 
+### Step 12: frozen test window, final suite, report (`docs/review/FORECAST_REPORT.md`)
+- Each frozen key in `eval/benchmarks/test_freeze.json` (v0.7.1 before, `0.13.0-c0ceb7a2-500703a6` after) ran once
+  per dataset: `python -m eval.forecast_benchmark run --dataset <name> --part test --final`, then
+  `python -m eval.final_suite` (results in git-ignored `data/external/results/final/`).
+- Sandwich test window, **public benchmark, not client accuracy**: relative MASE vs seasonal naive 0.8478 (v0.7.1) to
+  0.8349 (0.13.0), WAPE 14.43 to 14.18, bias -5.85% to -5.69%, 80% coverage 0.724, intervals on every day (57%
+  before). Final suite: 9 of 11 checks pass. **Two fail:** |bias| above 5%, a level shift both engines miss, and
+  week totals worse than seasonal naive's (branch 1.16, chain 1.29). Day-level chain and branch both beat it. Not
+  tuned: the window is spent (rule 7).
+- Second benchmark: every check passes (no figures published).
+- Leakage: rows inside their windows (L1), and a live re-run with post-origin data x10 leaves forecasts unchanged (L2).
+
 ### Step 9 hourly split, proof: beats seasonal naive on every trading hour; **off** (no contract yet)
 - `python -m eval.hourly_proof --daily sandwich_dev_net_sales_0.11.0-77daf9bc-9601c5b4` (Sandwich dev windows,
   **public benchmark, not client accuracy**; the daily point is the 0.11.0 default engine's, which 0.13.0
