@@ -33,6 +33,11 @@ Accuracy round 2 (B), BE_FORECAST_INTERVALS_SERVED=1 (off by default): the calib
 validate them are the FINAL served points, not the selected model's raw points: with the bias correction on, each row's
 forecast is multiplied by the factor bias.py gives at that row's own origin (from rows known there), as the live point
 is. Same keys (horizon or week x weekday), level and acceptance; the live points are unchanged.
+
+Accuracy round 2 (B2), BE_FORECAST_INTERVALS_CALIBRATION_LEVEL (default LEVEL): the conformal rank of the normal-day
+and event quantiles. The calibration folds sit before the selection origins, so on the development benchmarks the
+80% intervals covered a little less than 80% of later days; a rank fixed slightly above LEVEL corrects that. The
+published `interval_level`, the acceptance band and the rolling check stay LEVEL +/- TOLERANCE.
 """
 
 from __future__ import annotations
@@ -85,6 +90,19 @@ SERVED = served_enabled(os.environ)
 Adjust = Callable[[pd.DataFrame], pd.DataFrame]  # backtest rows -> the same rows with the served forecast
 
 
+def calibration_level(env: Mapping[str, str]) -> float:
+    """Round 2 (B2): the conformal rank used for the 80% intervals (BE_FORECAST_INTERVALS_CALIBRATION_LEVEL; default
+    LEVEL). The published level, the acceptance band and the rolling check stay at LEVEL +/- TOLERANCE."""
+    value = float(env.get("BE_FORECAST_INTERVALS_CALIBRATION_LEVEL", LEVEL))
+    if not LEVEL <= value < LOW_HISTORY_LEVEL:
+        raise ValueError(f"BE_FORECAST_INTERVALS_CALIBRATION_LEVEL must be in [{LEVEL}, {LOW_HISTORY_LEVEL})")
+    return value
+
+
+# LEVEL by default (accuracy round 2, CHANGELOG)
+CALIBRATION_LEVEL = calibration_level(os.environ)
+
+
 def config() -> dict[str, object]:
     """For the config hash: exactly the 0.12.0 settings when the switch is off (BE_FORECAST_INTERVALS_WEEKDAY=0)."""
     out: dict[str, object] = {
@@ -98,6 +116,8 @@ def config() -> dict[str, object]:
         }  # fmt: skip
     if SERVED:
         out["SERVED"] = True  # round 2 (B): only when on, so the default hash is unchanged
+    if CALIBRATION_LEVEL != LEVEL:
+        out["CALIBRATION_LEVEL"] = CALIBRATION_LEVEL  # round 2 (B2), likewise
     return out
 
 
@@ -175,7 +195,7 @@ def calibrate(
     quantiles = []
     for h in range(1, plan.horizon + 1):
         s = scores.loc[scores["horizon"] == h, "score"].tolist()
-        qh = conformal_quantile(s)
+        qh = conformal_quantile(s, CALIBRATION_LEVEL)
         quantiles.append(
             ForecastHorizonQuantile(horizon_days=h, n=len(s), quantile=None if qh is None else round(qh, 4))
         )
@@ -229,9 +249,12 @@ Lookups = tuple[dict[float, tuple[dict, dict]], dict[str, tuple[float | None, in
 
 def lookups(scores: pd.DataFrame) -> Lookups:
     """The quantile tables of the calibration scores: normal keys at both levels, and event segments."""
-    tables = {level: _normal_lookup(scores, level) for level in (LEVEL, LOW_HISTORY_LEVEL)}
+    tables = {
+        level: _normal_lookup(scores, CALIBRATION_LEVEL if level == LEVEL else level)
+        for level in (LEVEL, LOW_HISTORY_LEVEL)
+    }
     events = {
-        seg: (conformal_quantile(g["score"].tolist()), len(g))
+        seg: (conformal_quantile(g["score"].tolist(), CALIBRATION_LEVEL), len(g))
         for seg, g in scores[scores["segment"] != "normal"].groupby("segment")
         if len(g) >= EVENT_MIN_SCORES
     }

@@ -112,3 +112,22 @@ def test_engine_runs_with_each_round_2_switch(snapshot, monkeypatch: pytest.Monk
     assert served
     if switch == "thief":
         assert any("weekly reconciliation" in (b["selection"] or {}).get("reason", "") for b in served)
+
+
+def test_calibration_level_defaults_to_the_published_level_and_only_widens(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert intervals.calibration_level({}) == intervals.LEVEL
+    assert intervals.calibration_level({"BE_FORECAST_INTERVALS_CALIBRATION_LEVEL": "0.81"}) == 0.81
+    for bad in ("0.7", "0.95"):
+        with pytest.raises(ValueError):
+            intervals.calibration_level({"BE_FORECAST_INTERVALS_CALIBRATION_LEVEL": bad})
+    rng = np.random.default_rng(0)
+    scores = pd.DataFrame(
+        {"horizon": np.tile(np.arange(1, 15), 30), "segment": "normal", "score": rng.uniform(0, 1, 420)}
+    )
+    scores["date"] = pd.Timestamp("2024-01-01") + pd.to_timedelta(scores.index % 70, unit="D")
+    days = pd.DataFrame({"horizon": [1, 8], "date": pd.to_datetime(["2024-03-04", "2024-03-11"]), "segment": "normal"})
+    base = intervals.weekday_quantiles(scores, days)["quantile"]
+    monkeypatch.setattr(intervals, "CALIBRATION_LEVEL", 0.81)
+    wider = intervals.weekday_quantiles(scores, days)["quantile"]
+    assert (wider >= base).all() and (wider > base).any()
+    assert intervals.config()["CALIBRATION_LEVEL"] == 0.81
