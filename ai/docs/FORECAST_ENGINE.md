@@ -254,6 +254,31 @@ closed weekday.
   values of net_sales / orders, days with orders > 0 only). Point in time, the same gate as every candidate. A tenant
   without orders gets a warning, and the candidate is skipped. Publishing orders and AOV as their own results is step
   5b (C-002). Results and why it stays off: CHANGELOG (engine 0.12.0).
+- **Foundation point (engine 0.13.0), off by default** (`BE_FORECAST_FOUNDATION_POINT=mean`, with
+  `BE_FORECAST_FOUNDATION=1`): the mean of the 9 quantiles 0.1..0.9 instead of the median. Best rel. MASE of the
+  foundation variants on both public benchmarks, bias still worse on the second: off (Mohamed, 19 Dec). CHANGELOG.
+- **Weather (engine 0.13.0), off by default** (`engines/forecast/weather.py`, `BE_FORECAST_WEATHER=1`): four daily
+  weather columns for the pooled model from `BranchMeta.weather` (benchmarks only; .NET sends none). No gain on
+  Sandwich even with the observed weather (an upper bound). CHANGELOG.
+- **Cold start (step 8, engine 0.13.0), off by default** (`engines/forecast/cold_start.py`, `BE_FORECAST_COLD_START=1`):
+  a `short_history` branch (14 to 55 usable days) can get its own level x the median weekday profile of the tenant's
+  other branches, served only where a tenant gate (the method replayed on other branches cut to the same length)
+  beats seasonal naive. Model `cold_start_profile`, status `short_history`, no intervals. Proof:
+  `python -m eval.cold_start_proof --dataset <d>`; it helps only the youngest branches (CHANGELOG).
+- **Hourly split (step 9, engine 0.13.0), off by default** (`engines/forecast/hourly.py`, `BE_FORECAST_HOURLY=1`):
+  daily point x the branch's hour shares over its last 8 same-weekday usable days (fallback all normal days);
+  Ramadan and Eid only from the branch's own such days, otherwise no split with the reason. In-process only
+  (`EngineOutput.data["hourly"]`) until `hourly_points` (C-004). Proof: `python -m eval.hourly_proof`.
+- **Live accuracy (step 10, engine 0.13.0), off by default** (`engines/forecast/accuracy.py`,
+  `BE_FORECAST_ACCURACY=1`): scores the forecasts published before the run (read through `RunContext.results_reader`,
+  the .NET client's `published_results`; the mock serves it, C-006 pending) on usable days only, with scale and
+  seasonal naive from each forecast's own history; summaries per branch, horizon bucket and segment; drift alerts
+  (relative MASE above 1 over 28 days, now and a week ago, or coverage outside 70-90%) as `forecast_drift` signals
+  with i18n keys. Nothing new is posted to .NET (C-005 pending).
+- **Explanations (step 11, engine 0.13.0), off by default** (`engines/forecast/explain.py`, `BE_FORECAST_EXPLAIN=1`):
+  per served branch, from code only: model, decision and reason; accuracy to date (live, else backtest holdout,
+  labelled); per day the range and the calendar drivers with their past effect at that branch (unknown, never 0,
+  without a past occurrence); i18n keys with ar / en templates. In-process only (C-007 pending).
 - **Deterministic:** fixed search spaces chosen by AIC; LightGBM with a fixed seed, one thread,
   `deterministic=True`.
 - **Cleaning (step 2b, off by default):** with `BE_FORECAST_CLEANING=1`, three kinds of day are flagged from canonical values and earlier days only, and left out of training:
@@ -358,7 +383,17 @@ The multi-POS demo tenant has 28 days per branch: no backtest, so seasonal naive
 - **No LLM:** the forecast is computed with no language model. A test checks that importing the pipeline loads
   no LLM package and that no forecast module imports the agent.
 
-## F4 prediction intervals (`engines/forecast/intervals.py`, method `split_conformal_relative.v1`)
+## F4 prediction intervals (`engines/forecast/intervals.py`)
+
+**Since engine 0.13.0 the default is `split_conformal_weekday.v2`** (step 6, `BE_FORECAST_INTERVALS_WEEKDAY`, on;
+`=0` restores v1 below). The same calibration folds and relative scores, but keyed by (forecast week 1 or 2,
+weekday), because a live horizon falls on a fixed weekday; an event segment (holiday week, Ramadan, Eid) gets its
+own key with at least 20 scores, else `low_history` (its normal key at 95%: wider, never narrower; named in the
+reason, left out of the coverage figure). Accepted after a rolling check on every backtest row of the served model
+(none is a calibration row): coverage 70-90% and every weekday with 20+ rows at 60% or more. Same contract fields:
+`quantiles` lists the quantile each live horizon gets. Dev results: CHANGELOG (engine 0.13.0).
+
+v1, `split_conformal_relative.v1` (`BE_FORECAST_INTERVALS_WEEKDAY=0`):
 
 For the model each branch actually serves:
 

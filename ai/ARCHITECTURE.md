@@ -125,6 +125,7 @@ Tenant (العميل)                       مثال: demo-multi-pos
 
 - **Orchestrator** (`connect/orchestrator.py`): بيرتب الـ engines بالـ dependencies (graphlib)، بيعمل skip لو الداتا أو الـ dependency ناقصة، وفشل engine مبيوقفش الباقي.
 - **Signal Store** (`connect/signal_store.py`): كل engine بيكتب **Signals** بنفس الشكل (`contracts/signals.py`). أي حد يقدر يقرا بالـ branch / product / item / الفترة. SQLite دلوقتي، Postgres بعدين.
+- **Results reader** (`RunContext.results_reader`, engine 0.13.0): الـ orchestrator بيدي الـ engines نفس الـ .NET client اللي بينشر، للقراية بس (`published_results(kind)`). بيستخدمه live accuracy في الـ forecast (`BE_FORECAST_ACCURACY`، مقفول) عشان يقرا التوقعات اللي اتنشرت قبل كده؛ الـ endpoint ده لسه مستني .NET (C-006)، والـ mock بيخدمه.
 - **Insight Builder** (`connect/insight_builder.py`): rules بتدمج signals مرتبطة في insight واحد. مثال جاهز: `waste_spike` + `over_ordering` لنفس الفرع ونفس الفترة → insight واحد "الهالك زاد بسبب over-ordering، قلّل الطلب بـ N" (N جاية من الـ inventory engine).
 
 أهم الروابط اللي بتحسّن النتايج:
