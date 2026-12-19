@@ -4,6 +4,28 @@ Changes to `.NET`-facing contracts are recorded separately in `docs/dotnet/CONTR
 
 ## Unreleased (branch `ai/main`)
 
+### Step 8 cold start, proof: helps only the youngest branches, stays **off**
+- `python -m eval.cold_start_proof --dataset sandwich` (dev windows, **public benchmark, not client accuracy**): each
+  store treated as if it had opened K days before each dev origin, the other stores with their history. Error ratio
+  vs the weekday mean of the K days (the plan's simple alternative; below 1 = better; 95% store bootstrap), and vs
+  seasonal naive:
+
+| K days | cold start WAPE | weekday mean WAPE | ratio vs weekday mean | ratio vs seasonal naive |
+|---|---|---|---|---|
+| 7 | 14.77 | 15.72 | 0.940 [0.873, 1.015] | 0.940 |
+| 14 | 14.78 | 14.40 | 1.026 [0.950, 1.108] | 0.916 |
+| 28 | 14.63 | 13.55 | 1.079 [1.006, 1.154] | 0.906 |
+| 42 | 14.63 | 13.41 | 1.090 [1.013, 1.173] | 0.906 |
+
+- Second benchmark (no numbers published): the same pattern, better than the weekday mean at 7 and 14 days (both
+  bootstrap ranges below 1), worse from 28 days; better than seasonal naive at every length.
+- Verdict against the plan's acceptance ("beats the simple alternative at 14 days and more, or say from which day"):
+  it beats it only up to 7 days on Sandwich and 14 on the second benchmark, and loses from 28 days on both. It
+  always beats seasonal naive, which is what the engine's tenant gate compares it with, so with the switch on it
+  could replace seasonal naive where the weekday mean would have been better. **Off.** Worth doing next, if wanted:
+  gate it against the best baseline instead of seasonal naive, and serve branches with 7 to 13 days (today
+  excluded: Mohamed's decision).
+
 ### Weather (Sandwich Part II, NOAA hourly readings): built, **off**; no gain even as an upper bound
 - `engines/forecast/weather.py` (`BE_FORECAST_WEATHER=1`): four daily columns for the pooled LightGBM (max temperature
   6-21h, its gap to the previous 28 days, precipitation, wet hours; NOAA trace = a wet hour with 0 amount; a day
