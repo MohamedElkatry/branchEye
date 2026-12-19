@@ -147,12 +147,21 @@ class FoundationForecasts:
         self.name, self.frames, self.metas, self.horizon = name, dict(frames), dict(metas), horizon
         self._predictor = predictor
         self.load, self.misses = load, 0
+        self.error: str | None = None  # the first load or predict failure; the model is then never tried again
         self._fits: dict[tuple[pd.Timestamp, str], dict[str, np.ndarray]] = {}
 
     def _predict(self) -> Predictor:
         if self._predictor is None:
-            self._predictor = LOADERS[self.name]()
+            try:
+                self._predictor = LOADERS[self.name]()
+            except Exception as exc:  # weights missing or corrupt, torch errors: the candidate fails, the run goes on
+                self._fail(f"could not be loaded: {type(exc).__name__}: {exc}")
+        assert self._predictor is not None
         return self._predictor
+
+    def _fail(self, why: str) -> None:
+        self.error = f"{self.name} {why}"
+        raise ModelError(self.error)
 
     def fitted(self) -> dict[tuple[pd.Timestamp, str], dict[str, np.ndarray]]:
         return self._fits
@@ -179,11 +188,21 @@ class FoundationForecasts:
             if c is not None:
                 ids.append(b)
                 contexts.append(c)
-        paths = self._predict()(contexts, self.horizon) if contexts else []
+        paths = self._run(contexts) if contexts else []
         self._fits[(origin, self.name)] = {b: p for b, p in zip(ids, paths, strict=True) if np.isfinite(p).all()}
+
+    def _run(self, contexts: list[np.ndarray]) -> list[np.ndarray]:
+        predict = self._predict()
+        try:
+            return predict(contexts, self.horizon)
+        except Exception as exc:  # a failing forecast call is a failed candidate, never a failed run
+            self._fail(f"failed to forecast: {type(exc).__name__}: {exc}")
+            raise  # pragma: no cover - _fail always raises
 
     def points(self, branch_id: str, origin: pd.Timestamp) -> np.ndarray:
         origin = pd.Timestamp(origin)
+        if self.error is not None:
+            raise ModelError(self.error)
         if (origin, self.name) not in self._fits:
             if not self.load:
                 self.misses += 1

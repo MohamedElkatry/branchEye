@@ -377,6 +377,7 @@ class ForecastEngine(Engine):
         m = ctx.marts
         frames = {b: branch_frame(m.branch_daily, m.sales, b, TARGET, metas.get(b, BranchMeta())) for b in ids}
         pools: list[Any] = [PooledLightGBM(frames, metas)] if self.use_pool else []
+        members: list[FoundationForecasts] = []
         if self.use_foundation or self.use_blend:
             if foundation.available():
                 members = [FoundationForecasts(name, frames, metas) for name in foundation.MODELS]
@@ -402,6 +403,8 @@ class ForecastEngine(Engine):
             branches.append(branch)
             points += pts
             warnings += notes
+        # a foundation model that failed to load or forecast was a failed candidate everywhere: said once, by name
+        warnings += [f"{m.error}; {m.name} not used in this run" for m in members if m.error]
 
         if not points:
             return EngineOutput(
