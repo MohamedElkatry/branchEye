@@ -19,9 +19,9 @@ def _rows(forecasts: dict[str, float], origins: int = 10, actual: float = 100.0)
     return pd.DataFrame(rows, columns=COLUMNS)
 
 
-def test_off_by_default() -> None:
-    assert bias.enabled({}) is False
-    assert bias.enabled({"BE_FORECAST_BIAS": "1"}) is True
+def test_on_by_default_since_0_14_0() -> None:
+    assert bias.enabled({}) is True
+    assert bias.enabled({"BE_FORECAST_BIAS": "0"}) is False
 
 
 def test_factor_is_shrunk_toward_one_and_uses_only_the_served_model() -> None:
@@ -70,6 +70,7 @@ def test_engine_applies_the_factor_to_the_served_point(snapshot, monkeypatch: py
     def run() -> dict:
         return ForecastEngine().run(RunContext(run_id="r", snapshot=snapshot, outputs={})).result
 
+    monkeypatch.setattr(bias, "ENABLED", False)
     off = run()
     monkeypatch.setattr(bias, "ENABLED", True)
     on = run()

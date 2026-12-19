@@ -28,13 +28,18 @@ Step 6, per day class (BE_FORECAST_INTERVALS_WEEKDAY, ON by default since engine
     contract            unchanged: `quantiles` lists the quantile each live horizon gets (its key's), `method` is
                         METHOD_WEEKDAY, holdout_points / holdout_coverage are the rolling check's, and the reason
                         names the low_history horizons
+
+Accuracy round 2 (B), BE_FORECAST_INTERVALS_SERVED=1 (off by default): the calibration scores and the rows that
+validate them are the FINAL served points, not the selected model's raw points: with the bias correction on, each row's
+forecast is multiplied by the factor bias.py gives at that row's own origin (from rows known there), as the live point
+is. Same keys (horizon or week x weekday), level and acceptance; the live points are unchanged.
 """
 
 from __future__ import annotations
 
 import math
 import os
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Any
 
 import numpy as np
@@ -70,6 +75,16 @@ def weekday_enabled(env: Mapping[str, str]) -> bool:
 WEEKDAY = weekday_enabled(os.environ)
 
 
+def served_enabled(env: Mapping[str, str]) -> bool:
+    return env.get("BE_FORECAST_INTERVALS_SERVED", "0") == "1"
+
+
+# OFF by default (accuracy round 2, CHANGELOG)
+SERVED = served_enabled(os.environ)
+
+Adjust = Callable[[pd.DataFrame], pd.DataFrame]  # backtest rows -> the same rows with the served forecast
+
+
 def config() -> dict[str, object]:
     """For the config hash: exactly the 0.12.0 settings when the switch is off (BE_FORECAST_INTERVALS_WEEKDAY=0)."""
     out: dict[str, object] = {
@@ -81,6 +96,8 @@ def config() -> dict[str, object]:
             for k in ("METHOD_WEEKDAY", "LOW_HISTORY_LEVEL", "EVENT_MIN_SCORES", "MIN_WEEKDAY_ROWS",
                       "MIN_WEEKDAY_COVERAGE")
         }  # fmt: skip
+    if SERVED:
+        out["SERVED"] = True  # round 2 (B): only when on, so the default hash is unchanged
     return out
 
 
@@ -139,12 +156,17 @@ def calibrate(
     first: pd.Timestamp,
     errors: pd.DataFrame,
     cutoff: pd.Timestamp | None = None,
+    adjust: Adjust | None = None,
 ) -> tuple[ForecastIntervals, dict[int, float]]:
     """Calibrate the served model on its calibration folds, validate on its backtest holdout rows (`errors`).
     Returns the report and the per-horizon quantiles to apply (empty unless accepted). With WEEKDAY on and the
-    live forecast's `cutoff`: per day class, validated by the rolling check (step 6)."""
+    live forecast's `cutoff`: per day class, validated by the rolling check (step 6). `adjust` (round 2, B): maps
+    the calibration and validation rows to the final served points."""
     origins = calibration_origins(plan, first)
     cal = score_origins(frame, meta, [model], (("calibration", origins),), plan.horizon)
+    if adjust is not None:
+        cal = adjust(cal)
+        errors = adjust(errors[errors["method"] == model.name])
     scores = relative_scores(cal)
     if WEEKDAY and cutoff is not None:
         folds = int(cal["origin"].nunique()) if not cal.empty else 0  # origins actually scored, as below

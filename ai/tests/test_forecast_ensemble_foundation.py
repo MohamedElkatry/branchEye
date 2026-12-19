@@ -58,18 +58,20 @@ class StubPredictor:
 
 
 # ---------------------------------------------------------------- foundation
-def test_foundation_off_by_default_and_pinned() -> None:
-    assert fd.enabled({}) is False and fd.enabled({"BE_FORECAST_FOUNDATION": "1"}) is True
+def test_foundation_on_by_default_since_0_14_0_and_pinned(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert fd.enabled({}) is True and fd.enabled({"BE_FORECAST_FOUNDATION": "0"}) is False
+    monkeypatch.setattr(fd, "ENABLED", False)
     assert fd.config() is False
     assert set(fd.MODELS) == {"chronos3", "tirex2"}
     assert all(len(m["revision"]) == 40 for m in fd.MODELS.values())  # weights pinned to a revision
     assert fd.MODELS["tirex2"]["repo"].endswith("fevbench")  # the checkpoint that never saw Recruit
 
 
-def test_point_is_the_median_by_default_or_the_mean_of_the_quantiles() -> None:
-    """BE_FORECAST_FOUNDATION_POINT: median (q0.5, the 0.10.0 behaviour) or the mean of the 9 quantiles 0.1..0.9."""
-    assert fd.point_method({}) == "median"
-    assert fd.point_method({"BE_FORECAST_FOUNDATION_POINT": "mean"}) == "mean"
+def test_point_is_the_mean_of_the_quantiles_by_default_or_the_median() -> None:
+    """BE_FORECAST_FOUNDATION_POINT: the mean of the 9 quantiles 0.1..0.9 (default since 0.14.0) or the median (q0.5,
+    the 0.10.0 behaviour)."""
+    assert fd.point_method({}) == "mean"
+    assert fd.point_method({"BE_FORECAST_FOUNDATION_POINT": "median"}) == "median"
     with pytest.raises(ValueError, match="BE_FORECAST_FOUNDATION_POINT"):
         fd.point_method({"BE_FORECAST_FOUNDATION_POINT": "p90"})
     assert fd.QUANTILES == (0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9)

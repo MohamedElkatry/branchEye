@@ -4,6 +4,21 @@ Changes to `.NET`-facing contracts are recorded separately in `docs/dotnet/CONTR
 
 ## Unreleased (branch `ai/main`)
 
+### Engine 0.14.0: foundation models (mean point) and the bias correction on by default (Mohamed, 19 Dec 2026)
+- Defaults now `BE_FORECAST_FOUNDATION=1`, `BE_FORECAST_FOUNDATION_POINT=mean`, `BE_FORECAST_BIAS=1`: round 1's B,
+  the best single change on Sandwich and better on the second benchmark with |bias| within 0.5 points (table below:
+  Sandwich dev rel. MASE 0.8516 → 0.8224, WAPE 13.87 → 13.35, bias +2.03 → +1.02, weekly WAPE vs seasonal naive
+  1.018 → 0.942, 80% coverage 0.761 → 0.777; **public benchmark, not client accuracy**). Config hash `5ee897b8`, the
+  same rules as round 1's B run. `BE_FORECAST_FOUNDATION=0`, `BE_FORECAST_FOUNDATION_POINT=median`,
+  `BE_FORECAST_BIAS=0` restore 0.13.0.
+- Round 1's B + C + D does not beat B on Sandwich (0.8301 vs 0.8224), so B alone is the new baseline.
+- Offline in the image, checked: `docker build` (default `INSTALL_FOUNDATION=true`) loads and forecasts with both
+  models under `HF_HUB_OFFLINE=1`, and `docker run --network none ... scripts.container_smoke --in-container` passes,
+  with foundation on, available, mean point and bias on. No Docker change.
+- Without the `foundation` extra (CI) the engine warns and runs without the two candidates, as before. The test suite
+  turns foundation and the bias correction off for the engine tests (`tests/conftest.py`), like the pooled model,
+  and tests them in their own files.
+
 ### Accuracy round 1: three changes pass the bar, nothing turned on (decision for Mohamed)
 Aimed at the two Sandwich test failures (bias −5.7%, week totals worse than seasonal naive). Dev windows only, one
 benchmark at a time; the frozen test was not rerun. Bar: beat 0.13.0 on both benchmarks in rel. MASE and WAPE, with

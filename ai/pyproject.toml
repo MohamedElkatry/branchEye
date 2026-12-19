@@ -25,7 +25,8 @@ dependencies = [
 ml = ["statsmodels>=0.14", "lightgbm>=4.3", "scikit-learn>=1.4"]
 anthropic = ["anthropic>=2.20"]   # optional paid adapter (clients/anthropic_llm.py)
 # forecast step 7b: zero-shot foundation models on CPU (Apache 2.0; weights from Hugging Face, revision pinned in
-# engines/forecast/foundation.py). Not in the production image or CI; the engine runs without it.
+# engines/forecast/foundation.py). In the default image with its weights (on by default since engine 0.14.0); not
+# in CI, where the engine runs without it.
 foundation = ["chronos-forecasting>=3.0", "tirex-2>=0.5", "torch>=2.4"]
 # ruff pinned: CI and local formatting must match. httpx2 is imported directly by tests/test_anthropic_llm.py (F-03).
 dev = [

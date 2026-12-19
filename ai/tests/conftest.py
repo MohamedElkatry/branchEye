@@ -57,10 +57,14 @@ pytest_plugins = ["tests.skip_guard"]
 
 @pytest.fixture(scope="session", autouse=True)
 def _no_pooled_model():
-    """The engine tests pin the per-branch candidates they check; the pooled model (step 7, on by default) is tested
-    on its own in test_forecast_pooled.py, and through the engine where a test sets use_pool back to True. Session
-    scoped, so module-scoped engine outputs are built the same way."""
-    saved = ForecastEngine.use_pool, ForecastEngine.use_foundation
+    """The engine tests pin the per-branch candidates they check; the pooled model (step 7, on by default), the
+    foundation models and the bias correction (on by default since 0.14.0) are tested in their own files, and through
+    the engine where a test turns them back on. Session scoped, so module-scoped engine outputs are built the same
+    way."""
+    from engines.forecast import bias
+
+    saved = ForecastEngine.use_pool, ForecastEngine.use_foundation, bias.ENABLED
     ForecastEngine.use_pool = ForecastEngine.use_foundation = False
+    bias.ENABLED = False  # on by default since 0.14.0; test_forecast_bias.py turns it on where it checks it
     yield
-    ForecastEngine.use_pool, ForecastEngine.use_foundation = saved
+    ForecastEngine.use_pool, ForecastEngine.use_foundation, bias.ENABLED = saved

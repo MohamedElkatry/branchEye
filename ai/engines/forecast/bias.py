@@ -30,10 +30,11 @@ CAP = 0.10
 
 
 def enabled(env: Mapping[str, str]) -> bool:
-    return env.get("BE_FORECAST_BIAS", "0") == "1"
+    return env.get("BE_FORECAST_BIAS", "1") == "1"
 
 
-# OFF by default (CHANGELOG, engine 0.11.0)
+# ON by default since engine 0.14.0 (Mohamed, 19 Dec 2026, with the foundation models; added off in 0.11.0;
+# CHANGELOG). BE_FORECAST_BIAS=0 restores 0.13.0.
 ENABLED = enabled(os.environ)
 
 

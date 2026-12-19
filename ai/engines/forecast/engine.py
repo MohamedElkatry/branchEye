@@ -52,12 +52,25 @@ from engines.forecast.closures import BranchMeta, apply_declared_closures, branc
 from engines.forecast.data_checks import branch_frame, check_branch, history_hash, trained_cutoff
 from engines.forecast.baselines import InsufficientHistory, ModelError
 from engines.forecast.models import CANDIDATES, SERVED_MODEL, ForecastModel
-from engines.forecast import accuracy, bias, blend, cold_start, decompose, ensemble, explain, foundation, hourly, pooled
+from engines.forecast import (
+    accuracy,
+    bias,
+    blend,
+    cold_start,
+    decompose,
+    ensemble,
+    explain,
+    foundation,
+    hourly,
+    pooled,
+    thief,
+)
 from engines.forecast.cold_start import ColdStart
 from engines.forecast.decompose import OrdersTimesAOV
 from engines.forecast.blend import BlendForecasts
 from engines.forecast.foundation import FoundationForecasts
 from engines.forecast.pooled import PooledLightGBM
+from engines.forecast import intervals as conformal  # the module; `intervals` is a local name below
 from engines.forecast.intervals import LEVEL as INTERVAL_LEVEL
 from engines.forecast.intervals import calibrate, no_intervals
 from engines.forecast.selection import not_backtested, select_model
@@ -114,6 +127,19 @@ class BranchBacktest:
     warning: str | None = None
     plan: BacktestPlan | None = None
     errors: pd.DataFrame | None = None
+
+
+def _bias_adjust(errors: pd.DataFrame, method: str) -> conformal.Adjust:
+    """Round 2 (B): backtest rows -> the same rows with the bias factor known at each row's own origin applied."""
+    cache: dict[pd.Timestamp, float] = {}
+
+    def adjust(rows: pd.DataFrame) -> pd.DataFrame:
+        for o in rows["origin"].unique():
+            if o not in cache:
+                cache[o] = bias.factor(errors, method, pd.Timestamp(o)).factor
+        return rows.assign(forecast=rows["forecast"] * rows["origin"].map(cache).astype(float))
+
+    return adjust
 
 
 def backtest_branch(
@@ -212,7 +238,7 @@ def hourly_split(ctx: RunContext, served: ServedBranches) -> tuple[pd.DataFrame,
 
 class ForecastEngine(Engine):
     name = "forecast"
-    version = "0.13.0"
+    version = "0.14.0"
     depends_on = ("metrics",)
     optional_deps = ()
     requires = ("sales",)
@@ -305,16 +331,23 @@ class ForecastEngine(Engine):
             if cold_raw is not None:
                 model, raw, update["served"] = cold_start.model(cold_raw), cold_raw, cold_start.NAME
             selection = selection.model_copy(update=update)
+        adjust = None
         if bias.ENABLED and bt.errors is not None and cold_raw is None:  # one factor per branch (served model)
             correction = bias.factor(bt.errors, model.name, cutoff)
             raw = bias.apply(raw, correction)
             selection = selection.model_copy(update=dict(reason=f"{selection.reason}; {correction.describe()}"))
+            if conformal.SERVED:  # round 2 (B): calibrate on the served (corrected) points
+                adjust = _bias_adjust(bt.errors, model.name)
+        if thief.ENABLED and bt.errors is not None and cold_raw is None:  # round 2 (A): weekly reconciliation
+            rec = thief.fit(bt.errors, model.name, usable)
+            raw = thief.apply(raw, rec, usable, cutoff)
+            selection = selection.model_copy(update=dict(reason=f"{selection.reason}; {rec.describe()}"))
         forecast = apply_declared_closures(raw, meta, as_of=None)
         quantiles: dict[int, float]
         if cold_raw is not None:
             intervals, quantiles = no_intervals("cold start: too little history to calibrate intervals"), {}
         elif bt.plan is not None and bt.errors is not None:  # F4: calibrate the model actually served
-            intervals, quantiles = calibrate(frame, meta, model, bt.plan, first, bt.errors, cutoff)
+            intervals, quantiles = calibrate(frame, meta, model, bt.plan, first, bt.errors, cutoff, adjust)
         else:
             intervals, quantiles = no_intervals(f"no backtest: {selection.reason}"), {}
         branch = ForecastBranch(

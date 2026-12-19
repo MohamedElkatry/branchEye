@@ -1,8 +1,8 @@
 """Step 7b: zero-shot foundation models as candidates: Chronos-3 and TiRex-2 on CPU (FORECAST_COMPLETE.md step 7).
 
-Behind BE_FORECAST_FOUNDATION=1 (off by default; CHANGELOG, engine 0.10.0). Needs the `foundation` extra
-(chronos-forecasting, tirex-2, CPU torch): not in the production image or CI. Without it, switched on, the engine
-warns and runs without these candidates.
+BE_FORECAST_FOUNDATION, ON by default since engine 0.14.0 (added off in 0.10.0; CHANGELOG). Needs the `foundation`
+extra (chronos-forecasting, tirex-2, CPU torch) and the weights, both baked into the default image (Dockerfile,
+INSTALL_FOUNDATION). Without the extra (CI) the engine warns and runs without these candidates.
 
     chronos3   amazon/chronos-3-small (156M, Apache 2.0), revision pinned in MODELS
     tirex2     NX-AI/TiRex-2-fevbench (Apache 2.0), revision pinned. NXAI's checkpoint with the fev-bench datasets left
@@ -12,12 +12,12 @@ warns and runs without these candidates.
 
 Zero-shot, univariate: per origin, every branch's usable values up to that origin (the last CONTEXT_DAYS days; a day
 without a usable value is NaN, never 0 or filled: both models take missing values) go to the model in one batch;
-the median of its forecast is the point by default, or the mean of its 9 quantiles 0.1..0.9 with
-BE_FORECAST_FOUNDATION_POINT=mean (off by default; an approximation of the mean, which the median under-forecasts on
-right-skewed sales) (baselines.finish: finite, >= 0, declared closures 0). The models' own
-quantiles are not used: published intervals stay conformal (intervals.py). No calendar covariates and no text
-steering (Chronos-3's text steering calls a hosted LLM: never used). Weights are downloaded once to the Hugging Face
-cache outside the repo; nothing is committed.
+the mean of its 9 quantiles 0.1..0.9 is the point by default since 0.14.0 (an approximation of the mean, which the
+median under-forecasts on right-skewed sales), or the median with BE_FORECAST_FOUNDATION_POINT=median
+(baselines.finish: finite, >= 0, declared closures 0). The models' own quantiles are not used: published intervals
+stay conformal (intervals.py). No calendar covariates and no text steering (Chronos-3's text steering calls a hosted
+LLM: never used). Weights are downloaded once to the Hugging Face cache outside the repo (or baked into the image);
+nothing is committed.
 
 Each is one more candidate per branch, through the same backtest and holdout gate (rule 7). The forecasts at an
 origin are cached and shared by every branch, as for the pooled model (pooled.py); `until` guards the origin.
@@ -51,11 +51,11 @@ Predictor = Callable[[list[np.ndarray], int], list[np.ndarray]]  # contexts -> o
 
 
 def enabled(env: Mapping[str, str]) -> bool:
-    return env.get("BE_FORECAST_FOUNDATION", "0") == "1"
+    return env.get("BE_FORECAST_FOUNDATION", "1") == "1"
 
 
 def point_method(env: Mapping[str, str]) -> str:
-    value = env.get("BE_FORECAST_FOUNDATION_POINT", "median")
+    value = env.get("BE_FORECAST_FOUNDATION_POINT", "mean")
     if value not in POINTS:
         raise ValueError(f"BE_FORECAST_FOUNDATION_POINT must be one of {POINTS}, not {value!r}")
     return value
@@ -67,7 +67,9 @@ def point_from_quantiles(q: np.ndarray, method: str) -> np.ndarray:
     return q[QUANTILES.index(0.5)] if method == "median" else q.mean(axis=0)
 
 
-# OFF by default (CHANGELOG, engine 0.10.0); the point: median by default (mean: CHANGELOG, engine 0.13.0)
+# ON by default since engine 0.14.0, with the mean point (Mohamed, 19 Dec 2026, after accuracy round 1: better on
+# both dev benchmarks with BE_FORECAST_BIAS; CHANGELOG). BE_FORECAST_FOUNDATION=0 and
+# BE_FORECAST_FOUNDATION_POINT=median restore 0.13.0.
 ENABLED = enabled(os.environ)
 POINT = point_method(os.environ)
 
