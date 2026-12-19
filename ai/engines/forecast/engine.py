@@ -25,13 +25,14 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from importlib import import_module
 from typing import Any, Final, Literal
 
 import pandas as pd
 
-from contracts.common import Period
+from contracts.common import Period, Scope
+from contracts.signals import Signal
 from contracts.data import money_currency
 from contracts.results import (
     EngineRun,
@@ -46,12 +47,14 @@ from contracts.results import (
 from data.snapshot import Snapshot
 from engines.base import Engine, EngineOutput, RunContext, requires_package
 from engines.forecast.backtest import HORIZON_DAYS, BacktestPlan, plan_origins, run_backtest, summarize
-from engines.forecast.calendar_features import features_for
+from engines.forecast import calendar_features
+from engines.forecast.calendar_features import features_for, segment
 from engines.forecast.closures import BranchMeta, apply_declared_closures, branch_meta
 from engines.forecast.data_checks import branch_frame, check_branch, history_hash, trained_cutoff
 from engines.forecast.baselines import InsufficientHistory, ModelError
 from engines.forecast.models import CANDIDATES, SERVED_MODEL, ForecastModel
-from engines.forecast import bias, decompose, ensemble, foundation, pooled
+from engines.forecast import accuracy, bias, cold_start, decompose, ensemble, explain, foundation, hourly, pooled
+from engines.forecast.cold_start import ColdStart
 from engines.forecast.decompose import OrdersTimesAOV
 from engines.forecast.foundation import FoundationForecasts
 from engines.forecast.pooled import PooledLightGBM
@@ -159,9 +162,34 @@ def provenance(snap: Snapshot, served: list[ForecastBranch]) -> ForecastProvenan
     )
 
 
+def hourly_split(
+    ctx: RunContext, metas: dict[str, BranchMeta], served: list[ForecastBranch], points: list[ForecastPoint]
+) -> tuple[pd.DataFrame, list[str]]:
+    """Step 9: every served branch's daily points split by hour (hourly.py), and what could not be split."""
+    h = ctx.marts.branch_hourly
+    if h.empty or "hour" not in h.columns or h["hour"].isna().all():
+        return pd.DataFrame(columns=hourly.COLUMNS), ["hourly split not available: the data has no sale times"]
+    out, notes = [], []
+    for b in served:
+        daily = pd.Series({pd.Timestamp(p.date): p.point for p in points if p.branch_id == b.branch_id})
+        if daily.empty:
+            continue
+        hist = h[h["branch_id"].astype(str) == b.branch_id]
+        hist = pd.DataFrame({"date": hist["business_date"], "hour": hist["hour"], "value": hist["net_sales"]})
+        meta = metas.get(b.branch_id, BranchMeta())
+        cutoff = pd.Timestamp(b.training_cutoff)
+        start = hist["date"].min() if len(hist) else cutoff
+        cal = features_for(meta, start, daily.index.max(), as_of=cutoff.date())
+        rows, reasons = hourly.split(daily, hist, cutoff, segment(cal) if cal is not None else None)
+        out.append(rows.assign(branch_id=b.branch_id))
+        notes += [f"branch {b.branch_id}: {r}" for r in reasons]
+    frame = pd.concat(out, ignore_index=True)[hourly.COLUMNS] if out else pd.DataFrame(columns=hourly.COLUMNS)
+    return frame, notes
+
+
 class ForecastEngine(Engine):
     name = "forecast"
-    version = "0.12.0"
+    version = "0.13.0"
     depends_on = ("metrics",)
     optional_deps = ()
     requires = ("sales",)
@@ -173,6 +201,10 @@ class ForecastEngine(Engine):
     use_pool: bool = pooled.ENABLED
     use_foundation: bool = foundation.ENABLED
     use_orders_aov: bool = decompose.ENABLED  # step 5a: the orders x AOV candidate (BE_FORECAST_ORDERS_AOV)
+    use_cold_start: bool = cold_start.ENABLED  # step 8: young branches (BE_FORECAST_COLD_START)
+    use_hourly: bool = hourly.ENABLED  # step 9: hourly split, in-process only (BE_FORECAST_HOURLY)
+    use_accuracy: bool = accuracy.ENABLED  # step 10: score past published forecasts (BE_FORECAST_ACCURACY)
+    use_explain: bool = explain.ENABLED  # step 11: explanation per branch, in-process only (BE_FORECAST_EXPLAIN)
 
     def forecast_branch(
         self,
@@ -181,10 +213,12 @@ class ForecastEngine(Engine):
         meta: BranchMeta,
         pools: Sequence[PooledLightGBM | FoundationForecasts] = (),  # OrdersTimesAOV is a PooledLightGBM
         pool_until: pd.Timestamp | None = None,
+        cold: ColdStart | None = None,
     ) -> tuple[ForecastBranch, list[ForecastPoint], list[str]]:
         """data checks -> served model forecast (+ declared closures) -> backtest, for one branch. Each pool (the
         pooled model, the foundation models: models fitted once per origin over all branches) adds one candidate;
-        pool_until: see pooled.model_for."""
+        pool_until: see pooled.model_for. cold: the tenant's branches for a short-history branch's cold start
+        (step 8, BE_FORECAST_COLD_START)."""
         m = ctx.marts
         window_end = ctx.snapshot.window[1]
         frame = branch_frame(m.branch_daily, m.sales, branch_id, TARGET, meta)
@@ -240,13 +274,24 @@ class ForecastEngine(Engine):
                 )
             )
             model, raw = REFERENCE_MODEL, REFERENCE_MODEL.forecast(usable, closed, cutoff, HORIZON_DAYS)
-        if bias.ENABLED and bt.errors is not None:  # one factor per branch from its served model's past residuals
+        cold_raw = None
+        if cold is not None and check.status == "short_history":  # step 8: served only where the tenant gate passes
+            cold_raw, why = cold.for_branch(branch_id, usable, cutoff, closed, HORIZON_DAYS)
+            update: dict[str, Any] = dict(reason=f"{selection.reason}; {why}")
+            if cold_raw is not None:
+                fixed = cold_raw
+                model, raw, update["served"] = cold_start.model(fixed), fixed, cold_start.NAME
+            selection = selection.model_copy(update=update)
+        if bias.ENABLED and bt.errors is not None and cold_raw is None:  # one factor per branch (served model)
             correction = bias.factor(bt.errors, model.name, cutoff)
             raw = bias.apply(raw, correction)
             selection = selection.model_copy(update=dict(reason=f"{selection.reason}; {correction.describe()}"))
         forecast = apply_declared_closures(raw, meta, as_of=None)
-        if bt.plan is not None and bt.errors is not None:  # F4: calibrate the model actually served
-            intervals, quantiles = calibrate(frame, meta, model, bt.plan, first, bt.errors)
+        quantiles: dict[int, float]
+        if cold_raw is not None:
+            intervals, quantiles = no_intervals("cold start: too little history to calibrate intervals"), {}
+        elif bt.plan is not None and bt.errors is not None:  # F4: calibrate the model actually served
+            intervals, quantiles = calibrate(frame, meta, model, bt.plan, first, bt.errors, cutoff)
         else:
             intervals, quantiles = no_intervals(f"no backtest: {selection.reason}"), {}
         branch = ForecastBranch(
@@ -288,8 +333,11 @@ class ForecastEngine(Engine):
                 pools.append(OrdersTimesAOV(orders, frames, metas))
             else:
                 warnings.append("orders x AOV switched on but the data has no orders: not used")
+        cold = ColdStart(frames, metas) if self.use_cold_start else None
+        live = self.live_accuracy(ctx, frames, metas, warnings) if self.use_accuracy else None
         for branch_id in ids:
-            branch, pts, notes = self.forecast_branch(ctx, branch_id, metas.get(branch_id, BranchMeta()), pools)
+            meta = metas.get(branch_id, BranchMeta())
+            branch, pts, notes = self.forecast_branch(ctx, branch_id, meta, pools, cold=cold)
             branches.append(branch)
             points += pts
             warnings += notes
@@ -299,6 +347,10 @@ class ForecastEngine(Engine):
                 status="skipped", warnings=["no branch has enough recent history to forecast", *warnings]
             )
         served = [b for b in branches if b.status != "excluded"]
+        hourly_out = None
+        if self.use_hourly:  # step 9: in-process only (C-004 pending), so the published result is unchanged
+            hourly_out, notes = hourly_split(ctx, metas, served, points)
+            warnings += notes
         origin, label = validation_label(snap.capabilities.data_origin)
         warnings = [label, *warnings]
         result = ForecastResult(
@@ -326,4 +378,61 @@ class ForecastEngine(Engine):
         published = result.model_dump(mode="json")
         published["output_hash"] = output_hash(published)
         frame_out = pd.DataFrame([p.model_dump() for p in points])
-        return EngineOutput(data={"daily": frame_out, "branches": branches}, result=published, warnings=warnings)
+        data: dict[str, Any] = {"daily": frame_out, "branches": branches}
+        if hourly_out is not None:
+            data["hourly"] = hourly_out
+        signals: list[Signal] = []
+        if live is not None:
+            data["accuracy"], signals = live
+        if self.use_explain:  # step 11: C-007 pending, so the published result is unchanged
+            data["explanations"] = [
+                explain.explain_branch(
+                    b,
+                    [p for p in points if p.branch_id == b.branch_id],
+                    pooled.usable_at(
+                        frames[b.branch_id], metas.get(b.branch_id, BranchMeta()), pd.Timestamp(b.training_cutoff)
+                    ),
+                    metas.get(b.branch_id, BranchMeta()),
+                    data.get("accuracy"),
+                    applied=b.model in (pooled.NAME, decompose.NAME) or calendar_features.CALENDAR,
+                )  # fmt: skip
+                for b in served
+            ]
+        return EngineOutput(data=data, result=published, warnings=warnings, signals=signals)
+
+    def live_accuracy(
+        self, ctx: RunContext, frames: dict[str, pd.DataFrame], metas: dict[str, BranchMeta], warnings: list[str]
+    ) -> tuple[pd.DataFrame, list[Signal]] | None:
+        """Step 10: score the forecasts published before this run; drift alerts become signals (in the service
+        only: C-005 and C-006 are pending .NET). A read failure is a warning, never a failed forecast."""
+        reader = ctx.results_reader
+        if reader is None:
+            warnings.append("live accuracy switched on but no results reader is available: not scored")
+            return None
+        try:
+            past = reader.published_results(self.result_kind)
+        except Exception as exc:  # noqa: BLE001 - the forecast itself must not fail on this read
+            warnings.append(f"live accuracy: could not read past forecasts ({type(exc).__name__}): not scored")
+            return None
+        snap = ctx.snapshot
+        as_of = snap.window[1]
+        rows = accuracy.score_published(past, frames, metas, as_of)
+        warnings.append(f"live accuracy: {len(rows)} past forecast days scored from {len(past)} published runs")
+        signals = [
+            Signal(
+                type="forecast_drift",
+                engine=self.name,
+                engine_version=self.version,
+                tenant_id=snap.tenant_id,
+                scope=Scope(branch_id=a["branch_id"]),
+                period=Period(start=as_of - timedelta(days=accuracy.DRIFT_DAYS - 1), end=as_of),
+                metric=a["metric"],
+                observed=a["observed"],
+                expected=a["expected"],
+                severity="medium",
+                details={"i18n_key": a["i18n_key"], "params": a["params"]},
+                input_snapshot_id=snap.snapshot_id,
+            )
+            for a in accuracy.drift(rows, as_of)
+        ]
+        return accuracy.summarize(rows) if len(rows) else pd.DataFrame(), signals

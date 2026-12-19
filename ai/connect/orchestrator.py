@@ -87,7 +87,14 @@ class Orchestrator:
                 report.warnings[n] = ["data quality gate failed", *snapshot.quality.errors]
             return report
 
-        ctx = RunContext(run_id=run_id, snapshot=snapshot, outputs=report.outputs, signal_store=self.signal_store)
+        reader = self.publisher if hasattr(self.publisher, "published_results") else None  # the .NET client
+        ctx = RunContext(
+            run_id=run_id,
+            snapshot=snapshot,
+            outputs=report.outputs,
+            signal_store=self.signal_store,
+            results_reader=reader,
+        )
         for name in report.order:
             engine = self.engines[name]
             missing_caps = [c for c in engine.requires if not snapshot.has(c)]

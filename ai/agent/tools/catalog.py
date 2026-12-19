@@ -86,7 +86,7 @@ TOOLS: list[ToolSpec] = [
         name="get_forecast",
         endpoint="/ai/results/forecasts",
         permission="forecast.read",
-        description="Sales/orders forecast with intervals and the model's recent error.",
+        description="Daily net sales forecast (14 days) with intervals where validated and the model's backtest error.",
         input_schema={
             "type": "object",
             "properties": {"branch_id": BRANCH, "horizon_days": {"type": "integer", "minimum": 1, "maximum": 28}},

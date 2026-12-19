@@ -19,14 +19,18 @@ from importlib import metadata
 from typing import Any
 
 from engines.forecast import (
+    accuracy,
     backtest,
     bias,
     calendar_features,
     candidates,
+    cold_start,
     data_checks,
     decompose,
     ensemble,
+    explain,
     foundation,
+    hourly,
     intervals,
     pooled,
     selection,
@@ -119,11 +123,12 @@ def config() -> dict[str, Any]:
         "ensemble": ensemble.config(),  # False unless BE_FORECAST_ENSEMBLE=1
         "bias": bias.config(),  # False unless BE_FORECAST_BIAS=1
         "orders_aov": decompose.config(),  # False unless BE_FORECAST_ORDERS_AOV=1
+        "cold_start": cold_start.config(),  # False unless BE_FORECAST_COLD_START=1
+        "hourly": hourly.config(),  # False unless BE_FORECAST_HOURLY=1
+        "accuracy": accuracy.config(),  # False unless BE_FORECAST_ACCURACY=1
+        "explain": explain.config(),  # False unless BE_FORECAST_EXPLAIN=1
         "selection": {k: getattr(selection, k) for k in ("RULE", "REFERENCE", "MIN_SHARED_FOLDS", "MIN_WIN_SHARE")},
-        "intervals": {
-            k: getattr(intervals, k)
-            for k in ("METHOD", "LEVEL", "TOLERANCE", "MIN_HOLDOUT_POINTS", "CALIBRATION_OFFSET_DAYS")
-        },
+        "intervals": intervals.config(),  # the 0.12.0 settings exactly unless BE_FORECAST_INTERVALS_WEEKDAY=1
     }
 
 

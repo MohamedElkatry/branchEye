@@ -12,16 +12,36 @@
     acceptance          coverage within LEVEL +/- TOLERANCE and at least MIN_HOLDOUT_POINTS holdout days;
                         otherwise no interval is published for that branch, and the reason is reported
 Forecast points with forecast <= 0 are left out of the calibration scores (relative error undefined).
+
+Step 6, per day class (BE_FORECAST_INTERVALS_WEEKDAY=1, off by default; CHANGELOG, engine 0.13.0), METHOD_WEEKDAY:
+    keys                (forecast week 1 or 2, weekday) for normal days, from the same calibration folds: a live
+                        horizon falls on a fixed weekday, which the per-horizon key mixes up (calibration origins
+                        sit 3 days before the selection origins). A day in an event segment (holiday week, Ramadan,
+                        Eid: calendar_features.segment) gets its own key, pooled over weekdays, with at least
+                        EVENT_MIN_SCORES scores; otherwise it is `low_history`: its normal key at LOW_HISTORY_LEVEL
+                        (wider, never narrower). Too few scores for a key: its week's normal scores at the same
+                        level. Still too few: no interval for the branch
+    rolling check       the SAME quantiles on every backtest row of the served model (selection and holdout: none
+                        is a calibration row): coverage within LEVEL +/- TOLERANCE, every weekday with at least
+                        MIN_WEEKDAY_ROWS rows at MIN_WEEKDAY_COVERAGE or more, and MIN_HOLDOUT_POINTS rows overall.
+                        low_history rows are counted apart, never in the coverage figure
+    contract            unchanged: `quantiles` lists the quantile each live horizon gets (its key's), `method` is
+                        METHOD_WEEKDAY, holdout_points / holdout_coverage are the rolling check's, and the reason
+                        names the low_history horizons
 """
 
 from __future__ import annotations
 
 import math
+import os
+from collections.abc import Mapping
 
+import numpy as np
 import pandas as pd
 
 from contracts.results import ForecastHorizonQuantile, ForecastIntervals
 from engines.forecast.backtest import BacktestPlan, score_origins
+from engines.forecast.calendar_features import features_for, segment
 from engines.forecast.closures import BranchMeta
 from engines.forecast.data_checks import MIN_DAYS_FOR_MODELS
 from engines.forecast.models import ForecastModel
@@ -31,6 +51,35 @@ LEVEL = 0.80
 TOLERANCE = 0.10  # agreed acceptance band: holdout coverage within 70% .. 90%
 MIN_HOLDOUT_POINTS = 20
 CALIBRATION_OFFSET_DAYS = 3
+# step 6: fixed before the first run, not tuned
+METHOD_WEEKDAY = "split_conformal_weekday.v2"
+LOW_HISTORY_LEVEL = 0.95
+EVENT_MIN_SCORES = 20
+MIN_WEEKDAY_ROWS = 20
+MIN_WEEKDAY_COVERAGE = 0.60
+WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+
+
+def weekday_enabled(env: Mapping[str, str]) -> bool:
+    return env.get("BE_FORECAST_INTERVALS_WEEKDAY", "0") == "1"
+
+
+# OFF by default (CHANGELOG, engine 0.13.0)
+WEEKDAY = weekday_enabled(os.environ)
+
+
+def config() -> dict[str, object]:
+    """For the config hash: exactly the 0.12.0 settings when the switch is off."""
+    out: dict[str, object] = {
+        k: globals()[k] for k in ("METHOD", "LEVEL", "TOLERANCE", "MIN_HOLDOUT_POINTS", "CALIBRATION_OFFSET_DAYS")
+    }
+    if WEEKDAY:
+        out["WEEKDAY"] = {
+            k: globals()[k]
+            for k in ("METHOD_WEEKDAY", "LOW_HISTORY_LEVEL", "EVENT_MIN_SCORES", "MIN_WEEKDAY_ROWS",
+                      "MIN_WEEKDAY_COVERAGE")
+        }  # fmt: skip
+    return out
 
 
 def calibration_origins(
@@ -75,7 +124,8 @@ def apply(points: pd.Series, horizons: pd.Series, q: dict[int, float]) -> tuple[
 
 
 def _report(accepted: bool, reason: str, **kw) -> ForecastIntervals:
-    return ForecastIntervals(method=METHOD, level=LEVEL, tolerance=TOLERANCE, accepted=accepted, reason=reason, **kw)
+    kw.setdefault("method", METHOD)
+    return ForecastIntervals(level=LEVEL, tolerance=TOLERANCE, accepted=accepted, reason=reason, **kw)
 
 
 def no_intervals(reason: str) -> ForecastIntervals:
@@ -89,12 +139,16 @@ def calibrate(
     plan: BacktestPlan,
     first: pd.Timestamp,
     errors: pd.DataFrame,
+    cutoff: pd.Timestamp | None = None,
 ) -> tuple[ForecastIntervals, dict[int, float]]:
     """Calibrate the served model on its calibration folds, validate on its backtest holdout rows (`errors`).
-    Returns the report and the per-horizon quantiles to apply (empty unless accepted)."""
+    Returns the report and the per-horizon quantiles to apply (empty unless accepted). With WEEKDAY on and the
+    live forecast's `cutoff`: per day class, validated by the rolling check (step 6)."""
     origins = calibration_origins(plan, first)
     cal = score_origins(frame, meta, [model], (("calibration", origins),), plan.horizon)
     scores = relative_scores(cal)
+    if WEEKDAY and cutoff is not None:
+        return _calibrate_weekday(scores, meta, model, plan, first, errors, pd.Timestamp(cutoff), len(origins))
     q: dict[int, float] = {}
     quantiles = []
     for h in range(1, plan.horizon + 1):
@@ -123,3 +177,122 @@ def calibrate(
             False, f"holdout coverage {coverage:.0%} is outside the accepted {lo:.0%}-{hi:.0%}", **common
         ), {}
     return _report(True, f"holdout coverage {coverage:.0%} is within {lo:.0%}-{hi:.0%}", **common), q
+
+
+# ---------------------------------------------------------------- step 6: per day class
+def keys(horizons: pd.Series, days: pd.Series) -> pd.Series:
+    """(forecast week 1 or 2, weekday 0 = Monday) per row."""
+    week = (horizons.to_numpy() - 1) // 7 + 1
+    wd = pd.to_datetime(days).dt.day_of_week.to_numpy()
+    return pd.Series(list(zip(week.tolist(), wd.tolist(), strict=True)), index=horizons.index)
+
+
+def _normal_lookup(scores: pd.DataFrame, level: float) -> tuple[dict, dict]:
+    """Quantile and n per (week, weekday) key and per week, at `level`, from the normal-day scores."""
+    normal = scores[scores["segment"] == "normal"]
+    by_key = {k: g["score"].tolist() for k, g in normal.groupby(keys(normal["horizon"], normal["date"]))}
+    by_week = {w: g["score"].tolist() for w, g in normal.groupby((normal["horizon"] - 1) // 7 + 1)}
+    q_key = {k: (conformal_quantile(v, level), len(v)) for k, v in by_key.items()}
+    q_week = {w: (conformal_quantile(v, level), len(v)) for w, v in by_week.items()}
+    return q_key, q_week
+
+
+def weekday_quantiles(scores: pd.DataFrame, days: pd.DataFrame) -> pd.DataFrame:
+    """For each row of `days` (horizon, date, segment): quantile, n and basis ("normal", the event segment's
+    name, or "low_history"). NaN quantile when neither the key nor its week has enough scores."""
+    tables = {level: _normal_lookup(scores, level) for level in (LEVEL, LOW_HISTORY_LEVEL)}
+    events = {
+        seg: (conformal_quantile(g["score"].tolist()), len(g))
+        for seg, g in scores[scores["segment"] != "normal"].groupby("segment")
+        if len(g) >= EVENT_MIN_SCORES
+    }
+    out = []
+    for key, seg in zip(keys(days["horizon"], days["date"]), days["segment"], strict=True):
+        if seg != "normal" and seg in events and events[seg][0] is not None:
+            q, n, basis = *events[seg], seg
+        else:
+            level = LEVEL if seg == "normal" else LOW_HISTORY_LEVEL
+            q_key, q_week = tables[level]
+            q, n = q_key.get(key, (None, 0))
+            if q is None:
+                q, n = q_week.get(key[0], (None, 0))
+            basis = "normal" if seg == "normal" else "low_history"
+        out.append((np.nan if q is None else q, n, basis))
+    res = pd.DataFrame(out, columns=["quantile", "n", "basis"], index=days.index)
+    return pd.concat([days, res], axis=1)
+
+
+def rolling_check(scores: pd.DataFrame, rows: pd.DataFrame) -> tuple[bool, str, dict[str, float | int | None]]:
+    """The calibration `scores`' quantiles applied to past forecast `rows` (actual, forecast, horizon, date,
+    segment) never used to calibrate them: (accepted, reason, stats)."""
+    q = weekday_quantiles(scores, rows[["horizon", "date", "segment"]])
+    inside = covered_by(rows, q["quantile"])
+    low = q["basis"] == "low_history"
+    counted = ~low & q["quantile"].notna()
+    n = int(counted.sum())
+    coverage = float(inside[counted].mean()) if n else None
+    stats: dict[str, float | int | None] = {"points": n, "coverage": coverage, "low_history_points": int(low.sum())}
+    if n < MIN_HOLDOUT_POINTS or coverage is None:
+        return False, f"only {n} past days to validate coverage; need {MIN_HOLDOUT_POINTS}", stats
+    lo, hi = LEVEL - TOLERANCE, LEVEL + TOLERANCE
+    if not lo <= coverage <= hi:
+        return False, f"rolling coverage {coverage:.0%} is outside the accepted {lo:.0%}-{hi:.0%}", stats
+    wd = pd.to_datetime(rows["date"]).dt.day_of_week
+    for d in range(7):
+        sel = counted & (wd == d)
+        if sel.sum() >= MIN_WEEKDAY_ROWS and inside[sel].mean() < MIN_WEEKDAY_COVERAGE:
+            share = float(inside[sel].mean())
+            return False, f"rolling coverage on {WEEKDAYS[d]} {share:.0%} is below {MIN_WEEKDAY_COVERAGE:.0%}", stats
+    return True, f"rolling coverage {coverage:.0%} is within {lo:.0%}-{hi:.0%}", stats
+
+
+def covered_by(rows: pd.DataFrame, q: pd.Series) -> pd.Series:
+    """Whether each row's actual lies inside [max(0, f (1 - q)), f (1 + q)] for its own q (NaN q: False)."""
+    lower = (rows["forecast"] * (1 - q)).clip(lower=0)
+    upper = rows["forecast"] * (1 + q)
+    return (rows["actual"] >= lower) & (rows["actual"] <= upper) & q.notna()
+
+
+def live_days(meta: BranchMeta, first: pd.Timestamp, cutoff: pd.Timestamp, horizon: int) -> pd.DataFrame:
+    """The live forecast's days: horizon, date and segment, from the calendar as known at the cutoff."""
+    days = pd.date_range(cutoff + pd.Timedelta(days=1), periods=horizon)
+    cal = features_for(meta, first, days[-1], as_of=cutoff.date())
+    seg = segment(cal).reindex(days).fillna("normal") if cal is not None else pd.Series("normal", index=days)
+    return pd.DataFrame({"horizon": range(1, horizon + 1), "date": days, "segment": seg.to_numpy()})
+
+
+def _calibrate_weekday(
+    scores: pd.DataFrame,
+    meta: BranchMeta,
+    model: ForecastModel,
+    plan: BacktestPlan,
+    first: pd.Timestamp,
+    errors: pd.DataFrame,
+    cutoff: pd.Timestamp,
+    folds: int,
+) -> tuple[ForecastIntervals, dict[int, float]]:
+    live = weekday_quantiles(scores, live_days(meta, first, cutoff, plan.horizon))
+    quantiles = [
+        ForecastHorizonQuantile(horizon_days=int(h), n=int(n), quantile=None if np.isnan(q) else round(float(q), 4))
+        for h, n, q in zip(live["horizon"], live["n"], live["quantile"], strict=True)
+    ]
+    common: dict = dict(method=METHOD_WEEKDAY, calibration_folds=folds if not scores.empty else 0, quantiles=quantiles)
+    if live["quantile"].isna().any():
+        missing = live.loc[live["quantile"].isna(), "horizon"].tolist()
+        return _report(False, f"too few calibration scores for horizons {missing}", **common), {}
+    past = errors[errors["method"] == model.name]
+    ok, reason, stats = rolling_check(scores, past)
+    common.update(holdout_points=int(stats["points"] or 0), holdout_coverage=_round(stats["coverage"]))
+    low = live.loc[live["basis"] == "low_history", "horizon"].tolist()
+    if low:
+        reason += f"; low_history (normal-day quantile at {LOW_HISTORY_LEVEL:.0%}) for horizons {low}"
+    if stats["low_history_points"]:
+        reason += f"; {stats['low_history_points']} past low_history days not in the coverage figure"
+    if not ok:
+        return _report(False, reason, **common), {}
+    q = dict(zip(live["horizon"].astype(int), live["quantile"].astype(float), strict=True))
+    return _report(True, reason, **common), q
+
+
+def _round(x: float | int | None) -> float | None:
+    return None if x is None else round(float(x), 4)

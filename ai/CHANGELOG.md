@@ -4,6 +4,39 @@ Changes to `.NET`-facing contracts are recorded separately in `docs/dotnet/CONTR
 
 ## Unreleased (branch `ai/main`)
 
+### Steps 6, 8, 9, 10, 11: built behind switches, all **off** (engine 0.13.0)
+No .NET contract changes: everything new stays inside the service or fits fields that already exist.
+- **Step 6, intervals per day class** (`engines/forecast/intervals.py`, `BE_FORECAST_INTERVALS_WEEKDAY=1`, method
+  `split_conformal_weekday.v2`). Calibration keys (forecast week 1 or 2, weekday) from the same calibration folds (a live
+  horizon falls on a fixed weekday, which the per-horizon key mixed up); an event segment (holiday week, Ramadan, Eid)
+  gets its own key with at least 20 scores, otherwise `low_history`: its normal key at 95% (wider, never narrower),
+  named in the reason and left out of the coverage figure. Validated by a rolling check on every backtest row of the
+  served model (none is a calibration row): coverage 70% to 90%, every weekday with 20+ rows at 60% or more. Off, the
+  config is exactly 0.12.0's. `quantiles` lists the quantile each live horizon gets, so the contract is unchanged.
+- **Step 8, cold start** (`engines/forecast/cold_start.py`, `BE_FORECAST_COLD_START=1`). A `short_history` branch
+  (14 to 55 usable days) can get its own level x the median weekday profile of the tenant's other branches. Rule 7
+  cannot be checked on the young branch, so a tenant gate replays the method on up to 20 other branches cut to the
+  same length at the last 4 origins, against seasonal naive; served only where it wins. Status stays
+  `short_history`, model `cold_start_profile`, the reason names the branches behind the profile; no intervals.
+  Branches with 7 to 13 days stay excluded (serving them needs Mohamed's decision). Proof: `eval/cold_start_proof.py`.
+- **Step 9, hourly profile** (`engines/forecast/hourly.py`, `BE_FORECAST_HOURLY=1`). Daily point x the branch's hour
+  shares over its last 8 same-weekday days (fallback: all normal days); holidays use their weekday's shares; Ramadan and
+  Eid only from the branch's own Ramadan / Eid days, otherwise no split with the reason (D12). In-process only
+  (`EngineOutput.data["hourly"]`): `hourly_points` (C-004) waits for .NET. Proof: `eval/hourly_proof.py`.
+- **Step 10, live accuracy** (`engines/forecast/accuracy.py`, `BE_FORECAST_ACCURACY=1`). Scores every published
+  forecast once its days are usable (missing and closed days never): WAPE, MASE and seasonal naive from the history up
+  to that forecast's cutoff, relative MASE, bias, coverage, per branch, horizon bucket (1-7, 8-14) and segment. Drift
+  alert: relative MASE over the last 28 days above 1.0 now and a week ago, or coverage outside 70% to 90%; a
+  `forecast_drift` signal with an i18n key, kept in the signal store. Past forecasts come from
+  `DotNetClient.published_results` (the mock serves it; C-006 pending); the orchestrator hands engines the client as
+  a read-only `results_reader`. No `forecast_accuracy` result is posted (C-005 pending).
+- **Step 11, explanation per forecast** (`engines/forecast/explain.py`, `BE_FORECAST_EXPLAIN=1`). Per served
+  branch, from code only: model, decision and reason; accuracy to date (live, else the backtest holdout, labelled);
+  per day the range and the calendar drivers with their past effect on that branch (no past occurrence: unknown,
+  never 0), as i18n keys with ar / en templates the code fills. In-process only (C-007 pending).
+- `get_forecast` tool description now says what is published (daily net sales, 14 days). Its `horizon_days <= 28`
+  argument is in the .NET integration table, so changing it to 14 is logged as pending (F-16), not done.
+
 ### CI: pip-audit with the CPU torch build; no ML = nothing published again
 - `security` job: pip-audit stopped on `torch==2.16.0+cpu` (the image's CPU build from download.pytorch.org, a local
   version PyPI does not list). The hashed audit now leaves torch out (`--no-emit-package torch`), and a second step

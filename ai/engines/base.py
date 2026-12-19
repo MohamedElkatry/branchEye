@@ -69,6 +69,7 @@ class RunContext:
     snapshot: Snapshot
     outputs: dict[str, EngineOutput]
     signal_store: SignalStore | None = None
+    results_reader: Any | None = None  # reads earlier published results (`published_results(kind)`), or None
 
     @cached_property
     def marts(self) -> Marts:
