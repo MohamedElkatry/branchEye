@@ -243,21 +243,18 @@ def _set_pool(
     """Process initializer (step 7/7b/5a): this worker's pooled, foundation and orders x AOV models over the run's
     stores, with the fits made earlier (a foundation model is loaded in a worker only for an origin that was not
     fitted first). `orders`: the stores' orders frames, only when the orders x AOV candidate is on."""
-    from engines.forecast import decompose, foundation, pooled
-    from engines.forecast.decompose import OrdersTimesAOV
-    from engines.forecast.foundation import FoundationForecasts
-    from engines.forecast.pooled import PooledLightGBM
+    decompose, foundation, pooled = (_optional_module(n) for n in ("decompose", "foundation", "pooled"))
 
     _POOLS.clear()
     if pooled.ENABLED:
-        _POOLS.append(PooledLightGBM(frames, metas))
+        _POOLS.append(pooled.PooledLightGBM(frames, metas))
         _POOLS[-1].preload(fits or {})
     if foundation.ENABLED:
         for name in foundation.MODELS:
-            _POOLS.append(FoundationForecasts(name, frames, metas, load=False))  # never torch in a worker
+            _POOLS.append(foundation.FoundationForecasts(name, frames, metas, load=False))  # never torch in a worker
             _POOLS[-1].preload({k: v for k, v in (foundation_fits or {}).items() if k[1] == name})
     if decompose.ENABLED and orders is not None:
-        _POOLS.append(OrdersTimesAOV(orders, frames, metas))
+        _POOLS.append(decompose.OrdersTimesAOV(orders, frames, metas))
         _POOLS[-1].preload(orders_fits or {})
 
 
@@ -290,7 +287,8 @@ def fit_foundation(frames: dict[str, pd.DataFrame], metas: dict[str, Any], origi
     from engines.forecast import foundation
     from engines.forecast.foundation import FoundationForecasts
 
-    key = [foundation.MODELS, foundation.CONTEXT_DAYS] + ([foundation.POINT] if foundation.POINT != "median" else [])
+    point = getattr(foundation, "POINT", "median")  # engines before 0.13.0 have the median only
+    key = [foundation.MODELS, foundation.CONTEXT_DAYS] + ([point] if point != "median" else [])
     h = hashlib.sha256(json.dumps(key, sort_keys=True).encode())  # the median keeps the 0.10.0 cache files
     for b in sorted(frames):
         h.update(b.encode() + pd.util.hash_pandas_object(frames[b]["value"]).to_numpy().tobytes())
@@ -319,14 +317,14 @@ def pool_inputs(
     from engines.forecast.closures import BranchMeta
     from engines.forecast.data_checks import branch_frame
 
-    from engines.forecast import pooled
+    pooled = _optional_module("pooled")
 
     b = benchmark(name)
-    weather = store_weather(name) if pooled.OPTIONS.weather else {}
+    weather = store_weather(name) if getattr(getattr(pooled, "OPTIONS", None), "weather", False) else {}
     frames, metas = {}, {}
     for s in stores:
         known = series[s][series[s].index <= until].dropna()
-        meta = BranchMeta(country=COUNTRY[name], holidays=tuple(b.holidays), weather=weather.get(s))
+        meta = _supported(BranchMeta, country=COUNTRY[name], holidays=tuple(b.holidays), weather=weather.get(s))
         daily = pd.DataFrame({"business_date": known.index, "branch_id": s, "net_sales": known.to_numpy()})
         frames[s], metas[s] = branch_frame(daily, None, s, "net_sales", meta), meta
     return frames, metas

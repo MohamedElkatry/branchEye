@@ -75,3 +75,15 @@ def test_engine_keeps_one_explanation_per_branch_in_process(snapshot, monkeypatc
     for e in exp:
         assert e["model"]["params"]["model"] and e["accuracy"]["params"]["source"] in ("live", "backtest_holdout")
         assert len(e["points"]) == 14 and all(np.isfinite(p["point"]) for p in e["points"])
+
+
+def test_applied_only_when_the_served_model_takes_calendar_inputs(monkeypatch) -> None:
+    """Review: with the calendar switch on, a baseline was said to apply the calendar drivers."""
+    from engines.forecast import calendar_features as cfm
+
+    monkeypatch.setattr(cfm, "CALENDAR", True)
+    assert ex.applies_calendar("seasonal_naive") is False
+    assert ex.applies_calendar("auto_ets") is True
+    assert ex.applies_calendar("pooled_lightgbm") is True
+    monkeypatch.setattr(cfm, "CALENDAR", False)
+    assert ex.applies_calendar("auto_ets") is False and ex.applies_calendar("pooled_lightgbm") is True

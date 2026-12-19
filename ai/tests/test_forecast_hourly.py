@@ -95,3 +95,35 @@ def test_engine_keeps_the_hourly_split_in_process_and_publishes_nothing_new(snap
     sums = h.groupby(["branch_id", "date"])["point"].sum()
     d = daily.assign(date=pd.to_datetime(daily["date"])).set_index(["branch_id", "date"])["point"]
     np.testing.assert_allclose(sums.to_numpy(), d.reindex(sums.index).to_numpy(), rtol=1e-9)
+
+
+def test_engine_learns_shares_from_usable_days_only(snapshot, monkeypatch) -> None:
+    """Review: a partial day (sync stopped at noon) must not shift the hour shares toward the morning."""
+    import pytest
+
+    pytest.importorskip("statsmodels")
+    from engines.base import RunContext
+    from engines.forecast import engine as eng
+    from engines.forecast.engine import ForecastEngine
+
+    seen: list[set] = []
+    real = hr.split
+
+    def spy(daily, hist, cutoff, segments=None):
+        seen.append(set(pd.to_datetime(hist["date"])))
+        return real(daily, hist, cutoff, segments)
+
+    monkeypatch.setattr(eng.hourly, "split", spy)
+    monkeypatch.setattr(ForecastEngine, "use_hourly", True)
+    out = ForecastEngine().run(RunContext(run_id="run_h2", snapshot=snapshot, outputs={}))
+    from engines.forecast.closures import BranchMeta
+    from engines.forecast.pooled import usable_at
+
+    first = out.data["branches"][0]
+    frames = {}
+    m = RunContext(run_id="x", snapshot=snapshot, outputs={}).marts
+    from engines.forecast.data_checks import branch_frame
+
+    frames = branch_frame(m.branch_daily, m.sales, first.branch_id, "net_sales", BranchMeta())
+    usable = set(usable_at(frames, BranchMeta(), pd.Timestamp(first.training_cutoff)).index)
+    assert seen and seen[0] <= usable

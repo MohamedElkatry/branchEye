@@ -101,6 +101,8 @@ def score_published(
                     np.nan if scale is None else scale, seg.get(d, "normal"),
                 ))  # fmt: skip
     out = pd.DataFrame(rows, columns=ROW_COLUMNS)
+    # a forecast published again (a retry) is scored once: the latest copy of each branch, cutoff and day
+    out = out.drop_duplicates(subset=["branch_id", "training_cutoff", "date"], keep="last").reset_index(drop=True)
     return out.astype({"lower": float, "upper": float})
 
 

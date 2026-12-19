@@ -47,7 +47,6 @@ from contracts.results import (
 from data.snapshot import Snapshot
 from engines.base import Engine, EngineOutput, RunContext, requires_package
 from engines.forecast.backtest import HORIZON_DAYS, BacktestPlan, plan_origins, run_backtest, summarize
-from engines.forecast import calendar_features
 from engines.forecast.calendar_features import features_for, segment
 from engines.forecast.closures import BranchMeta, apply_declared_closures, branch_meta
 from engines.forecast.data_checks import branch_frame, check_branch, history_hash, trained_cutoff
@@ -163,9 +162,14 @@ def provenance(snap: Snapshot, served: list[ForecastBranch]) -> ForecastProvenan
 
 
 def hourly_split(
-    ctx: RunContext, metas: dict[str, BranchMeta], served: list[ForecastBranch], points: list[ForecastPoint]
+    ctx: RunContext,
+    frames: dict[str, pd.DataFrame],
+    metas: dict[str, BranchMeta],
+    served: list[ForecastBranch],
+    points: list[ForecastPoint],
 ) -> tuple[pd.DataFrame, list[str]]:
-    """Step 9: every served branch's daily points split by hour (hourly.py), and what could not be split."""
+    """Step 9: every served branch's daily points split by hour (hourly.py), and what could not be split. Shares
+    come from the branch's usable days only (never partial, missing or flagged days)."""
     h = ctx.marts.branch_hourly
     if h.empty or "hour" not in h.columns or h["hour"].isna().all():
         return pd.DataFrame(columns=hourly.COLUMNS), ["hourly split not available: the data has no sale times"]
@@ -178,6 +182,8 @@ def hourly_split(
         hist = pd.DataFrame({"date": hist["business_date"], "hour": hist["hour"], "value": hist["net_sales"]})
         meta = metas.get(b.branch_id, BranchMeta())
         cutoff = pd.Timestamp(b.training_cutoff)
+        usable_days = pooled.usable_at(frames[b.branch_id], meta, cutoff).index
+        hist = hist[pd.to_datetime(hist["date"]).isin(usable_days)]
         start = hist["date"].min() if len(hist) else cutoff
         cal = features_for(meta, start, daily.index.max(), as_of=cutoff.date())
         rows, reasons = hourly.split(daily, hist, cutoff, segment(cal) if cal is not None else None)
@@ -349,7 +355,7 @@ class ForecastEngine(Engine):
         served = [b for b in branches if b.status != "excluded"]
         hourly_out = None
         if self.use_hourly:  # step 9: in-process only (C-004 pending), so the published result is unchanged
-            hourly_out, notes = hourly_split(ctx, metas, served, points)
+            hourly_out, notes = hourly_split(ctx, frames, metas, served, points)
             warnings += notes
         origin, label = validation_label(snap.capabilities.data_origin)
         warnings = [label, *warnings]
@@ -394,7 +400,7 @@ class ForecastEngine(Engine):
                     ),
                     metas.get(b.branch_id, BranchMeta()),
                     data.get("accuracy"),
-                    applied=b.model in (pooled.NAME, decompose.NAME) or calendar_features.CALENDAR,
+                    applied=explain.applies_calendar(b.model or ""),
                 )  # fmt: skip
                 for b in served
             ]

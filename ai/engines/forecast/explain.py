@@ -68,6 +68,17 @@ def config() -> dict[str, object] | bool:
     return {"BASELINE_WEEKS": BASELINE_WEEKS} if ENABLED else False
 
 
+def applies_calendar(model: str) -> bool:
+    """Whether the served model takes calendar inputs: the pooled models always, the statistical ones that
+    accept them only with BE_FORECAST_CALENDAR on, the baselines, foundation models and cold start never."""
+    from engines.forecast.models import CANDIDATES
+
+    if model in ("pooled_lightgbm", "orders_x_aov"):
+        return True
+    m = CANDIDATES.get(model)
+    return bool(cf.CALENDAR and m is not None and m.uses_calendar)
+
+
 def render(key: str, params: Mapping[str, Any], lang: str = "en") -> str:
     return TEXTS[lang][key].format(**params)
 

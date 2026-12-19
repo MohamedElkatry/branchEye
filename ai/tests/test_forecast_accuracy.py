@@ -156,3 +156,11 @@ def test_switch_off_never_reads_past_forecasts(snapshot) -> None:
 
     out = ForecastEngine().run(RunContext(run_id="r", snapshot=snapshot, outputs={}, results_reader=Reader()))
     assert "accuracy" not in out.data
+
+
+def test_a_forecast_published_twice_is_scored_once() -> None:
+    """Review: a retry that publishes the same forecast again must not double its weight."""
+    frames = {"b1": _frame()}
+    once = acc.score_published([_published("2024-03-31")], frames, {}, as_of=date(2024, 4, 14))
+    twice = acc.score_published([_published("2024-03-31"), _published("2024-03-31")], frames, {}, date(2024, 4, 14))
+    assert len(twice) == len(once)

@@ -31,7 +31,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 import pandas as pd
 
-from engines.forecast.baselines import InsufficientHistory, finish
+from engines.forecast.baselines import InsufficientHistory, ModelError, finish
 from engines.forecast.closures import BranchMeta
 from engines.forecast.data_checks import MIN_DAYS_FOR_MODELS
 
@@ -69,26 +69,37 @@ def config() -> dict[str, object] | bool:
     }  # fmt: skip
 
 
+def _normalise(means: np.ndarray) -> np.ndarray | None:
+    """Mean 1 over the weekdays with a value; NaN stays NaN (a weekday without usable days, e.g. declared closed)."""
+    if np.isnan(means).all() or np.nanmean(means) <= 0:
+        return None
+    return means / np.nanmean(means)
+
+
 def _shape(y: pd.Series, cutoff: pd.Timestamp) -> np.ndarray | None:
-    """One donor's weekday shape (mean 1) over its last PROFILE_WEEKS weeks, or None (too little history or a
-    weekday without data)."""
+    """One donor's weekday shape over its last PROFILE_WEEKS weeks (NaN on a weekday without usable days), or None
+    with too little history."""
     known = y[(y.index <= cutoff)].dropna()
     if len(known) < DONOR_MIN_DAYS:
         return None
     recent = known[known.index > cutoff - pd.Timedelta(weeks=PROFILE_WEEKS)]
-    means = recent.groupby(recent.index.day_of_week).mean().reindex(range(7))
-    if means.isna().any() or means.mean() <= 0:
-        return None
-    return (means / means.mean()).to_numpy(dtype=float)
+    return _normalise(recent.groupby(recent.index.day_of_week).mean().reindex(range(7)).to_numpy(dtype=float))
+
+
+def _median(shapes: list[np.ndarray]) -> np.ndarray | None:
+    stack = np.vstack(shapes)
+    med = np.full(7, np.nan)
+    has = ~np.isnan(stack).all(axis=0)
+    med[has] = np.nanmedian(stack[:, has], axis=0)
+    return _normalise(med)
 
 
 def profile(donors: Mapping[str, pd.Series], cutoff: pd.Timestamp) -> tuple[np.ndarray, int] | None:
-    """(median weekday shape, donors used) from the donors' usable values up to the cutoff; None without any."""
+    """(median weekday shape, donors used) from the donors' usable values up to the cutoff; None without any. A
+    weekday no donor has data for is NaN."""
     shapes = [s for s in (_shape(y, pd.Timestamp(cutoff)) for y in donors.values()) if s is not None]
-    if not shapes:
-        return None
-    med = np.median(np.vstack(shapes), axis=0)
-    return med / med.mean(), len(shapes)
+    med = _median(shapes) if shapes else None
+    return None if med is None else (med, len(shapes))
 
 
 def forecast(
@@ -96,11 +107,17 @@ def forecast(
 ) -> pd.DataFrame:
     cutoff = pd.Timestamp(cutoff)
     own = usable[(usable.index <= cutoff) & (usable.index > cutoff - pd.Timedelta(days=LEVEL_DAYS))].dropna()
-    if len(own) < MIN_OWN_DAYS:
+    weights = shape[own.index.day_of_week]
+    ok = np.isfinite(weights) & (weights > 0)  # a weekday the profile has no (or zero) sales for says no level
+    if ok.sum() < MIN_OWN_DAYS:
         raise InsufficientHistory(f"cold start needs {MIN_OWN_DAYS} usable days in the last {LEVEL_DAYS}")
-    level = float((own.to_numpy() / shape[own.index.day_of_week]).mean())
+    level = float((own.to_numpy()[ok] / weights[ok]).mean())
     days = pd.date_range(cutoff + pd.Timedelta(days=1), periods=horizon)
-    return finish(level * shape[days.day_of_week], cutoff, horizon, closed)
+    pts = level * shape[days.day_of_week]
+    unknown = sorted({int(d) for d, p in zip(days.day_of_week, pts, strict=True) if not np.isfinite(p)} - set(closed))
+    if unknown:
+        raise InsufficientHistory(f"cold start: no weekday profile for weekday(s) {unknown} (0 = Monday)")
+    return finish(np.nan_to_num(pts), cutoff, horizon, closed)  # NaN only on declared closed weekdays: 0
 
 
 @dataclass(frozen=True)
@@ -140,11 +157,14 @@ def tenant_gate(donors: Mapping[str, pd.Series], cutoff: pd.Timestamp, history_d
             actual = y[(y.index > origin) & (y.index <= origin + pd.Timedelta(days=HORIZON))].dropna()
             if not others or actual.empty:
                 continue
-            med = np.median(np.vstack(others), axis=0)
+            med = _median(others)
+            if med is None:
+                continue
+            closed = [d for d in range(7) if np.isnan(med[d])]  # weekdays no donor trades: replayed as closed
             try:
-                cold = forecast(cut, med / med.mean(), origin, HORIZON, closed=[])["point"]
-                sn = SEASONAL_NAIVE.forecast(cut, [], origin, HORIZON)["point"]
-            except InsufficientHistory:
+                cold = forecast(cut, med, origin, HORIZON, closed=closed)["point"]
+                sn = SEASONAL_NAIVE.forecast(cut, closed, origin, HORIZON)["point"]
+            except ModelError:  # InsufficientHistory included: this donor-origin is skipped
                 continue
             err_cold += float((cold.reindex(actual.index) - actual).abs().sum())
             err_sn += float((sn.reindex(actual.index) - actual).abs().sum())
@@ -178,7 +198,9 @@ class ColdStart:
         donors = {
             b: usable_at(f, self.metas.get(b, BranchMeta()), cutoff) for b, f in self.frames.items() if b != branch_id
         }
-        gate = tenant_gate(donors, cutoff, history_days=len(usable[usable.index <= cutoff]))
+        own = usable[usable.index <= cutoff]
+        span = (cutoff - own.index.min()).days + 1 if len(own) else 0  # the calendar span the gate replays
+        gate = tenant_gate(donors, cutoff, history_days=span)
         if not gate.passed:
             return None, gate.describe()
         prof = profile(donors, cutoff)
@@ -187,6 +209,9 @@ class ColdStart:
         shape, n = prof
         try:
             out = forecast(usable, shape, cutoff, horizon, closed)
-        except InsufficientHistory as exc:
+        except ModelError as exc:  # InsufficientHistory included
             return None, str(exc)
-        return out, f"cold start: own level x the weekday profile of {n} other branches; {gate.describe()}"
+        return out, (
+            f"cold start: own level x the weekday profile of {n} other branches; not checked on this branch's own "
+            f"holdout (too little history): {gate.describe()}"
+        )

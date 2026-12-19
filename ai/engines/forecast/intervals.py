@@ -148,7 +148,8 @@ def calibrate(
     cal = score_origins(frame, meta, [model], (("calibration", origins),), plan.horizon)
     scores = relative_scores(cal)
     if WEEKDAY and cutoff is not None:
-        return _calibrate_weekday(scores, meta, model, plan, first, errors, pd.Timestamp(cutoff), len(origins))
+        folds = int(cal["origin"].nunique()) if not cal.empty else 0  # origins actually scored, as below
+        return _calibrate_weekday(scores, meta, model, plan, first, errors, pd.Timestamp(cutoff), folds)
     q: dict[int, float] = {}
     quantiles = []
     for h in range(1, plan.horizon + 1):
@@ -276,7 +277,7 @@ def _calibrate_weekday(
         ForecastHorizonQuantile(horizon_days=int(h), n=int(n), quantile=None if np.isnan(q) else round(float(q), 4))
         for h, n, q in zip(live["horizon"], live["n"], live["quantile"], strict=True)
     ]
-    common: dict = dict(method=METHOD_WEEKDAY, calibration_folds=folds if not scores.empty else 0, quantiles=quantiles)
+    common: dict = dict(method=METHOD_WEEKDAY, calibration_folds=folds, quantiles=quantiles)
     if live["quantile"].isna().any():
         missing = live.loc[live["quantile"].isna(), "horizon"].tolist()
         return _report(False, f"too few calibration scores for horizons {missing}", **common), {}

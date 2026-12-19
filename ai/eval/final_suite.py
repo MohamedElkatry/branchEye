@@ -98,22 +98,38 @@ def leakage_rows(rows: pd.DataFrame, split: dict[str, str], part: str) -> list[s
 
 
 def live_leakage(name: str, rows: pd.DataFrame, n: int = LEAKAGE_SAMPLES, seed: int = fb.SAMPLE_SEED) -> list[str]:
-    """Re-run the engine on a few store-origins with every value after the origin x10: the forecast must not move.
-    Runs with the current environment's switches (the final engine's defaults)."""
+    """Re-run the engine on a few store-origins twice: once as saved, once with every store's values after the
+    origin x10 in everything the engine is handed, the pooled model's frames of all stores included (that model
+    sees the whole run's data and is told where to stop: pool_until). The forecast must not move. Runs with the
+    current environment's switches (the final engine's defaults)."""
+    from engines.forecast import pooled
+
     b = fb.benchmark(name)
     series = fb.store_series(b, fb.PRIMARY_TARGET[name])
+    stores = sorted(rows["branch_id"].unique())
+    until = pd.Timestamp(rows["date"].max())
     picks = rows[["branch_id", "origin"]].drop_duplicates().sample(n=n, random_state=seed)
     problems = []
+
+    def run(store: str, o: pd.Timestamp, data: dict[str, pd.Series]) -> pd.DataFrame:
+        if pooled.ENABLED:
+            frames, metas = fb.pool_inputs(name, data, stores, until)
+            fb._set_pool(frames, metas)
+        return fb.evaluate_branch(store, data[store], o.date(), fb.COUNTRY[name], tuple(b.holidays))["rows"]
+
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         for store, origin in picks.itertuples(index=False):
-            y = series[store]
             o = pd.Timestamp(origin)
-            changed = y.where(y.index <= o, y * 10)
-            a = fb.evaluate_branch(store, y, o.date(), fb.COUNTRY[name], tuple(b.holidays))["rows"]
-            c = fb.evaluate_branch(store, changed, o.date(), fb.COUNTRY[name], tuple(b.holidays))["rows"]
-            if not np.allclose(a["point"].to_numpy(), c["point"].to_numpy(), equal_nan=True):
+            changed = {s: y.where(y.index <= o, y * 10) for s, y in series.items()}
+            a, c = run(store, o, series), run(store, o, changed)
+            cols = ["point", "lower", "upper", "pooled_point"]  # the served point and the pooled model's own
+            same = len(a) == len(c) and all(
+                np.allclose(a[k].to_numpy(dtype=float), c[k].to_numpy(dtype=float), equal_nan=True) for k in cols
+            )
+            if not same:
                 problems.append(f"{store} at {o.date()}: forecast changed when data after the origin changed")
+    fb._POOLS.clear()
     return problems
 
 

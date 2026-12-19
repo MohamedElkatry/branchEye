@@ -136,3 +136,66 @@ def test_engine_serves_the_cold_start_when_the_gate_passes(snapshot, monkeypatch
     served = {b["branch_id"]: b["model"] for b in result["branches"]}
     assert set(served.values()) == {cs.NAME}
     assert all(p["lower"] is None for p in result["points"])
+
+
+# ---------------------------------------------------------------- review fixes
+def _without_weekday(y: pd.Series, wd: int) -> pd.Series:
+    return y[y.index.day_of_week != wd]  # a declared closed weekday is not usable: no value that day
+
+
+def test_donors_closed_on_a_weekday_still_give_a_profile_and_closed_days_stay_zero() -> None:
+    """Review: a declared closed weekday used to reject every donor, so cold start never ran for such a chain."""
+    donors = {k: _without_weekday(v, 4) for k, v in _donors().items()}  # every donor closed on Fridays
+    cutoff = pd.Timestamp("2024-03-31")
+    prof = cs.profile(donors, cutoff)
+    assert prof is not None and prof[1] == 5 and np.isnan(prof[0][4])
+    out = cs.forecast(_without_weekday(_series(300, "2024-03-11", "2024-03-31"), 4), prof[0], cutoff, 14, closed=[4])
+    assert (out.loc[out.index.day_of_week == 4, "point"] == 0).all() and (out["point"] > 0).sum() == 12
+    assert cs.tenant_gate(donors, pd.Timestamp("2024-06-30"), history_days=21).donors == 5
+
+
+def test_a_weekday_without_a_profile_and_not_declared_closed_is_no_cold_start() -> None:
+    donors = {k: _without_weekday(v, 4) for k, v in _donors().items()}
+    shape, _ = cs.profile(donors, pd.Timestamp("2024-03-31"))
+    with pytest.raises(cs.InsufficientHistory, match="weekday"):
+        cs.forecast(_series(300, "2024-03-11", "2024-03-31"), shape, pd.Timestamp("2024-03-31"), 14, closed=[])
+
+
+def test_a_zero_weekday_in_the_profile_never_breaks_the_run() -> None:
+    """Review: donors with zero sales on a weekday gave level = 0/0 and a ModelError that failed the tenant."""
+    donors = {k: v.where(v.index.day_of_week != 4, 0.0) for k, v in _donors().items()}
+    cutoff = pd.Timestamp("2024-06-30")
+    gate = cs.tenant_gate(donors, cutoff, history_days=21)  # must not raise
+    assert gate.donors >= 2
+    young = _series(300, "2024-06-10", "2024-06-30").where(lambda s: s.index.day_of_week != 4, 0.0)
+    frames = {
+        b: pd.DataFrame({"value": y, "lines": 10.0, "positive_amount": y, "negative_amount": 0.0}).assign(
+            first_hour=8.0, last_hour=20.0
+        )
+        for b, y in {**donors, "young": young}.items()
+    }
+    out, why = cs.ColdStart(frames, {}).for_branch("young", young, cutoff, [], 14)  # must not raise
+    assert out is None or np.isfinite(out["point"]).all()
+
+
+def test_gate_replays_the_young_branchs_calendar_span() -> None:
+    """Review: the gate cut donors to the number of usable days, not to the young branch's calendar span."""
+    seen: list[int] = []
+    real = cs.tenant_gate
+
+    def spy(donors, cutoff, history_days):
+        seen.append(history_days)
+        return real(donors, cutoff, history_days)
+
+    young = _without_weekday(_series(300, "2024-06-03", "2024-06-30"), 4)  # 28 calendar days, 24 usable
+    frames = {b: pd.DataFrame({"value": y, "lines": 10.0, "positive_amount": y, "negative_amount": 0.0,
+                               "first_hour": 8.0, "last_hour": 20.0}) for b, y in _donors().items()}  # fmt: skip
+    import engines.forecast.cold_start as mod
+
+    orig = mod.tenant_gate
+    mod.tenant_gate = spy
+    try:
+        cs.ColdStart(frames, {}).for_branch("young", young, pd.Timestamp("2024-06-30"), [4], 14)
+    finally:
+        mod.tenant_gate = orig
+    assert seen == [28]
