@@ -532,5 +532,8 @@ Split in two, because only the second half changes what .NET receives:
     Served at 1 of 240 store-origins; not measurable on the second benchmark (no money). Re-run on the final code gave identical results.
     Review fixes: config hash records the orders model, a pool `name` and a `branch_points` hook replace class-name lookups and the copied guard.
     Stash 0.12.0 WIP (foundation + bias on) stays parked (Mohamed, 18 Dec). 5b (publish orders/AOV, C-002) needs Mohamed and .NET.
-11. **Next:** step 5b (on approval) or step 6 (intervals), then 8–12, one step per session.
+11. 19 Dec 2026 (engine 0.13.0): CI fixed (pip-audit on CPU torch; no ML = nothing published). Foundation re-measured
+    with a mean-of-quantiles point: dev, public benchmark, not client accuracy, Sandwich rel. MASE 0.8516 → 0.8194,
+    better on the second benchmark too but bias worse there: **off, decision for Mohamed**. Then weather, steps 6, 8,
+    9, 10, 11 behind switches (off), and step 12 (CHANGELOG).
 

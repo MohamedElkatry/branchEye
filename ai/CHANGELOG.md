@@ -4,6 +4,26 @@ Changes to `.NET`-facing contracts are recorded separately in `docs/dotnet/CONTR
 
 ## Unreleased (branch `ai/main`)
 
+### Foundation models re-measured (the parked 0.12.0 stash), plus a mean-of-quantiles point: **off**, decision needed
+- The parked stash only switched `BE_FORECAST_FOUNDATION` and `BE_FORECAST_BIAS` on by default; its defaults were not
+  applied. The configurations were run through the switches, weights from the local cache, `HF_HUB_OFFLINE=1`, no
+  download. New: `BE_FORECAST_FOUNDATION_POINT=mean` (off; default `median`), the mean of the 9 quantiles 0.1..0.9
+  as the point. The median path is bit-identical to before (checked on both models).
+- Dev windows, **public benchmark, not client accuracy** (`python -m eval.forecast_benchmark run --dataset sandwich
+  --part dev` with the switches; daily, branch level; range = store bootstrap 95% of rel. MASE; weekly = WAPE of the
+  1-7 / 8-14 day totals):
+
+| Config | Sandwich rel. MASE / WAPE / bias | weekly WAPE | rel. MASE range |
+|---|---|---|---|
+| 0.11.0 (the default) | 0.8516 / 13.87 / +2.03 | 8.42 | [0.8345, 0.8700] |
+| foundation (median) | 0.8236 / 13.37 / +2.15 | 7.81 | [0.8106, 0.8375] |
+| foundation + bias correction | 0.8279 / 13.45 / +1.13 | 7.93 | [0.8163, 0.8385] |
+| foundation, mean of quantiles | 0.8194 / 13.29 / +2.12 | 7.74 | [0.8040, 0.8354] |
+
+- Second benchmark (internal only, no numbers published): all three beat 0.11.0 on rel. MASE and WAPE; bias is worse
+  in all three, least with the mean of quantiles. Mohamed's 17 Dec bar for foundation (bias within 0.5 points on both
+  datasets) is still not met there, so nothing is switched on: **decision for Mohamed**.
+
 ### Steps 6, 8, 9, 10, 11: built behind switches, all **off** (engine 0.13.0)
 No .NET contract changes: everything new stays inside the service or fits fields that already exist.
 - **Step 6, intervals per day class** (`engines/forecast/intervals.py`, `BE_FORECAST_INTERVALS_WEEKDAY=1`, method
