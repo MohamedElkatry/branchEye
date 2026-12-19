@@ -4,6 +4,15 @@ Changes to `.NET`-facing contracts are recorded separately in `docs/dotnet/CONTR
 
 ## Unreleased (branch `ai/main`)
 
+### Step 9 hourly split, proof: beats seasonal naive on every trading hour; **off** (no contract yet)
+- `python -m eval.hourly_proof --daily sandwich_dev_net_sales_0.11.0-77daf9bc-9601c5b4` (Sandwich dev windows,
+  **public benchmark, not client accuracy**; the daily point is the 0.11.0 default engine's, which 0.13.0
+  reproduces): the split beats seasonal naive per hour (same hour, last same weekday on or before the origin) on
+  **14 of 14** trading slots (hours with at least 1% of sales, 7:00 to 20:00), ratios 0.75 to 0.84; all hours
+  together WAPE 33.99% vs 43.38%. The second benchmark has no sale times.
+- Stays **off**: there is nowhere to publish it until `hourly_points` (C-004) is agreed with .NET; with the switch on
+  the engine keeps it in-process for later engines.
+
 ### Step 8 cold start, proof: helps only the youngest branches, stays **off**
 - `python -m eval.cold_start_proof --dataset sandwich` (dev windows, **public benchmark, not client accuracy**): each
   store treated as if it had opened K days before each dev origin, the other stores with their history. Error ratio
