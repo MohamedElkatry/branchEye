@@ -47,13 +47,14 @@ LEAKAGE_SAMPLES = 3
 REFERENCE_0110 = {"sandwich": "0.11.0-77daf9bc-9601c5b4", "recruit": "0.9.0-6331ac25-671bea65"}  # same config
 
 
-def _scored(rows: pd.DataFrame) -> pd.DataFrame:
+def _with_naive(rows: pd.DataFrame) -> pd.DataFrame:
+    """Rows with an actual and a seasonal-naive point (no MASE scale needed: sums, not scaled errors)."""
     return rows[rows["actual"].notna() & rows["seasonal_naive"].notna()]
 
 
 def level_grain(rows: pd.DataFrame, level: str, grain: str) -> dict[str, float | int | None]:
     """WAPE, bias and |error| ratio vs seasonal naive at branch/chain x day/week."""
-    s = _scored(rows).assign(week=lambda d: (d["horizon"] - 1) // 7)
+    s = _with_naive(rows).assign(week=lambda d: (d["horizon"] - 1) // 7)
     keys = {"branch": ["branch_id"], "chain": []}[level]
     keys = keys + (["origin", "date"] if grain == "day" else ["origin", "week"])
     g = s.groupby(keys)[["point", "actual", "seasonal_naive"]].sum()
@@ -174,9 +175,10 @@ def dataset_checks(name: str, before: str, after: str, live: bool = True) -> dic
     mb: dict[str, Any] = dict(fb.metrics(rows_b))
     c["A6"] = {"pass": bool(m["relative_mase"] <= mb["relative_mase"]), "after": m["relative_mase"],
                "before_v071": mb["relative_mase"]}  # fmt: skip
-    diff = max_point_difference(_load(dev_after)[0], _load(dev_ref)[0])
-    da: dict[str, Any] = dict(fb.metrics(_load(dev_after)[0]))
-    dr: dict[str, Any] = dict(fb.metrics(_load(dev_ref)[0]))
+    dev_rows, dev_ref_rows = _load(dev_after)[0], _load(dev_ref)[0]
+    diff = max_point_difference(dev_rows, dev_ref_rows)
+    da: dict[str, Any] = dict(fb.metrics(dev_rows))
+    dr: dict[str, Any] = dict(fb.metrics(dev_ref_rows))
     c["A7"] = {
         "pass": diff <= 1e-6 or da["relative_mase"] < dr["relative_mase"],
         "max_point_difference": diff,
@@ -188,7 +190,7 @@ def dataset_checks(name: str, before: str, after: str, live: bool = True) -> dic
                "test_claims": len(claims)}  # fmt: skip
     failed = int(branches["status"].astype(str).str.startswith("error").sum())
     c["E2"] = {"pass": failed == 0, "failed_store_origins": failed, "store_origins": len(branches)}
-    problems = leakage_rows(rows, cfg["split"], "test") + leakage_rows(_load(dev_after)[0], cfg["split"], "dev")
+    problems = leakage_rows(rows, cfg["split"], "test") + leakage_rows(dev_rows, cfg["split"], "dev")
     c["L1"] = {"pass": not problems, "problems": problems}
     if live:
         lp = live_leakage(name, rows)

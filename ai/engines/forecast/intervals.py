@@ -35,6 +35,7 @@ from __future__ import annotations
 import math
 import os
 from collections.abc import Mapping
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -111,10 +112,7 @@ def relative_scores(rows: pd.DataFrame) -> pd.DataFrame:
 
 def covered(rows: pd.DataFrame, q: dict[int, float]) -> pd.Series:
     """Whether each row's actual lies inside the interval of its horizon (rows without a quantile: False)."""
-    qh = rows["horizon"].map(q)
-    lower = (rows["forecast"] * (1 - qh)).clip(lower=0)
-    upper = rows["forecast"] * (1 + qh)
-    return (rows["actual"] >= lower) & (rows["actual"] <= upper) & qh.notna()
+    return covered_by(rows, rows["horizon"].map(q))
 
 
 def apply(points: pd.Series, horizons: pd.Series, q: dict[int, float]) -> tuple[pd.Series, pd.Series]:
@@ -181,9 +179,14 @@ def calibrate(
 
 
 # ---------------------------------------------------------------- step 6: per day class
+def _week(horizon: Any) -> Any:  # an int, array or Series alike
+    """Forecast week 1 (horizons 1-7) or 2 (8-14)."""
+    return (horizon - 1) // 7 + 1
+
+
 def keys(horizons: pd.Series, days: pd.Series) -> pd.Series:
     """(forecast week 1 or 2, weekday 0 = Monday) per row."""
-    week = (horizons.to_numpy() - 1) // 7 + 1
+    week = _week(horizons.to_numpy())
     wd = pd.to_datetime(days).dt.day_of_week.to_numpy()
     return pd.Series(list(zip(week.tolist(), wd.tolist(), strict=True)), index=horizons.index)
 
@@ -192,28 +195,38 @@ def _normal_lookup(scores: pd.DataFrame, level: float) -> tuple[dict, dict]:
     """Quantile and n per (week, weekday) key and per week, at `level`, from the normal-day scores."""
     normal = scores[scores["segment"] == "normal"]
     by_key = {k: g["score"].tolist() for k, g in normal.groupby(keys(normal["horizon"], normal["date"]))}
-    by_week = {w: g["score"].tolist() for w, g in normal.groupby((normal["horizon"] - 1) // 7 + 1)}
+    by_week = {w: g["score"].tolist() for w, g in normal.groupby(_week(normal["horizon"]))}
     q_key = {k: (conformal_quantile(v, level), len(v)) for k, v in by_key.items()}
     q_week = {w: (conformal_quantile(v, level), len(v)) for w, v in by_week.items()}
     return q_key, q_week
 
 
-def weekday_quantiles(scores: pd.DataFrame, days: pd.DataFrame) -> pd.DataFrame:
-    """For each row of `days` (horizon, date, segment): quantile, n and basis ("normal", the event segment's
-    name, or "low_history"). NaN quantile when neither the key nor its week has enough scores."""
+Lookups = tuple[dict[float, tuple[dict, dict]], dict[str, tuple[float | None, int]]]  # see lookups()
+
+
+def lookups(scores: pd.DataFrame) -> Lookups:
+    """The quantile tables of the calibration scores: normal keys at both levels, and event segments."""
     tables = {level: _normal_lookup(scores, level) for level in (LEVEL, LOW_HISTORY_LEVEL)}
     events = {
         seg: (conformal_quantile(g["score"].tolist()), len(g))
         for seg, g in scores[scores["segment"] != "normal"].groupby("segment")
         if len(g) >= EVENT_MIN_SCORES
     }
+    return tables, events
+
+
+def weekday_quantiles(scores: pd.DataFrame, days: pd.DataFrame, tables: Lookups | None = None) -> pd.DataFrame:
+    """For each row of `days` (horizon, date, segment): quantile, n and basis ("normal", the event segment's
+    name, or "low_history"). NaN quantile when neither the key nor its week has enough scores. `tables`: the
+    scores' lookups(), when the caller already built them."""
+    tables_by_level, events = tables or lookups(scores)
     out = []
     for key, seg in zip(keys(days["horizon"], days["date"]), days["segment"], strict=True):
         if seg != "normal" and seg in events and events[seg][0] is not None:
-            q, n, basis = *events[seg], seg
+            (q, n), basis = events[seg], seg
         else:
             level = LEVEL if seg == "normal" else LOW_HISTORY_LEVEL
-            q_key, q_week = tables[level]
+            q_key, q_week = tables_by_level[level]
             q, n = q_key.get(key, (None, 0))
             if q is None:
                 q, n = q_week.get(key[0], (None, 0))
@@ -223,10 +236,12 @@ def weekday_quantiles(scores: pd.DataFrame, days: pd.DataFrame) -> pd.DataFrame:
     return pd.concat([days, res], axis=1)
 
 
-def rolling_check(scores: pd.DataFrame, rows: pd.DataFrame) -> tuple[bool, str, dict[str, float | int | None]]:
+def rolling_check(
+    scores: pd.DataFrame, rows: pd.DataFrame, tables: Lookups | None = None
+) -> tuple[bool, str, dict[str, float | int | None]]:
     """The calibration `scores`' quantiles applied to past forecast `rows` (actual, forecast, horizon, date,
     segment) never used to calibrate them: (accepted, reason, stats)."""
-    q = weekday_quantiles(scores, rows[["horizon", "date", "segment"]])
+    q = weekday_quantiles(scores, rows[["horizon", "date", "segment"]], tables)
     inside = covered_by(rows, q["quantile"])
     low = q["basis"] == "low_history"
     counted = ~low & q["quantile"].notna()
@@ -272,7 +287,8 @@ def _calibrate_weekday(
     cutoff: pd.Timestamp,
     folds: int,
 ) -> tuple[ForecastIntervals, dict[int, float]]:
-    live = weekday_quantiles(scores, live_days(meta, first, cutoff, plan.horizon))
+    tables = lookups(scores)  # built once, for the live days and the rolling check
+    live = weekday_quantiles(scores, live_days(meta, first, cutoff, plan.horizon), tables)
     quantiles = [
         ForecastHorizonQuantile(horizon_days=int(h), n=int(n), quantile=None if np.isnan(q) else round(float(q), 4))
         for h, n, q in zip(live["horizon"], live["n"], live["quantile"], strict=True)
@@ -282,8 +298,9 @@ def _calibrate_weekday(
         missing = live.loc[live["quantile"].isna(), "horizon"].tolist()
         return _report(False, f"too few calibration scores for horizons {missing}", **common), {}
     past = errors[errors["method"] == model.name]
-    ok, reason, stats = rolling_check(scores, past)
-    common.update(holdout_points=int(stats["points"] or 0), holdout_coverage=_round(stats["coverage"]))
+    ok, reason, stats = rolling_check(scores, past, tables)
+    cov = stats["coverage"]
+    common.update(holdout_points=int(stats["points"] or 0), holdout_coverage=None if cov is None else round(cov, 4))
     low = live.loc[live["basis"] == "low_history", "horizon"].tolist()
     if low:
         reason += f"; low_history (normal-day quantile at {LOW_HISTORY_LEVEL:.0%}) for horizons {low}"
@@ -293,7 +310,3 @@ def _calibrate_weekday(
         return _report(False, reason, **common), {}
     q = dict(zip(live["horizon"].astype(int), live["quantile"].astype(float), strict=True))
     return _report(True, reason, **common), q
-
-
-def _round(x: float | int | None) -> float | None:
-    return None if x is None else round(float(x), 4)

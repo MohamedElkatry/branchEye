@@ -48,7 +48,7 @@ GATE_DONORS = 20
 GATE_ORIGINS = 4
 HORIZON = 14
 
-__all__ = ["ColdStart", "InsufficientHistory", "NAME", "enabled", "forecast", "profile", "tenant_gate"]
+__all__ = ["ColdStart", "NAME", "enabled", "forecast", "profile", "tenant_gate"]
 
 
 def enabled(env: Mapping[str, str]) -> bool:
@@ -188,16 +188,21 @@ class ColdStart:
 
     def __init__(self, frames: Mapping[str, pd.DataFrame], metas: Mapping[str, BranchMeta]) -> None:
         self.frames, self.metas = dict(frames), dict(metas)
+        self._usable: dict[tuple[str, pd.Timestamp], pd.Series] = {}  # every young branch shares the donors
+
+    def _donor(self, branch_id: str, cutoff: pd.Timestamp) -> pd.Series:
+        from engines.forecast.pooled import usable_at
+
+        key = (branch_id, cutoff)
+        if key not in self._usable:
+            self._usable[key] = usable_at(self.frames[branch_id], self.metas.get(branch_id, BranchMeta()), cutoff)
+        return self._usable[key]
 
     def for_branch(
         self, branch_id: str, usable: pd.Series, cutoff: pd.Timestamp, closed: list[int], horizon: int
     ) -> tuple[pd.DataFrame | None, str]:
-        from engines.forecast.pooled import usable_at
-
         cutoff = pd.Timestamp(cutoff)
-        donors = {
-            b: usable_at(f, self.metas.get(b, BranchMeta()), cutoff) for b, f in self.frames.items() if b != branch_id
-        }
+        donors = {b: self._donor(b, cutoff) for b in self.frames if b != branch_id}
         own = usable[usable.index <= cutoff]
         span = (cutoff - own.index.min()).days + 1 if len(own) else 0  # the calendar span the gate replays
         gate = tenant_gate(donors, cutoff, history_days=span)

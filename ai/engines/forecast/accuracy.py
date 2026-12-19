@@ -69,7 +69,8 @@ def score_published(
     end = pd.Timestamp(as_of)
     rows = []
     actuals: dict[str, pd.Series] = {}
-    for res in published:
+    seen: set[tuple[str, str]] = set()  # (branch, cutoff) already scored: a re-published copy is skipped
+    for res in reversed(published):  # the latest copy of a forecast wins
         run_id = (res.get("run") or {}).get("run_id")
         cutoffs = {b["branch_id"]: b for b in res.get("branches", []) if b.get("training_cutoff")}
         by_branch: dict[str, list[Mapping[str, Any]]] = {}
@@ -78,6 +79,10 @@ def score_published(
         for branch_id, pts in by_branch.items():
             if branch_id not in frames or branch_id not in cutoffs:
                 continue
+            issue = (branch_id, str(cutoffs[branch_id]["training_cutoff"]))
+            if issue in seen:
+                continue
+            seen.add(issue)
             meta = metas.get(branch_id, BranchMeta())
             if branch_id not in actuals:
                 actuals[branch_id] = usable_at(frames[branch_id], meta, end)
@@ -100,10 +105,8 @@ def score_published(
                     p.get("lower"), p.get("upper"), float(actuals[branch_id][d]), float(ref.get(d, np.nan)),
                     np.nan if scale is None else scale, seg.get(d, "normal"),
                 ))  # fmt: skip
-    out = pd.DataFrame(rows, columns=ROW_COLUMNS)
-    # a forecast published again (a retry) is scored once: the latest copy of each branch, cutoff and day
-    out = out.drop_duplicates(subset=["branch_id", "training_cutoff", "date"], keep="last").reset_index(drop=True)
-    return out.astype({"lower": float, "upper": float})
+    out = pd.DataFrame(rows, columns=ROW_COLUMNS).sort_values(["training_cutoff", "branch_id", "date"])
+    return out.reset_index(drop=True).astype({"lower": float, "upper": float})
 
 
 def _metrics(g: pd.DataFrame) -> dict[str, Any]:

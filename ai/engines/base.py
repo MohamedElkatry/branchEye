@@ -14,7 +14,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from functools import cached_property
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 from contracts.signals import Signal
 
@@ -54,6 +54,12 @@ def requires_package(package: str) -> Iterator[None]:
         raise MissingDependencyError(package, exc) from exc
 
 
+class ResultsReader(Protocol):
+    """Reads results published earlier for the run's tenant (clients.dotnet_client.DotNetClient)."""
+
+    def published_results(self, kind: str) -> list[dict[str, Any]]: ...
+
+
 @dataclass
 class EngineOutput:
     status: Literal["completed", "skipped", "failed"] = "completed"
@@ -69,7 +75,7 @@ class RunContext:
     snapshot: Snapshot
     outputs: dict[str, EngineOutput]
     signal_store: SignalStore | None = None
-    results_reader: Any | None = None  # reads earlier published results (`published_results(kind)`), or None
+    results_reader: ResultsReader | None = None  # earlier published results (the .NET client), or None
 
     @cached_property
     def marts(self) -> Marts:

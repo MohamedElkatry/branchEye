@@ -24,7 +24,7 @@ to drive inventory, labour or recipe/BOM; those engines must not treat it as ite
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, timedelta
 from importlib import import_module
 from typing import Any, Final, Literal
@@ -161,29 +161,45 @@ def provenance(snap: Snapshot, served: list[ForecastBranch]) -> ForecastProvenan
     )
 
 
-def hourly_split(
-    ctx: RunContext,
-    frames: dict[str, pd.DataFrame],
-    metas: dict[str, BranchMeta],
-    served: list[ForecastBranch],
-    points: list[ForecastPoint],
-) -> tuple[pd.DataFrame, list[str]]:
+@dataclass
+class ServedBranches:
+    """Per served branch, what the post-forecast steps share (step 9 hourly, step 11 explanations): its points and
+    its usable history up to its cutoff, computed once."""
+
+    frames: dict[str, pd.DataFrame]
+    metas: dict[str, BranchMeta]
+    branches: list[ForecastBranch]
+    points: dict[str, list[ForecastPoint]]
+    _usable: dict[str, pd.Series] = field(default_factory=dict)
+
+    def meta(self, branch_id: str) -> BranchMeta:
+        return self.metas.get(branch_id, BranchMeta())
+
+    def usable(self, b: ForecastBranch) -> pd.Series:
+        if b.branch_id not in self._usable:
+            cutoff = pd.Timestamp(b.training_cutoff)
+            self._usable[b.branch_id] = pooled.usable_at(self.frames[b.branch_id], self.meta(b.branch_id), cutoff)
+        return self._usable[b.branch_id]
+
+
+def hourly_split(ctx: RunContext, served: ServedBranches) -> tuple[pd.DataFrame, list[str]]:
     """Step 9: every served branch's daily points split by hour (hourly.py), and what could not be split. Shares
     come from the branch's usable days only (never partial, missing or flagged days)."""
     h = ctx.marts.branch_hourly
     if h.empty or "hour" not in h.columns or h["hour"].isna().all():
         return pd.DataFrame(columns=hourly.COLUMNS), ["hourly split not available: the data has no sale times"]
+    by_branch = dict(tuple(h.groupby(h["branch_id"].astype(str))))
     out, notes = [], []
-    for b in served:
-        daily = pd.Series({pd.Timestamp(p.date): p.point for p in points if p.branch_id == b.branch_id})
-        if daily.empty:
+    for b in served.branches:
+        daily = pd.Series({pd.Timestamp(p.date): p.point for p in served.points.get(b.branch_id, [])})
+        if daily.empty or b.branch_id not in by_branch:
             continue
-        hist = h[h["branch_id"].astype(str) == b.branch_id]
-        hist = pd.DataFrame({"date": hist["business_date"], "hour": hist["hour"], "value": hist["net_sales"]})
-        meta = metas.get(b.branch_id, BranchMeta())
+        hist = by_branch[b.branch_id]
+        hist = pd.DataFrame({"date": pd.to_datetime(hist["business_date"]), "hour": hist["hour"],
+                             "value": hist["net_sales"]})  # fmt: skip
+        meta = served.meta(b.branch_id)
         cutoff = pd.Timestamp(b.training_cutoff)
-        usable_days = pooled.usable_at(frames[b.branch_id], meta, cutoff).index
-        hist = hist[pd.to_datetime(hist["date"]).isin(usable_days)]
+        hist = hist[hist["date"].isin(served.usable(b).index)]
         start = hist["date"].min() if len(hist) else cutoff
         cal = features_for(meta, start, daily.index.max(), as_of=cutoff.date())
         rows, reasons = hourly.split(daily, hist, cutoff, segment(cal) if cal is not None else None)
@@ -285,8 +301,7 @@ class ForecastEngine(Engine):
             cold_raw, why = cold.for_branch(branch_id, usable, cutoff, closed, HORIZON_DAYS)
             update: dict[str, Any] = dict(reason=f"{selection.reason}; {why}")
             if cold_raw is not None:
-                fixed = cold_raw
-                model, raw, update["served"] = cold_start.model(fixed), fixed, cold_start.NAME
+                model, raw, update["served"] = cold_start.model(cold_raw), cold_raw, cold_start.NAME
             selection = selection.model_copy(update=update)
         if bias.ENABLED and bt.errors is not None and cold_raw is None:  # one factor per branch (served model)
             correction = bias.factor(bt.errors, model.name, cutoff)
@@ -354,8 +369,12 @@ class ForecastEngine(Engine):
             )
         served = [b for b in branches if b.status != "excluded"]
         hourly_out = None
+        by_branch: dict[str, list[ForecastPoint]] = {}
+        for p in points:
+            by_branch.setdefault(p.branch_id, []).append(p)
+        shared = ServedBranches(frames, metas, served, by_branch)
         if self.use_hourly:  # step 9: in-process only (C-004 pending), so the published result is unchanged
-            hourly_out, notes = hourly_split(ctx, frames, metas, served, points)
+            hourly_out, notes = hourly_split(ctx, shared)
             warnings += notes
         origin, label = validation_label(snap.capabilities.data_origin)
         warnings = [label, *warnings]
@@ -394,14 +413,12 @@ class ForecastEngine(Engine):
             data["explanations"] = [
                 explain.explain_branch(
                     b,
-                    [p for p in points if p.branch_id == b.branch_id],
-                    pooled.usable_at(
-                        frames[b.branch_id], metas.get(b.branch_id, BranchMeta()), pd.Timestamp(b.training_cutoff)
-                    ),
-                    metas.get(b.branch_id, BranchMeta()),
+                    shared.points.get(b.branch_id, []),
+                    shared.usable(b),
+                    shared.meta(b.branch_id),
                     data.get("accuracy"),
                     applied=explain.applies_calendar(b.model or ""),
-                )  # fmt: skip
+                )
                 for b in served
             ]
         return EngineOutput(data=data, result=published, warnings=warnings, signals=signals)

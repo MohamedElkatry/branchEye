@@ -27,7 +27,8 @@ import pandas as pd
 SHARE_DAYS = 8
 MIN_SHARE_DAYS = 4
 OWN_HISTORY_ONLY = ("ramadan", "eid")  # calendar_features.segment values
-COLUMNS = ["branch_id", "date", "hour", "point", "basis"]
+SPLIT_COLUMNS = ["date", "hour", "point", "basis"]  # one branch (split)
+COLUMNS = ["branch_id", *SPLIT_COLUMNS]  # every branch (the engine's data["hourly"])
 
 
 def enabled(env: Mapping[str, str]) -> bool:
@@ -87,4 +88,4 @@ def split(
                 reasons.append(f"{day.date()}: no hourly split (only {len(normal)} days with hourly data)")
                 continue
         rows += [(day, int(h), float(point) * float(v), basis) for h, v in shares.items()]
-    return pd.DataFrame(rows, columns=["date", "hour", "point", "basis"]), reasons
+    return pd.DataFrame(rows, columns=SPLIT_COLUMNS), reasons

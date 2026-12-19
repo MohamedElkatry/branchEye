@@ -71,9 +71,10 @@ def config() -> dict[str, object] | bool:
 def applies_calendar(model: str) -> bool:
     """Whether the served model takes calendar inputs: the pooled models always, the statistical ones that
     accept them only with BE_FORECAST_CALENDAR on, the baselines, foundation models and cold start never."""
+    from engines.forecast import decompose, pooled
     from engines.forecast.models import CANDIDATES
 
-    if model in ("pooled_lightgbm", "orders_x_aov"):
+    if model in (pooled.NAME, decompose.NAME):
         return True
     m = CANDIDATES.get(model)
     return bool(cf.CALENDAR and m is not None and m.uses_calendar)

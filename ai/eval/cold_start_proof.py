@@ -32,7 +32,6 @@ from eval.benchmarks import common
 from eval.benchmarks.common import LABEL
 
 KS = (7, 14, 28, 42)
-HORIZON = 14
 
 
 def store_shapes(series: dict[str, pd.Series], origin: pd.Timestamp) -> dict[str, np.ndarray]:
@@ -48,7 +47,8 @@ def store_shapes(series: dict[str, pd.Series], origin: pd.Timestamp) -> dict[str
 
 def score_origin(series: dict[str, pd.Series], origin: pd.Timestamp, ks: tuple[int, ...] = KS) -> pd.DataFrame:
     """Rows (store, origin, k, date, actual, cold_start, weekday_mean, seasonal_naive) at one origin."""
-    from engines.forecast.cold_start import InsufficientHistory, forecast
+    from engines.forecast.baselines import InsufficientHistory
+    from engines.forecast.cold_start import HORIZON, _median, forecast
 
     shapes = store_shapes(series, origin)
     rows = []
@@ -60,14 +60,16 @@ def score_origin(series: dict[str, pd.Series], origin: pd.Timestamp, ks: tuple[i
         others = [v for k, v in shapes.items() if k != s]
         if not others:
             continue
-        med = np.median(np.vstack(others), axis=0)
-        shape = med / med.mean()
+        shape = _median(others)  # the engine's own profile rule (NaN-aware median, mean 1)
+        if shape is None:
+            continue
+        closed = [d for d in range(7) if np.isnan(shape[d])]  # weekdays no other store trades
         for k in ks:
             cut = y[(y.index <= origin) & (y.index > origin - pd.Timedelta(days=k))].dropna()
             if cut.empty:
                 continue
             try:
-                cold = forecast(cut, shape, origin, HORIZON, closed=[])["point"].to_numpy()
+                cold = forecast(cut, shape, origin, HORIZON, closed=closed)["point"].to_numpy()
             except InsufficientHistory:
                 continue
             by_wd = cut.groupby(cut.index.day_of_week).mean()
