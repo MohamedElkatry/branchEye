@@ -279,6 +279,15 @@ closed weekday.
   per served branch, from code only: model, decision and reason; accuracy to date (live, else backtest holdout,
   labelled); per day the range and the calendar drivers with their past effect at that branch (unknown, never 0,
   without a past occurrence); i18n keys with ar / en templates. In-process only (C-007 pending).
+- **Accuracy round 1 (engine 0.13.0), all off by default** (CHANGELOG "Accuracy round 1"). Every feature of a
+  pooled training row uses only values up to that row's anchor (day − horizon), as the forecast rows do (test).
+  - `BE_FORECAST_POOLED_HGROUPS=1`: a second pooled model for days 1-7 with same-weekday lags 7-28 and the 7-day mean
+    ending at the anchor; days 8-14 unchanged. Failed (no better on Sandwich).
+  - `BE_FORECAST_POOLED_ROLLING=1`: 28-day mean and spread, 7/28-day mean ratio, same-weekday mean of the last 4
+    weeks, as of the anchor. Passed the bar on both benchmarks by a margin inside the noise.
+  - `BE_FORECAST_BLEND=1` (`engines/forecast/blend.py`, with `BE_FORECAST_FOUNDATION_POINT=mean`): candidate
+    `blend_pooled_foundation` = 0.5 × pooled + 0.5 × the mean of the foundation models, fixed weight, through the
+    same backtest and gate. Needs the foundation extra. Passed the bar on both benchmarks.
 - **Deterministic:** fixed search spaces chosen by AIC; LightGBM with a fixed seed, one thread,
   `deterministic=True`.
 - **Cleaning (step 2b, off by default):** with `BE_FORECAST_CLEANING=1`, three kinds of day are flagged from canonical values and earlier days only, and left out of training:

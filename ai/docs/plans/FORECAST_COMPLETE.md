@@ -538,4 +538,7 @@ Split in two, because only the second half changes what .NET receives:
     9, 10, 11 behind switches (off; weekday intervals on, Mohamed). Step 12: frozen test once per key; Sandwich test
     rel. MASE 0.8478 (v0.7.1) → 0.8349, 9 of 11 final checks pass (bias −5.7% and week totals fail), second benchmark
     all pass: `docs/review/FORECAST_REPORT.md`. 5b held (.NET).
+12. 19 Dec 2026, accuracy round 1 (dev windows, public benchmark, not client accuracy): fresher lags for days 1-7
+    fail; foundation mean + bias (Sandwich rel. MASE 0.8516 → 0.8224, bias +2.03 → +1.02), the pooled x foundation
+    blend and rolling features pass the bar on both benchmarks. All off, decision for Mohamed (CHANGELOG).
 

@@ -4,6 +4,34 @@ Changes to `.NET`-facing contracts are recorded separately in `docs/dotnet/CONTR
 
 ## Unreleased (branch `ai/main`)
 
+### Accuracy round 1: three changes pass the bar, nothing turned on (decision for Mohamed)
+Aimed at the two Sandwich test failures (bias −5.7%, week totals worse than seasonal naive). Dev windows only, one
+benchmark at a time; the frozen test was not rerun. Bar: beat 0.13.0 on both benchmarks in rel. MASE and WAPE, with
+|bias| no worse by more than 0.5 points. `python -m eval.forecast_benchmark run --dataset <d> --part dev` with the
+switches shown. Sandwich dev, **public benchmark, not client accuracy**; second benchmark pass / fail only.
+
+| run (switches) | rel. MASE [95%] | WAPE | bias | weekly WAPE / vs seasonal naive | 80% cov. | rel. MASE days 1-7 / 8-14 | second benchmark |
+|---|---|---|---|---|---|---|---|
+| 0.13.0 (defaults) | 0.8516 [0.835, 0.870] | 13.87 | +2.03 | 8.42 / 1.018 | 0.761 | 0.834 / 0.869 | reference |
+| A `POOLED_HGROUPS` | 0.8517 | 13.87 | +2.01 | 8.41 / 1.016 | 0.761 | 0.835 / 0.869 | better |
+| B `FOUNDATION` + `POINT=mean` + `BIAS` | **0.8224** [0.809, 0.834] | **13.35** | **+1.02** | **7.80 / 0.942** | 0.777 | 0.809 / 0.836 | better, bias within 0.5 |
+| C `BLEND` (+ `POINT=mean`) | 0.8468 [0.833, 0.864] | 13.76 | +1.71 | 8.15 / 0.985 | 0.754 | 0.829 / 0.864 | better, bias within 0.5 |
+| D `POOLED_ROLLING` | 0.8512 [0.834, 0.870] | 13.85 | +1.99 | 8.40 / 1.016 | 0.762 | 0.834 / 0.868 | better |
+| B + C + D | 0.8301 [0.817, 0.843] | 13.47 | +0.98 | 7.83 / 0.946 | 0.768 | 0.814 / 0.846 | better, bias within 0.5 |
+| C + D | 0.8469 [0.830, 0.865] | 13.77 | +1.81 | 8.16 / 0.986 | 0.771 | 0.826 / 0.867 | better (best there), bias within 0.5 |
+
+- **A fails** (Sandwich rel. MASE 0.85169 vs 0.85163): the pooled model is served on under 1% of Sandwich
+  store-origins, so its own gain on days 1-7 (pooled-only WAPE 13.88 → 13.64) barely reaches the served forecast.
+- **B, C, D pass** on both. D's margin is inside the bootstrap range. B meets the foundation bias bar on both
+  benchmarks this time (the second benchmark's |bias| worse by less than 0.5 points). B is the best single change on
+  Sandwich; adding C and D to it does not help there.
+- Weekly totals: B and C bring Sandwich dev weekly error below seasonal naive's (0.942, 0.985).
+- Where the error sits (0.13.0, Sandwich dev): spread evenly across days ahead (each 6-9% of the error), Saturday
+  the largest weekday share (18%, highest WAPE), two stores carry 32% of the error. Second benchmark: no weekday or
+  day ahead dominates; most of the error sits on the store-days missed by a wide margin.
+- Nothing is on by default: turning B, C or D on is Mohamed's decision (B and C need the foundation extra and
+  weights, which the image has since 0.11.0).
+
 ### Step 12: frozen test window, final suite, report (`docs/review/FORECAST_REPORT.md`)
 - Each frozen key in `eval/benchmarks/test_freeze.json` (v0.7.1 before, `0.13.0-c0ceb7a2-500703a6` after) ran once
   per dataset: `python -m eval.forecast_benchmark run --dataset <name> --part test --final`, then
