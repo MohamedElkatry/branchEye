@@ -701,3 +701,21 @@ def test_a_dataset_without_weather_says_so(capsys):
     fb.store_weather.cache_clear()
     assert fb.store_weather("recruit") == {}
     assert "recruit has no weather" in capsys.readouterr().out
+
+
+def test_the_harness_drives_an_older_engine_api():
+    """Step 12: the frozen `before` run uses v0.7.1's engine with the final harness: arguments and fields that engine
+    does not have are left out, and a module it lacks counts as switched off."""
+    from dataclasses import dataclass
+
+    @dataclass(frozen=True)
+    class OldMeta:
+        source_id: str | None = None
+
+    def old_forecast_branch(ctx, branch_id, meta):
+        return ctx, branch_id, meta
+
+    assert fb._supported(OldMeta, country="US", holidays=()) == OldMeta()
+    assert fb._supported_kwargs(old_forecast_branch, pools=[], pool_until=None) == {}
+    assert fb._optional_module("no_such_module_in_v071").ENABLED is False
+    assert fb._optional_module("pooled").NAME == "pooled_lightgbm"

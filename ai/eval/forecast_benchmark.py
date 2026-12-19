@@ -22,6 +22,8 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import hashlib
+import importlib
+import inspect
 import json
 import shutil
 import subprocess
@@ -57,6 +59,27 @@ PROCESSES = 16  # parallelism only: does not change any result
 _POOLS: list[Any] = []  # step 7/7b: this worker's models fitted once per origin (pooled, foundation), when on
 
 
+# ---------------------------------------------------------------- engine versions (step 12: the frozen v0.7.1 run)
+# The final harness drives older engines too (the `before` run of the frozen test, FORECAST_COMPLETE.md step 12):
+# it passes an argument or builds a field only where that engine version has it, and treats a module it lacks as off.
+def _supported_kwargs(fn: Callable[..., Any], **kwargs: Any) -> dict[str, Any]:
+    params = inspect.signature(fn).parameters
+    return {k: v for k, v in kwargs.items() if k in params}
+
+
+def _supported(cls: Any, **kwargs: Any) -> Any:
+    names = {f.name for f in dataclasses.fields(cls)}
+    return cls(**{k: v for k, v in kwargs.items() if k in names})
+
+
+def _optional_module(name: str) -> Any:
+    """engines.forecast.<name>, or a stand-in with the switch off when this engine version has no such module."""
+    try:
+        return importlib.import_module(f"engines.forecast.{name}")
+    except ModuleNotFoundError:
+        return SimpleNamespace(ENABLED=False, NAME=name)
+
+
 # ---------------------------------------------------------------- one branch at one origin
 def evaluate_branch(
     branch_id: str, series: pd.Series, origin: date, country: str | None = None, holidays: tuple[date, ...] = ()
@@ -80,7 +103,7 @@ def _evaluate_branch(
     from engines.forecast.models import CANDIDATES, SEASONAL_NAIVE
 
     known = series[series.index <= pd.Timestamp(origin)].dropna()
-    meta = BranchMeta(country=country, holidays=holidays)  # no payday: these datasets' paydays are unknown
+    meta = _supported(BranchMeta, country=country, holidays=holidays)  # no payday: unknown in these datasets
     daily = pd.DataFrame({"business_date": known.index, "branch_id": branch_id, "net_sales": known.to_numpy()})
     window = (known.index.min().date(), origin)
     marts = SimpleNamespace(branch_daily=daily, sales=None)
@@ -90,13 +113,9 @@ def _evaluate_branch(
     # forecast_branch reads only ctx.marts.branch_daily / .sales and ctx.snapshot.window, so a stand-in context
     # feeds it canonical rows without changing the engine. Step 5 (per-target engine) gives it a plain entry point.
     # step 7: the pooled model sees every store of the run, but only origins up to this one (pool_until)
-    branch, points, _ = ForecastEngine().forecast_branch(
-        ctx,  # type: ignore[arg-type]
-        branch_id,
-        meta,
-        _POOLS,
-        pd.Timestamp(origin),
-    )
+    engine = ForecastEngine()
+    extra = _supported_kwargs(engine.forecast_branch, pools=_POOLS, pool_until=pd.Timestamp(origin))
+    branch, points, _ = engine.forecast_branch(ctx, branch_id, meta, **extra)  # type: ignore[arg-type]
     runtime = time.perf_counter() - t0
 
     summary: dict[str, Any] = {
@@ -344,7 +363,7 @@ def pool_origins(origins: list[date], first: date) -> list[pd.Timestamp]:
 def execute(name: str, part: Part, target: str, stores: list[str], processes: int) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Each task carries its own store series, so workers never reload the dataset. With the pooled model on (step 7),
     every origin is fitted once first (in parallel) and the store-origin workers start with those fits."""
-    from engines.forecast import decompose, foundation, pooled
+    decompose, foundation, pooled = (_optional_module(n) for n in ("decompose", "foundation", "pooled"))
 
     b = benchmark(name)
     series = store_series(b, target)
