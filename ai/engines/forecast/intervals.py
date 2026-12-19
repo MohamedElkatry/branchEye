@@ -13,7 +13,7 @@
                         otherwise no interval is published for that branch, and the reason is reported
 Forecast points with forecast <= 0 are left out of the calibration scores (relative error undefined).
 
-Step 6, per day class (BE_FORECAST_INTERVALS_WEEKDAY=1, off by default; CHANGELOG, engine 0.13.0), METHOD_WEEKDAY:
+Step 6, per day class (BE_FORECAST_INTERVALS_WEEKDAY, ON by default since engine 0.13.0; CHANGELOG), METHOD_WEEKDAY:
     keys                (forecast week 1 or 2, weekday) for normal days, from the same calibration folds: a live
                         horizon falls on a fixed weekday, which the per-horizon key mixes up (calibration origins
                         sit 3 days before the selection origins). A day in an event segment (holiday week, Ramadan,
@@ -62,15 +62,16 @@ WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", 
 
 
 def weekday_enabled(env: Mapping[str, str]) -> bool:
-    return env.get("BE_FORECAST_INTERVALS_WEEKDAY", "0") == "1"
+    return env.get("BE_FORECAST_INTERVALS_WEEKDAY", "1") == "1"
 
 
-# OFF by default (CHANGELOG, engine 0.13.0)
+# ON by default since engine 0.13.0 (Mohamed, 19 Dec 2026: better availability and weekday coverage on both dev
+# benchmarks, same points; CHANGELOG). BE_FORECAST_INTERVALS_WEEKDAY=0 restores split_conformal_relative.v1.
 WEEKDAY = weekday_enabled(os.environ)
 
 
 def config() -> dict[str, object]:
-    """For the config hash: exactly the 0.12.0 settings when the switch is off."""
+    """For the config hash: exactly the 0.12.0 settings when the switch is off (BE_FORECAST_INTERVALS_WEEKDAY=0)."""
     out: dict[str, object] = {
         k: globals()[k] for k in ("METHOD", "LEVEL", "TOLERANCE", "MIN_HOLDOUT_POINTS", "CALIBRATION_OFFSET_DAYS")
     }

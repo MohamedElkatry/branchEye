@@ -30,9 +30,9 @@ def _live(cutoff: str = "2024-06-02", segments: dict[int, str] | None = None) ->
     return pd.DataFrame({"horizon": range(1, 15), "date": days, "segment": seg})
 
 
-def test_off_by_default() -> None:
-    assert iv.weekday_enabled({}) is False
-    assert iv.weekday_enabled({"BE_FORECAST_INTERVALS_WEEKDAY": "1"}) is True
+def test_on_by_default_and_can_be_switched_off() -> None:
+    assert iv.weekday_enabled({}) is True
+    assert iv.weekday_enabled({"BE_FORECAST_INTERVALS_WEEKDAY": "0"}) is False
 
 
 def test_key_is_forecast_week_and_weekday() -> None:

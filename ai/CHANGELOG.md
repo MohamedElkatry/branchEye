@@ -36,15 +36,23 @@ Changes to `.NET`-facing contracts are recorded separately in `docs/dotnet/CONTR
   in all three, least with the mean of quantiles. Mohamed's 17 Dec bar for foundation (bias within 0.5 points on both
   datasets) is still not met there, so nothing is switched on: **decision for Mohamed**.
 
-### Steps 6, 8, 9, 10, 11: built behind switches, all **off** (engine 0.13.0)
+### Step 6 intervals per day class: **on by default** (Mohamed, 19 Dec 2026)
+- Dev windows, **public benchmark, not client accuracy** (`BE_FORECAST_INTERVALS_WEEKDAY=1 python -m
+  eval.forecast_benchmark run --dataset <d> --part dev`, against the defaults, which reproduce 0.11.0 exactly): the
+  forecast points are identical (rel. MASE unchanged). Sandwich: days with a published interval 47.0% → 66.0%,
+  80% coverage 0.769 → 0.761 (inside 70% to 90%), stores inside 70% to 90% 9/10 → 9/10, weakest weekday 62% → 72%.
+  Second benchmark (no numbers published): coverage stays inside 70% to 90%, availability roughly doubles, the
+  weakest weekday improves. `BE_FORECAST_INTERVALS_WEEKDAY=0` restores `split_conformal_relative.v1`.
+
+### Steps 6, 8, 9, 10, 11: built behind switches (8 to 11 **off**; 6 on, above) (engine 0.13.0)
 No .NET contract changes: everything new stays inside the service or fits fields that already exist.
-- **Step 6, intervals per day class** (`engines/forecast/intervals.py`, `BE_FORECAST_INTERVALS_WEEKDAY=1`, method
+- **Step 6, intervals per day class** (`engines/forecast/intervals.py`, `BE_FORECAST_INTERVALS_WEEKDAY`, method
   `split_conformal_weekday.v2`). Calibration keys (forecast week 1 or 2, weekday) from the same calibration folds (a live
   horizon falls on a fixed weekday, which the per-horizon key mixed up); an event segment (holiday week, Ramadan, Eid)
   gets its own key with at least 20 scores, otherwise `low_history`: its normal key at 95% (wider, never narrower),
   named in the reason and left out of the coverage figure. Validated by a rolling check on every backtest row of the
-  served model (none is a calibration row): coverage 70% to 90%, every weekday with 20+ rows at 60% or more. Off, the
-  config is exactly 0.12.0's. `quantiles` lists the quantile each live horizon gets, so the contract is unchanged.
+  served model (none is a calibration row): coverage 70% to 90%, every weekday with 20+ rows at 60% or more. Switched
+  off, the config is exactly 0.12.0's. `quantiles` lists the quantile each live horizon gets, so the contract is unchanged.
 - **Step 8, cold start** (`engines/forecast/cold_start.py`, `BE_FORECAST_COLD_START=1`). A `short_history` branch
   (14 to 55 usable days) can get its own level x the median weekday profile of the tenant's other branches. Rule 7
   cannot be checked on the young branch, so a tenant gate replays the method on up to 20 other branches cut to the
