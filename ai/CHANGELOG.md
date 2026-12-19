@@ -4,6 +4,15 @@ Changes to `.NET`-facing contracts are recorded separately in `docs/dotnet/CONTR
 
 ## Unreleased (branch `ai/main`)
 
+### CI: pip-audit with the CPU torch build; no ML = nothing published again
+- `security` job: pip-audit stopped on `torch==2.16.0+cpu` (the image's CPU build from download.pytorch.org, a local
+  version PyPI does not list). The hashed audit now leaves torch out (`--no-emit-package torch`), and a second step
+  audits torch by its PyPI version, read from `uv.lock` (`2.16.0` today). Workflow only.
+- `image` job: the no-ML image published a forecast for the multi-POS tenant (its branches only reach the baselines,
+  so no ML package was ever imported). ADR-0002 says a broken image publishes nothing, so `ForecastEngine.run` now
+  imports every declared package up front and fails with `MissingDependencyError`. Test:
+  `test_no_ml_publishes_nothing_even_when_only_baselines_would_run`. Forecasts with the ml extra are unchanged.
+
 ### Step 5a: net sales as orders × AOV, built, **off** (engine 0.12.0)
 - `engines/forecast/decompose.py` (`BE_FORECAST_ORDERS_AOV=1`): one more net_sales candidate, `orders_x_aov`. Per
   branch and origin it multiplies two forecasts. Orders come from the step 7 pooled LightGBM fitted on the tenant's

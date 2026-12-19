@@ -98,8 +98,19 @@ jobs:
         with: { version: "${{ env.UV_VERSION }}", python-version: "3.12" }
       - name: pip-audit (what the image installs, from the lock)
         run: |
-          uv export --locked --no-dev --extra ml --extra foundation --no-emit-project --format requirements-txt -o /tmp/req.txt
+          uv export --locked --no-dev --extra ml --extra foundation --no-emit-project --no-emit-package torch \
+            --format requirements-txt -o /tmp/req.txt
           uvx pip-audit==2.10.1 -r /tmp/req.txt --require-hashes --disable-pip --strict
+      # The image installs torch's CPU build (e.g. 2.16.0+cpu) from download.pytorch.org. PyPI does not list that
+      # local version, so pip-audit cannot look it up and stops the whole audit. Audit the same release by its
+      # PyPI version instead (same source, same advisories), read from the lock so it follows every upgrade.
+      - name: pip-audit (torch, by its PyPI version)
+        run: |
+          TORCH=$(uv export --locked --no-dev --extra ml --extra foundation --no-emit-project --format requirements-txt \
+            | sed -n "s/^torch==\([0-9.]*\)+cpu ; sys_platform == 'linux'.*/\1/p")
+          test -n "$TORCH" || { echo "::error::no linux CPU torch pin found in uv.lock"; exit 1; }
+          echo "torch==$TORCH" > /tmp/torch.txt
+          uvx pip-audit==2.10.1 -r /tmp/torch.txt --no-deps --disable-pip --strict
       - name: bandit (medium severity and up)
         run: uvx bandit==1.9.4 -q -r app contracts clients data engines connect agent -ll
       - name: gitleaks (full history; mock dev keys allow-listed in ai/.gitleaks.toml)

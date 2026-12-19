@@ -18,6 +18,7 @@ from app.readiness import missing_packages
 from app.settings import Settings, get_settings
 from clients.dotnet_client import DotNetClient
 from connect.orchestrator import Orchestrator
+from data.snapshot import build_snapshot
 from data.quality import QualityReport
 from engines.base import Engine, EngineOutput, MissingDependencyError, RunContext
 from engines.forecast.baselines import ModelError
@@ -73,6 +74,21 @@ def test_missing_package_raises_missing_dependency_not_model_error(snapshot, wit
     with pytest.raises(MissingDependencyError, match="statsmodels") as info:
         ForecastEngine().run(RunContext(run_id="run_r", snapshot=snapshot, outputs={}))
     assert not isinstance(info.value, ModelError)  # ModelError would quietly serve seasonal naive
+
+
+def test_no_ml_publishes_nothing_even_when_only_baselines_would_run(mock_http, monkeypatch):
+    """No ML = nothing published. The no-ML image once published a multi-POS forecast: its short histories only
+    reach the baselines, so no ML package was ever imported and the engine completed."""
+    multi = build_snapshot(
+        DotNetClient("http://mock", "multi-pos-token", page_size=20000, http=mock_http, tenant_id="demo-multi-pos")
+    )
+    for package in ForecastEngine.packages:
+        for name in list(sys.modules):
+            if name == package or name.startswith(f"{package}."):
+                monkeypatch.delitem(sys.modules, name)
+        monkeypatch.setitem(sys.modules, package, None)
+    with pytest.raises(MissingDependencyError):
+        ForecastEngine().run(RunContext(run_id="run_r", snapshot=multi, outputs={}))
 
 
 def test_orchestrator_marks_the_forecast_failed_and_publishes_nothing(snapshot, without_statsmodels):

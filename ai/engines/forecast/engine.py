@@ -26,6 +26,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
+from importlib import import_module
 from typing import Any, Final, Literal
 
 import pandas as pd
@@ -43,7 +44,7 @@ from contracts.results import (
     ForecastSource,
 )
 from data.snapshot import Snapshot
-from engines.base import Engine, EngineOutput, RunContext
+from engines.base import Engine, EngineOutput, RunContext, requires_package
 from engines.forecast.backtest import HORIZON_DAYS, BacktestPlan, plan_origins, run_backtest, summarize
 from engines.forecast.calendar_features import features_for
 from engines.forecast.closures import BranchMeta, apply_declared_closures, branch_meta
@@ -261,6 +262,11 @@ class ForecastEngine(Engine):
         return branch, forecast_points(branch_id, forecast, meta.closed_weekdays, quantiles), warnings
 
     def run(self, ctx: RunContext) -> EngineOutput:
+        # No ML = nothing published (ADR-0002): check every package up front, since a tenant whose branches only
+        # reach the baselines would otherwise never import one and publish baseline forecasts from a broken image.
+        for package in self.packages:
+            with requires_package(package):
+                import_module(package)
         snap = ctx.snapshot
         metas = branch_meta(snap)
         branches: list[ForecastBranch] = []
