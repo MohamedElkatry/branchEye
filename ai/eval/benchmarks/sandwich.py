@@ -65,6 +65,21 @@ def _totals(r: pd.DataFrame, keys: list[str]) -> pd.DataFrame:
     return out
 
 
+def weather(directory: Path | None = None) -> dict[str, pd.DataFrame]:
+    """Daily weather per store (engines/forecast/weather.py) from hourly_weather.csv (NOAA hourly readings, in the
+    same CC BY 4.0 dataset) at the station SA1_AppWichStoreAttributes.csv names for the store."""
+    from engines.forecast.weather import daily_from_hourly
+
+    d = Path(directory or data_dir())
+    w = pd.read_csv(d / "hourly_weather.csv", encoding="utf-8-sig")
+    w = w.assign(date=pd.to_datetime(w["Date"], format="%m/%d/%y"), hour=w["Hour"], temp=w["Air_Temp"])
+    w = w.assign(precip=w["Precip_1hr"])
+    stores = pd.read_csv(d / "SA1_AppWichStoreAttributes.csv", encoding="utf-8-sig")
+    by_station = {s: daily_from_hourly(g) for s, g in w.groupby("Weather_Station")}
+    pairs = zip(stores["Store_Num"], stores["Store_Weather_Station"], strict=True)
+    return {f"sandwich-{n}": by_station[s] for n, s in pairs}
+
+
 def load(directory: Path | None = None) -> Benchmark:
     d = Path(directory or data_dir())
     r = pd.read_csv(d / "Receipt.csv", encoding="utf-8-sig", dtype={"Receipt_ID": str})

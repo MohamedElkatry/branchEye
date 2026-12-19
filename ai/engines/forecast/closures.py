@@ -8,7 +8,7 @@ Declared closure dates and weekly closed days have no .NET contract yet (DOTNET_
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, time
 from typing import Literal
 
@@ -53,6 +53,9 @@ class BranchMeta:
     city: str | None = None
     payday_day: int | None = None  # the 27th for SA (government salary day); else none until declared (D11)
     holidays: tuple[date, ...] = ()  # declared public holidays (benchmarks; no .NET contract yet)
+    # daily weather (engines/forecast/weather.py: weather.daily_from_hourly), benchmarks only (no .NET contract);
+    # data, not identity: left out of equality and the hash
+    weather: pd.DataFrame | None = field(default=None, compare=False, hash=False)
 
     @property
     def has_declared_hours(self) -> bool:

@@ -300,14 +300,26 @@ def pool_inputs(
     from engines.forecast.closures import BranchMeta
     from engines.forecast.data_checks import branch_frame
 
+    from engines.forecast import pooled
+
     b = benchmark(name)
+    weather = store_weather(name) if pooled.OPTIONS.weather else {}
     frames, metas = {}, {}
     for s in stores:
         known = series[s][series[s].index <= until].dropna()
-        meta = BranchMeta(country=COUNTRY[name], holidays=tuple(b.holidays))
+        meta = BranchMeta(country=COUNTRY[name], holidays=tuple(b.holidays), weather=weather.get(s))
         daily = pd.DataFrame({"business_date": known.index, "branch_id": s, "net_sales": known.to_numpy()})
         frames[s], metas[s] = branch_frame(daily, None, s, "net_sales", meta), meta
     return frames, metas
+
+
+@lru_cache(maxsize=2)
+def store_weather(name: str) -> dict[str, pd.DataFrame]:
+    """Daily weather per store where the dataset has it (Sandwich: observed, so its gain is an upper bound)."""
+    if name != "sandwich":
+        print(f"weather is on but {name} has no weather: the weather columns stay unknown (NaN)", flush=True)
+        return {}
+    return sandwich.weather()
 
 
 def pool_origins(origins: list[date], first: date) -> list[pd.Timestamp]:

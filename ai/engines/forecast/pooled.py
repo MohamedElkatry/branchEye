@@ -26,6 +26,9 @@ Three extra inputs, each behind its own switch (the accuracy bar decides, plan s
                                    al-Adha; Hijri countries only) and to / since payday (only where the payday is
                                    known, as for the step 4 dummy), capped at DISTANCE_CAP, from the calendar as
                                    known at the origin; NaN where the event is unknown for the branch
+    BE_FORECAST_WEATHER=1          off by default. Four daily weather columns (weather.py) where the branch has
+                                   weather (benchmarks only; .NET sends none); the forecast days' weather is
+                                   whatever the caller supplies (the benchmark: observed, an upper bound)
 The pooled model itself: BE_FORECAST_POOLED_LGBM, ON by default (0 turns it off). It is one more candidate in each
 branch's selection, through the same backtest and holdout gate (selection.py), so it is served only where it beats
 seasonal naive on the holdout (rule 7).
@@ -46,6 +49,7 @@ import pandas as pd
 
 from engines.base import requires_package
 from engines.forecast import calendar_features as cf
+from engines.forecast import weather
 from engines.forecast.baselines import InsufficientHistory, ModelError, finish
 from engines.forecast.closures import BranchMeta
 from engines.forecast.data_checks import MIN_DAYS_FOR_MODELS, classify_days, usable_values
@@ -84,6 +88,7 @@ class PooledOptions:
     tweedie: bool = False
     hijri_lag: bool = False
     distance: bool = False
+    weather: bool = False  # weather.py: four daily weather columns, where the branch has weather
 
 
 def _on(env: Mapping[str, str], name: str, default: str = "0") -> bool:
@@ -99,6 +104,7 @@ def options_from(env: Mapping[str, str]) -> PooledOptions:
         tweedie=_on(env, "BE_FORECAST_POOLED_TWEEDIE", "1"),
         hijri_lag=_on(env, "BE_FORECAST_POOLED_HIJRI"),
         distance=_on(env, "BE_FORECAST_POOLED_DISTANCE"),
+        weather=_on(env, "BE_FORECAST_WEATHER"),
     )
 
 
@@ -313,6 +319,8 @@ class PooledLightGBM:
             val_cols += [lag, mean]
         if self.options.distance:
             plain += self._distance_columns(meta, days, as_of)
+        if self.options.weather:
+            plain += weather.columns_for(meta, days)
         return _Design(days, values, scale, np.column_stack(val_cols), np.column_stack(plain), days.get_loc(origin))
 
     def _distance_columns(self, meta: BranchMeta, days: pd.DatetimeIndex, as_of) -> list[np.ndarray]:

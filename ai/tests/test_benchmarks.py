@@ -668,3 +668,36 @@ def test_orders_x_aov_pool_is_fitted_once_per_origin_and_reaches_the_workers(mon
     assert worker.fitted().keys() >= fits.keys()
     out = worker.model_for("b1", until=origin).forecast(sales["b1"]["value"], [], origin, 14)
     assert len(out) == 14 and (out["point"] > 0).all()
+
+
+def test_weather_reaches_the_pool_metas_only_when_the_switch_is_on(monkeypatch):
+    """BE_FORECAST_WEATHER: pool_inputs gives each store its daily weather; off, no weather is loaded at all."""
+    from dataclasses import replace
+
+    from engines.forecast import pooled
+
+    daily = pd.DataFrame(
+        {"tenant": "t", "branch_id": "sandwich-2", "date": pd.date_range("2012-04-01", periods=60), "net_sales": 100.0,
+         "orders": 10.0}
+    )  # fmt: skip
+    b = common.Benchmark("sandwich", common.with_aov(daily), None, [], sandwich.SPLIT, {})
+    monkeypatch.setattr(fb, "benchmark", lambda name: b)
+    w = pd.DataFrame({"temp_max": 70.0, "precip": 0.0, "wet_hours": 0.0}, index=daily["date"])
+    loaded: list[str] = []
+    monkeypatch.setattr(fb, "store_weather", lambda name: loaded.append(name) or {"sandwich-2": w})
+    series = {"sandwich-2": daily.set_index("date")["net_sales"]}
+    until = pd.Timestamp("2012-05-30")
+
+    monkeypatch.setattr(pooled, "OPTIONS", replace(pooled.OPTIONS, weather=False))
+    _, metas = fb.pool_inputs("sandwich", series, ["sandwich-2"], until)
+    assert metas["sandwich-2"].weather is None and not loaded
+
+    monkeypatch.setattr(pooled, "OPTIONS", replace(pooled.OPTIONS, weather=True))
+    _, metas = fb.pool_inputs("sandwich", series, ["sandwich-2"], until)
+    assert metas["sandwich-2"].weather is w and loaded == ["sandwich"]
+
+
+def test_a_dataset_without_weather_says_so(capsys):
+    fb.store_weather.cache_clear()
+    assert fb.store_weather("recruit") == {}
+    assert "recruit has no weather" in capsys.readouterr().out
