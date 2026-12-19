@@ -4,6 +4,18 @@ Changes to `.NET`-facing contracts are recorded separately in `docs/dotnet/CONTR
 
 ## Unreleased (branch `ai/main`)
 
+### Weather (Sandwich Part II, NOAA hourly readings): built, **off**; no gain even as an upper bound
+- `engines/forecast/weather.py` (`BE_FORECAST_WEATHER=1`): four daily columns for the pooled LightGBM (max temperature
+  6-21h, its gap to the previous 28 days, precipitation, wet hours; NOAA trace = a wet hour with 0 amount; a day
+  without readings is unknown, never 0), from `BranchMeta.weather`. Only the benchmark fills it (each store's
+  station in `hourly_weather.csv`); .NET sends no weather and there is no contract for it. The forecast days get the
+  **observed** weather, so the result is an upper bound on what a weather forecast could add.
+- Dev windows, **public benchmark, not client accuracy** (`BE_FORECAST_WEATHER=1 python -m eval.forecast_benchmark run
+  --dataset sandwich --part dev`; baseline 0.11.0, whose forecasts the 0.13.0 defaults reproduce exactly):
+  Sandwich rel. MASE 0.8516 → 0.8523, WAPE 13.87 → 13.89, bias +2.03 → +2.03, weekly WAPE 8.42 → 8.43; the pooled
+  model on its own WAPE 14.19 → 14.40. The second benchmark has no weather: not measurable there.
+- Verdict: no gain even with perfect weather, so **off**. A weather provider is not worth adding on this evidence.
+
 ### Foundation models re-measured (the parked 0.12.0 stash), plus a mean-of-quantiles point: **off**, decision needed
 - The parked stash only switched `BE_FORECAST_FOUNDATION` and `BE_FORECAST_BIAS` on by default; its defaults were not
   applied. The configurations were run through the switches, weights from the local cache, `HF_HUB_OFFLINE=1`, no
