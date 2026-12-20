@@ -249,9 +249,9 @@ Lookups = tuple[dict[float, tuple[dict, dict]], dict[str, tuple[float | None, in
 
 def lookups(scores: pd.DataFrame) -> Lookups:
     """The quantile tables of the calibration scores: normal keys at both levels, and event segments."""
-    tables = {
-        level: _normal_lookup(scores, CALIBRATION_LEVEL if level == LEVEL else level)
-        for level in (LEVEL, LOW_HISTORY_LEVEL)
+    tables = {  # keyed by the level a day asks for; normal days use the calibration rank (round 2, B2)
+        LEVEL: _normal_lookup(scores, CALIBRATION_LEVEL),
+        LOW_HISTORY_LEVEL: _normal_lookup(scores, LOW_HISTORY_LEVEL),
     }
     events = {
         seg: (conformal_quantile(g["score"].tolist(), CALIBRATION_LEVEL), len(g))

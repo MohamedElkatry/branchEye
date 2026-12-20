@@ -141,13 +141,18 @@ class FoundationForecasts:
         predictor: Predictor | None = None,
         horizon: int = HORIZON,
         load: bool = True,
+        cache: dict[str, Predictor | str] | None = None,
     ) -> None:
         """load=False: never load the model; an origin not preloaded is a skip (counted in `misses`). For benchmark
-        workers, where every origin is fitted first in one process."""
+        workers, where every origin is fitted first in one process. cache: shared by the run's targets, model name
+        -> its loaded predictor, or the error it failed with (then it is not tried again)."""
         self.name, self.frames, self.metas, self.horizon = name, dict(frames), dict(metas), horizon
-        self._predictor = predictor
+        self.cache = cache if cache is not None else {}
+        known = self.cache.get(name)
+        self._predictor = predictor if predictor is not None else known if callable(known) else None
         self.load, self.misses = load, 0
-        self.error: str | None = None  # the first load or predict failure; the model is then never tried again
+        # the first load or predict failure; the model is then never tried again
+        self.error: str | None = known if isinstance(known, str) else None
         self._fits: dict[tuple[pd.Timestamp, str], dict[str, np.ndarray]] = {}
 
     def _predict(self) -> Predictor:
@@ -155,13 +160,13 @@ class FoundationForecasts:
             try:
                 self._predictor = LOADERS[self.name]()
             except Exception as exc:  # weights missing or corrupt, torch errors: the candidate fails, the run goes on
-                self._fail(f"could not be loaded: {type(exc).__name__}: {exc}")
-        assert self._predictor is not None
+                raise self._fail(f"could not be loaded: {type(exc).__name__}: {exc}") from exc
+            self.cache[self.name] = self._predictor
         return self._predictor
 
-    def _fail(self, why: str) -> None:
-        self.error = f"{self.name} {why}"
-        raise ModelError(self.error)
+    def _fail(self, why: str) -> ModelError:
+        self.error = self.cache[self.name] = f"{self.name} {why}"
+        return ModelError(self.error)
 
     def fitted(self) -> dict[tuple[pd.Timestamp, str], dict[str, np.ndarray]]:
         return self._fits
@@ -198,8 +203,7 @@ class FoundationForecasts:
         try:
             return predict(contexts, self.horizon)
         except Exception as exc:  # a failing forecast call is a failed candidate, never a failed run
-            self._fail(f"failed to forecast: {type(exc).__name__}: {exc}")
-            raise  # pragma: no cover - _fail always raises
+            raise self._fail(f"failed to forecast: {type(exc).__name__}: {exc}") from exc
 
     def points(self, branch_id: str, origin: pd.Timestamp) -> np.ndarray:
         origin = pd.Timestamp(origin)

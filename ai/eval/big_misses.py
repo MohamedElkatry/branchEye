@@ -44,16 +44,14 @@ def day_types(rows: pd.DataFrame, holidays: list, series: dict[str, pd.Series]) 
     near = np.zeros(len(rows), dtype=bool)
     after = np.zeros(len(rows), dtype=bool)
     for bid, idx in rows.groupby("branch_id").groups.items():
-        have = set(series[str(bid)].index)
+        have = series[str(bid)].index
+        gaps = set(pd.date_range(have.min(), have.max())) - set(have)  # days inside the store's span without data
         dates = d.loc[idx]
-        first, last = min(have), max(have)
-
-        def gap(day: pd.Timestamp, first: pd.Timestamp = first, last: pd.Timestamp = last, have: set = have) -> bool:
-            return first <= day <= last and day not in have
-
         pos = rows.index.get_indexer(idx)
-        near[pos] = [any(gap(t + pd.Timedelta(days=k)) for k in range(-NEAR_DAYS, NEAR_DAYS + 1) if k) for t in dates]
-        after[pos] = [gap(t - pd.Timedelta(days=1)) for t in dates]
+        near[pos] = [
+            any(t + pd.Timedelta(days=k) in gaps for k in range(-NEAR_DAYS, NEAR_DAYS + 1) if k) for t in dates
+        ]
+        after[pos] = [t - pd.Timedelta(days=1) in gaps for t in dates]
     out["closure_nearby"], out["after_closure"] = near, after
     out["normal"] = ~out[list(TYPES)].any(axis=1)
     return out

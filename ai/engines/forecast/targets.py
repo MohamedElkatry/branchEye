@@ -21,9 +21,8 @@ from __future__ import annotations
 import os
 from collections.abc import Mapping
 
-from contracts.results import ForecastBranch, ForecastPoint
+from contracts.results import TARGETS, ForecastBranch, ForecastPoint
 
-TARGETS = ("net_sales", "orders", "aov")
 UNITS = {"net_sales": "money", "orders": "count", "aov": "money"}
 AOV_MODEL = "net_sales_over_orders"
 
@@ -58,6 +57,9 @@ def aov(
 
     served_orders = {b.branch_id: b for b in order_branches if b.status != "excluded"}
     orders_at = {(p.branch_id, p.date): p for p in order_points}
+    sales_by_branch: dict[str, list[ForecastPoint]] = {}
+    for p in sales_points:
+        sales_by_branch.setdefault(p.branch_id, []).append(p)
     branches: list[ForecastBranch] = []
     points: list[ForecastPoint] = []
     for b in sales_branches:
@@ -83,9 +85,7 @@ def aov(
                 )
             )
         )
-        for p in sales_points:
-            if p.branch_id != b.branch_id:
-                continue
+        for p in sales_by_branch.get(b.branch_id, []):
             q = orders_at.get((p.branch_id, p.date))
             if q is None or q.point <= 0:
                 continue  # closed, or no orders forecast that day: no AOV point

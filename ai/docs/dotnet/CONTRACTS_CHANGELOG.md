@@ -126,4 +126,7 @@ nothing changes for .NET until a flag is turned on. Schemas: `contracts.schema.j
   `issued_from` / `issued_to`: ISO dates, inclusive, on the day of `run.created_at`.
 - The AI service asks for `target=net_sales&issued_from=<snapshot end - 91 days>` and also filters on its side, so
   a store that ignores a filter is still read correctly (only slower). The mock implements exactly this.
-- **.NET must:** add the endpoint with these filters and return the payloads unchanged.
+- **.NET must:** add the endpoint with these filters and return the payloads unchanged **to the service token**. For a
+  user token (screens, the assistant's `get_forecast`), keep the existing rule of §4: return only the branches the
+  caller may see, trimming branches and points of other branches out of each payload (the mock does not scope by
+  user; it is a stand-in for the service-token read).

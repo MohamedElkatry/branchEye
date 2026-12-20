@@ -175,6 +175,10 @@ def backtest_branch(
     return BranchBacktest(summarize(errors, plan), selection, None, plan, errors)
 
 
+def _has_orders(daily: pd.DataFrame) -> bool:
+    return "orders" in daily.columns and bool((daily["orders"] > 0).any())
+
+
 def evaluation_status(served: list[ForecastBranch]) -> EvaluationStatus:
     tested = sum(1 for b in served if b.backtests)
     return "backtested" if tested == len(served) else "partially_backtested" if tested else "not_backtested"
@@ -274,6 +278,7 @@ class ForecastEngine(Engine):
         pool_until: pd.Timestamp | None = None,
         cold: ColdStart | None = None,
         target: str = TARGET,
+        frame: pd.DataFrame | None = None,
     ) -> tuple[ForecastBranch, list[ForecastPoint], list[str]]:
         """data checks -> served model forecast (+ declared closures) -> backtest, for one branch. Each pool (the
         pooled model, the foundation models: models fitted once per origin over all branches) adds one candidate;
@@ -281,7 +286,8 @@ class ForecastEngine(Engine):
         (step 8, BE_FORECAST_COLD_START)."""
         m = ctx.marts
         window_end = ctx.snapshot.window[1]
-        frame = branch_frame(m.branch_daily, m.sales, branch_id, target, meta)
+        if frame is None:  # the run passes the frame it already built for the pools
+            frame = branch_frame(m.branch_daily, m.sales, branch_id, target, meta)
         check = check_branch(frame, window_end, meta)
         # the last day the model learns from; a branch whose data lags the snapshot is forecast from there,
         # so horizon 1 is the first day it has not seen (never trailing days filled in from earlier weeks)
@@ -443,34 +449,28 @@ class ForecastEngine(Engine):
         frames = {b: branch_frame(m.branch_daily, m.sales, b, target, metas.get(b, BranchMeta())) for b in ids}
         pools: list[Any] = [PooledLightGBM(frames, metas)] if self.use_pool else []
         if self.use_foundation or self.use_blend:
-            on = ["BE_FORECAST_FOUNDATION"] * self.use_foundation + ["BE_FORECAST_BLEND"] * self.use_blend
             if foundation.available():
                 # one load per model and run: a second target reuses the weights the first one loaded
-                members = [
-                    FoundationForecasts(name, frames, metas, predictor=self._loaded_models.get(name))
-                    for name in foundation.MODELS
-                ]
+                members = [FoundationForecasts(name, frames, metas, cache=self._loaded) for name in foundation.MODELS]
                 pools += members if self.use_foundation else []
                 if self.use_blend and self.use_pool:
                     pools.append(BlendForecasts(pools[0], members))
                 elif self.use_blend:
                     warnings.append("blend switched on but the pooled model is off: not used")
             else:
+                on = [n for n, used in (("BE_FORECAST_FOUNDATION", self.use_foundation),
+                                        ("BE_FORECAST_BLEND", self.use_blend)) if used]  # fmt: skip
                 warnings.append(f"{' and '.join(on)} on but the foundation extra is not installed: not used")
         if self.use_orders_aov and target == TARGET:
             daily = m.branch_daily
-            if "orders" in daily.columns and (daily["orders"] > 0).any():
+            if _has_orders(daily):
                 orders = {b: branch_frame(daily, m.sales, b, "orders", metas.get(b, BranchMeta())) for b in ids}
                 pools.append(OrdersTimesAOV(orders, frames, metas))
             else:
                 warnings.append("orders x AOV switched on but the data has no orders: not used")
         cold = ColdStart(frames, metas) if self.use_cold_start and target == TARGET else None
-        branches, points, notes = self._forecast_branches(ctx, ids, metas, pools, cold, target)
+        branches, points, notes = self._forecast_branches(ctx, ids, metas, pools, cold, target, frames)
         return frames, branches, points, warnings + notes
-
-    @property
-    def _loaded_models(self) -> dict[str, Any]:
-        return self.__dict__.setdefault("_loaded", {})
 
     def _forecast_branches(
         self,
@@ -480,6 +480,7 @@ class ForecastEngine(Engine):
         pools: Sequence[Any],
         cold: ColdStart | None = None,
         target: str = TARGET,
+        frames: dict[str, pd.DataFrame] | None = None,
     ) -> tuple[list[ForecastBranch], list[ForecastPoint], list[str]]:
         """forecast_branch for every branch. A foundation model that fails to load or forecast part way through is
         a failed candidate for EVERY branch: the branches are forecast once more without it (it then raises at
@@ -487,24 +488,22 @@ class ForecastEngine(Engine):
         members = [p for p in pools if isinstance(p, FoundationForecasts)]
         members += [m for p in pools if isinstance(p, BlendForecasts) for m in p.members if m not in members]
 
-        def once() -> tuple[list[ForecastBranch], list[ForecastPoint], list[str]]:
-            branches: list[ForecastBranch] = []
-            points: list[ForecastPoint] = []
-            notes: list[str] = []
-            for branch_id in ids:
-                meta = metas.get(branch_id, BranchMeta())
-                branch, pts, n = self.forecast_branch(ctx, branch_id, meta, pools, cold=cold, target=target)
-                branches.append(branch)
-                points += pts
-                notes += n
-            return branches, points, notes
+        def one(branch_id: str) -> tuple[ForecastBranch, list[ForecastPoint], list[str]]:
+            meta = metas.get(branch_id, BranchMeta())
+            frame = frames.get(branch_id) if frames else None
+            return self.forecast_branch(ctx, branch_id, meta, pools, cold=cold, target=target, frame=frame)
 
-        branches, points, notes = once()
-        if any(m.error for m in members):
-            branches, points, notes = once()
-        for m in members:
-            if m.error is None and m._predictor is not None:
-                self._loaded_models[m.name] = m._predictor
+        failed_before = {m.name for m in members if m.error}  # e.g. failed on an earlier target: raises at once
+        results, first_failure = [], None
+        for i, branch_id in enumerate(ids):
+            results.append(one(branch_id))
+            if first_failure is None and any(m.error and m.name not in failed_before for m in members):
+                first_failure = i
+        if first_failure is not None:  # the branches up to the failure may have used the model: forecast them again
+            results[: first_failure + 1] = [one(b) for b in ids[: first_failure + 1]]
+        branches = [r[0] for r in results]
+        points = [p for r in results for p in r[1]]
+        notes = [n for r in results for n in r[2]]
         # said once per model, by name
         notes += [f"{m.error}; {m.name} not used in this run" for m in members if m.error]
         return branches, points, notes
@@ -518,15 +517,12 @@ class ForecastEngine(Engine):
         sales_points: list[ForecastPoint],
     ) -> tuple[list[tuple[str, list[ForecastBranch], list[ForecastPoint], list[str]]], list[str]]:
         """orders and aov (targets.py) when switched on and the data has order counts; else the reason."""
-        daily = ctx.marts.branch_daily
-        if "orders" not in daily.columns or not (daily["orders"] > 0).any():
+        if not _has_orders(ctx.marts.branch_daily):
             return [], ["targets orders and aov not published: the data has no order counts"]
         _, o_branches, o_points, o_notes = self._forecast_target(ctx, "orders", ids, metas)
-        out = []
-        if o_points:
-            out.append(("orders", o_branches, o_points, [f"orders: {w}" for w in o_notes]))
-        else:
+        if not o_points:
             return [], ["target orders not published: no branch has enough order history", *o_notes]
+        out = [("orders", o_branches, o_points, [f"orders: {w}" for w in o_notes])]
         if "aov" in self.targets:
             a_branches, a_points = targets.aov(sales_branches, sales_points, o_branches, o_points, self.version)
             if a_points:
@@ -544,7 +540,6 @@ class ForecastEngine(Engine):
         snap = ctx.snapshot
         served = [b for b in branches if b.status != "excluded"]
         origin, label = validation_label(snap.capabilities.data_origin)
-        aov_only = target == "aov"
         result = ForecastResult(
             run=EngineRun(
                 run_id=ctx.run_id,
@@ -560,7 +555,7 @@ class ForecastEngine(Engine):
             forecast_version=f"{self.name}@{self.version}",
             data_origin=origin,
             validation_label=label,
-            evaluation_status="not_backtested" if aov_only else evaluation_status(served),
+            evaluation_status=evaluation_status(served),  # AOV branches have no backtests: not_backtested
             target=target,
             unit=targets.UNITS[target],
             currency=money_currency(snap.capabilities),
