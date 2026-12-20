@@ -4,6 +4,18 @@ Changes to `.NET`-facing contracts are recorded separately in `docs/dotnet/CONTR
 
 ## Unreleased (branch `ai/main`)
 
+### Production readiness and final review (`docs/review/FORECAST_FINAL_REPORT.md`)
+- Failure modes (`tests/test_forecast_failure_modes.py`): a foundation model that cannot load or fails mid-run is a
+  failed candidate, never retried, and no branch serves it; `business_date` with a time or offset is rejected; the
+  day-one ladder is 0-13 days excluded, 14-55 days a baseline with no interval, 56+ the full pipeline.
+- Runtime (`python -m eval.runtime_scale`): about 1 minute per branch with 2 years of history, memory flat at about
+  1.9 GB; branches run one after another, so 192 branches take over 3 hours. A parallel branch loop is an open item.
+- Final review: /code-review high (10 findings, each fixed with a test first), /simplify (no behaviour change; the
+  Sandwich dev rows at the final commit are identical to `0.14.0-5ee897b8-d300e6ce`), security review (no findings;
+  C-006 user-token scoping note). Release gate: tests, coverage gate, ruff, mypy, offline image smoke test pass.
+- Verdict: the AI side is built and reproducible; client accuracy, the .NET endpoints (C-002 / C-005 / C-006),
+  runtime for large tenants and the first 14 days of a new branch are the launch blockers (report section 8).
+
 ### Accuracy round 2: nothing new passes; every switch stays off
 Baseline: engine 0.14.0 (foundation mean point + bias correction, round 1's B). Dev windows only, one benchmark at a
 time; the frozen test was not rerun. Bar: beat 0.14.0 on both benchmarks in rel. MASE and WAPE, |bias| no worse by
@@ -15,7 +27,7 @@ an interval.
 | run (switches) | rel. MASE | WAPE | bias | weekly WAPE / vs SN | 80% cov. | availability | rel. MASE 1-7 / 8-14 | second benchmark |
 |---|---|---|---|---|---|---|---|---|
 | 0.11.0 | 0.8516 | 13.87 | +2.03 | 8.42 / 1.018 | 0.769 | | 0.834 / 0.869 | |
-| 0.14.0 (defaults) | **0.8224** | **13.35** | **+1.02** | **7.80 / 0.942** | 0.777 | 69.4% | 0.809 / 0.836 | reference (coverage 0.80) |
+| 0.14.0 (defaults) | **0.8224** | **13.35** | **+1.02** | **7.80 / 0.942** | 0.777 | 69.4% | 0.809 / 0.836 | reference (coverage in the 0.78-0.82 band) |
 | A `THIEF` (weekly reconciliation) | 0.8334 | 13.54 | +1.33 | 8.10 / 0.979 | 0.770 | 69.4% | 0.824 / 0.843 | worse |
 | B `INTERVALS_SERVED` | same points | | | | 0.774 | 71.5% | | same points, coverage in band, more intervals |
 | B2 `INTERVALS_CALIBRATION_LEVEL=0.81` | same points | | | | 0.779 | 62.6% | | not run (fails on Sandwich) |

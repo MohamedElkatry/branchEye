@@ -545,4 +545,9 @@ Split in two, because only the second half changes what .NET receives:
     (weekly reconciliation, served-point and higher-rank interval calibration, cold start bands, big-miss analysis):
     nothing passes, all off (CHANGELOG). Step 5b and the AI side of C-002, C-005, C-006 built, off until .NET serves
     them (Mohamed: .NET adapts). Final review and report: `docs/review/FORECAST_FINAL_REPORT.md`.
+14. 20 Dec 2026, production readiness and final review: failure modes and the day-one ladder tested; runtime about
+    1 min per branch with 2 years of history, sequential (192 branches: over 3 h; parallel branch loop is an open
+    item); /code-review high (10 fixed), /simplify, security review (no findings); Sandwich dev reproduced exactly at
+    the final commit; tests, coverage, lint, mypy and the offline image smoke pass. Verdict and launch blockers:
+    `docs/review/FORECAST_FINAL_REPORT.md` section 8.
 
