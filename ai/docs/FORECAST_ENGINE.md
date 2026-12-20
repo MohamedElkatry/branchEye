@@ -290,6 +290,13 @@ closed weekday.
   - `BE_FORECAST_BLEND=1` (`engines/forecast/blend.py`, with `BE_FORECAST_FOUNDATION_POINT=mean`): candidate
     `blend_pooled_foundation` = 0.5 × pooled + 0.5 × the mean of the foundation models, fixed weight, through the
     same backtest and gate. Needs the foundation extra. Passed the bar on both benchmarks.
+- **Accuracy round 2 (engine 0.14.0), all off by default** (CHANGELOG "Accuracy round 2"; none passed the bar):
+  - `BE_FORECAST_THIEF=1` (`engines/forecast/thief.py`): scales each forecast week of the served daily points toward a
+    weekly forecast (a level of the last 1 or 4 weeks, chosen and weighted on the selection folds, capped to ±25%).
+  - `BE_FORECAST_INTERVALS_SERVED=1`: conformal scores and the rolling check on the bias-corrected served points
+    (each row with the factor known at its own origin). More intervals, coverage about the same.
+  - `BE_FORECAST_INTERVALS_CALIBRATION_LEVEL=<0.80..0.95>`: the conformal rank of the 80% intervals (published level
+    and acceptance unchanged). At 0.81: fewer intervals, coverage barely higher.
 - **Targets orders and AOV (step 5b, C-002, engine 0.14.0), off by default** (`engines/forecast/targets.py`,
   `BE_FORECAST_TARGETS=net_sales,orders,aov`): one `ForecastResult` per target per run. Orders: the same pipeline on
   the daily order count (pooled and foundation models fitted on orders), unit `count`. AOV: forecast net_sales /

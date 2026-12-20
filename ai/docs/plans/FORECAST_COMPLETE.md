@@ -541,4 +541,8 @@ Split in two, because only the second half changes what .NET receives:
 12. 19 Dec 2026, accuracy round 1 (dev windows, public benchmark, not client accuracy): fresher lags for days 1-7
     fail; foundation mean + bias (Sandwich rel. MASE 0.8516 → 0.8224, bias +2.03 → +1.02), the pooled x foundation
     blend and rolling features pass the bar on both benchmarks. All off, decision for Mohamed (CHANGELOG).
+13. 20 Dec 2026 (engine 0.14.0): foundation mean point + bias correction on by default (Mohamed). Accuracy round 2
+    (weekly reconciliation, served-point and higher-rank interval calibration, cold start bands, big-miss analysis):
+    nothing passes, all off (CHANGELOG). Step 5b and the AI side of C-002, C-005, C-006 built, off until .NET serves
+    them (Mohamed: .NET adapts). Final review and report: `docs/review/FORECAST_FINAL_REPORT.md`.
 

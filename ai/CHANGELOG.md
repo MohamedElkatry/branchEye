@@ -4,6 +4,39 @@ Changes to `.NET`-facing contracts are recorded separately in `docs/dotnet/CONTR
 
 ## Unreleased (branch `ai/main`)
 
+### Accuracy round 2: nothing new passes; every switch stays off
+Baseline: engine 0.14.0 (foundation mean point + bias correction, round 1's B). Dev windows only, one benchmark at a
+time; the frozen test was not rerun. Bar: beat 0.14.0 on both benchmarks in rel. MASE and WAPE, |bias| no worse by
+more than 0.5 points; intervals: 80% coverage 0.78-0.82 on both, points unchanged.
+`python -m eval.forecast_benchmark run --dataset <d> --part dev` with the switches shown. Sandwich dev, **public
+benchmark, not client accuracy**; second benchmark pass / fail only. Interval availability = share of scored days with
+an interval.
+
+| run (switches) | rel. MASE | WAPE | bias | weekly WAPE / vs SN | 80% cov. | availability | rel. MASE 1-7 / 8-14 | second benchmark |
+|---|---|---|---|---|---|---|---|---|
+| 0.11.0 | 0.8516 | 13.87 | +2.03 | 8.42 / 1.018 | 0.769 | | 0.834 / 0.869 | |
+| 0.14.0 (defaults) | **0.8224** | **13.35** | **+1.02** | **7.80 / 0.942** | 0.777 | 69.4% | 0.809 / 0.836 | reference (coverage 0.80) |
+| A `THIEF` (weekly reconciliation) | 0.8334 | 13.54 | +1.33 | 8.10 / 0.979 | 0.770 | 69.4% | 0.824 / 0.843 | worse |
+| B `INTERVALS_SERVED` | same points | | | | 0.774 | 71.5% | | same points, coverage in band, more intervals |
+| B2 `INTERVALS_CALIBRATION_LEVEL=0.81` | same points | | | | 0.779 | 62.6% | | not run (fails on Sandwich) |
+| B2 + B | same points | | | | 0.776 | 62.2% | | not run |
+
+- **A fails** on both benchmarks: the weekly level from the last 1 or 4 weeks is a worse total than the served daily
+  sum, and the fold weights do not keep it out.
+- **B fails the coverage bar on Sandwich** (0.774, baseline 0.777), passes on the second; it publishes intervals on
+  more days on both. Off; the 0.78-0.82 target is not met on Sandwich by any variant (open item, final report).
+- **B2 fails**: coverage barely moves and a quarter fewer intervals pass the rolling check (wider intervals exceed
+  its 90% upper bound on past days). The under-coverage on later days is a shift between calibration and forecast
+  periods, not a too-low rank.
+- **C, cold start** (no new run; `python -m eval.cold_start_proof`, dev): at 7 days of history it beats the weekday
+  mean on WAPE on both benchmarks (Sandwich 14.77 vs 15.72) but its bias on the second benchmark is worse by more than
+  0.5 points; at 14 days it loses on Sandwich (14.78 vs 14.40). Stays off; branches under 14 days stay excluded.
+- **D, big misses** (`python -m eval.big_misses --dataset <d> --key 0.14.0-5ee897b8-d300e6ce`, analysis only):
+  Sandwich, days missed by 50% or more (2.3% of days) sit on holidays (lift 11x, 21% of their error), the day after
+  a closure (lift 20x) and days within 3 days of a closure (lift 6x, 28% of their error); normal days are 71% of days
+  and 44% of that error. The second benchmark's big misses are spread evenly over day types (lift about 1). Nothing
+  changed.
+
 ### Step 5b and the AI side of C-002, C-005, C-006 (.NET adapts to them; Mohamed, 19 Dec 2026)
 - `BE_FORECAST_TARGETS=net_sales,orders,aov` (`engines/forecast/targets.py`, off by default): one `ForecastResult`
   per target per run. Orders run the whole pipeline on the daily order count (unit `count`); AOV is forecast
