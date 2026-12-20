@@ -151,9 +151,17 @@ class FoundationForecasts:
         known = self.cache.get(name)
         self._predictor = predictor if predictor is not None else known if callable(known) else None
         self.load, self.misses = load, 0
+        self.missed: set[pd.Timestamp] = set()  # the origins skipped (load=False), for a parent to fit and redo
         # the first load or predict failure; the model is then never tried again
         self.error: str | None = known if isinstance(known, str) else None
         self._fits: dict[tuple[pd.Timestamp, str], dict[str, np.ndarray]] = {}
+
+    def __getstate__(self) -> dict[str, object]:
+        """A copy for a worker process (parallel.py): the fits and any recorded failure, never the loaded weights.
+        The copy does not load a model: an origin it was not given is a skip, recorded in `missed`."""
+        state = self.__dict__.copy()
+        state.update(_predictor=None, cache={}, load=False, misses=0, missed=set())
+        return state
 
     def _predict(self) -> Predictor:
         if self._predictor is None:
@@ -212,6 +220,7 @@ class FoundationForecasts:
         if (origin, self.name) not in self._fits:
             if not self.load:
                 self.misses += 1
+                self.missed.add(origin)
                 raise InsufficientHistory(f"{self.name} not fitted at {origin.date()} (not preloaded)")
             self.fit_origin(origin)
         fit = self._fits[(origin, self.name)]

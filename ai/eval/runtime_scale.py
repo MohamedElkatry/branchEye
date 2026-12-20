@@ -48,31 +48,46 @@ def sales_lines(branches: int, days: int, end: str = "2026-11-30") -> pd.DataFra
     return pd.DataFrame(rows, columns=[*cols, "net_amount"]).assign(discount=0.0)
 
 
-def peak_rss_mb() -> float:
-    peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-    return peak / 1024 / 1024 if platform.system() == "Darwin" else peak / 1024  # bytes on macOS, KiB on Linux
+def synthetic_snapshot(branches: int, days: int) -> Snapshot:
+    caps = Capabilities(tenant_id="synthetic-scale", available=["sales"], data_origin="synthetic")
+    products = pd.DataFrame([Product(product_id="p1", name="all sales", category="all", list_price=1.0).model_dump()])
+    lines = sales_lines(branches, days)
+    return Snapshot("snap_scale", caps, {"sales-lines": lines, "products": products}, QualityReport())
+
+
+def peak_memory() -> str:
+    """This process's peak, the largest worker's, and the container's (cgroup v2 memory.peak) when readable."""
+    to_mb = (lambda b: b / 2**20) if platform.system() == "Darwin" else (lambda kib: kib / 1024)
+    own = to_mb(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
+    child = to_mb(resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss)
+    text = f"peak memory {own:.0f} MB (largest worker {child:.0f} MB)"
+    try:
+        text += f"; container peak {int(open('/sys/fs/cgroup/memory.peak').read()) / 2**20:.0f} MB"  # noqa: SIM115
+    except (OSError, ValueError):
+        pass
+    return text
 
 
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--branches", type=int, default=192)
     p.add_argument("--days", type=int, default=730)
+    p.add_argument("--workers", default=None, help="BE_FORECAST_WORKERS for this run: 'auto' or N (default: as set)")
     a = p.parse_args()
 
     from engines.base import RunContext
-    from engines.forecast import bias, foundation, pooled
+    from engines.forecast import bias, foundation, parallel, pooled
     from engines.forecast.engine import ForecastEngine
 
+    if a.workers is not None:
+        parallel.WORKERS = parallel.parse_workers({"BE_FORECAST_WORKERS": a.workers})
     t0 = time.perf_counter()
-    lines = sales_lines(a.branches, a.days)
-    caps = Capabilities(tenant_id="synthetic-scale", available=["sales"], data_origin="synthetic")
-    products = pd.DataFrame([Product(product_id="p1", name="all sales", category="all", list_price=1.0).model_dump()])
-    snap = Snapshot("snap_scale", caps, {"sales-lines": lines, "products": products}, QualityReport())
+    snap = synthetic_snapshot(a.branches, a.days)
     built = time.perf_counter() - t0
     print(
-        f"{a.branches} synthetic branches x {a.days} days ({len(lines)} lines, built in {built:.0f} s); "
-        f"pooled {pooled.ENABLED}, foundation {foundation.ENABLED} (available {foundation.available()}, point "
-        f"{foundation.POINT}), bias {bias.ENABLED}"
+        f"{a.branches} synthetic branches x {a.days} days (built in {built:.0f} s); pooled {pooled.ENABLED}, "
+        f"foundation {foundation.ENABLED} (available {foundation.available()}, point {foundation.POINT}), bias "
+        f"{bias.ENABLED}; workers {parallel.workers_for(a.branches)}"
     )
     t1 = time.perf_counter()
     out = ForecastEngine().run(RunContext(run_id="run_scale", snapshot=snap, outputs={}))
@@ -80,8 +95,8 @@ def main() -> None:
     res = out.result or {}
     served = Counter(b.get("model") for b in res.get("branches", []) if b.get("status") != "excluded")
     with_intervals = sum(bool((b.get("intervals") or {}).get("accepted")) for b in res.get("branches", []))
-    print(f"status {out.status}; wall time {wall:.0f} s ({wall / a.branches:.2f} s per branch); "
-          f"peak memory {peak_rss_mb():.0f} MB")  # fmt: skip
+    print(f"status {out.status}; wall time {wall:.0f} s ({wall / a.branches:.2f} s per branch); {peak_memory()}")
+    print(f"output_hash {res.get('output_hash')}")
     print(f"points {len(res.get('points', []))}; branches with intervals {with_intervals}; served {dict(served)}")
     for w in out.warnings[:5]:
         print("warning:", w[:160])

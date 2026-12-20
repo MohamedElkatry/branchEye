@@ -65,6 +65,7 @@ from engines.forecast import (
     explain,
     foundation,
     hourly,
+    parallel,
     pooled,
     targets,
     thief,
@@ -83,6 +84,7 @@ from engines.forecast.versioning import config_hash, library_versions, output_ha
 REFERENCE_MODEL = SERVED_MODEL  # seasonal naive: the reference every selected model must beat
 
 TARGET: Final[Literal["net_sales"]] = "net_sales"
+FAILED = "forecast failed"  # an unexpected error in one branch (safe_forecast_branch)
 EvaluationStatus = Literal["not_backtested", "partially_backtested", "backtested"]
 
 
@@ -378,6 +380,36 @@ class ForecastEngine(Engine):
         )
         return branch, forecast_points(branch_id, forecast, meta.closed_weekdays, quantiles, target), warnings
 
+    def safe_forecast_branch(
+        self,
+        ctx: RunContext,
+        branch_id: str,
+        meta: BranchMeta,
+        pools: Sequence[Any],
+        cold: ColdStart | None,
+        target: str,
+        frame: pd.DataFrame,
+    ) -> tuple[ForecastBranch, list[ForecastPoint], list[str]]:
+        """forecast_branch, where an unexpected error in one branch excludes that branch with the reason and the run
+        goes on (a model's own failure is already handled inside: a failed candidate). Serial and parallel alike."""
+        try:
+            return self.forecast_branch(ctx, branch_id, meta, pools, cold=cold, target=target, frame=frame)
+        except Exception as exc:  # noqa: BLE001 (reported on the branch; every branch failing fails the engine)
+            why = f"{FAILED}: {type(exc).__name__}: {exc}"
+            window_end = ctx.snapshot.window[1]
+            check = check_branch(frame, window_end, meta)
+            branch = ForecastBranch(
+                status="excluded",
+                branch_id=branch_id,
+                source_id=meta.source_id,
+                data_until=meta.data_until,
+                observed_until=meta.observed_until,
+                training_cutoff=trained_cutoff(check.day_class, window_end),
+                checks=check.checks,
+                reasons=[*check.reasons, why],
+            )
+            return branch, [], [f"branch {branch_id} not forecast: {why}"]
+
     def run(self, ctx: RunContext) -> EngineOutput:
         # No ML = nothing published (ADR-0002): check every package up front, since a tenant whose branches only
         # reach the baselines would otherwise never import one and publish baseline forecasts from a broken image.
@@ -488,19 +520,34 @@ class ForecastEngine(Engine):
         members = [p for p in pools if isinstance(p, FoundationForecasts)]
         members += [m for p in pools if isinstance(p, BlendForecasts) for m in p.members if m not in members]
 
+        if frames is None:
+            daily, sales = ctx.marts.branch_daily, ctx.marts.sales
+            frames = {b: branch_frame(daily, sales, b, target, metas.get(b, BranchMeta())) for b in ids}
+
         def one(branch_id: str) -> tuple[ForecastBranch, list[ForecastPoint], list[str]]:
             meta = metas.get(branch_id, BranchMeta())
-            frame = frames.get(branch_id) if frames else None
-            return self.forecast_branch(ctx, branch_id, meta, pools, cold=cold, target=target, frame=frame)
+            return self.safe_forecast_branch(ctx, branch_id, meta, pools, cold, target, frames[branch_id])
 
         failed_before = {m.name for m in members if m.error}  # e.g. failed on an earlier target: raises at once
         results, first_failure = [], None
-        for i, branch_id in enumerate(ids):
-            results.append(one(branch_id))
-            if first_failure is None and any(m.error and m.name not in failed_before for m in members):
-                first_failure = i
+        workers = parallel.workers_for(len(ids))
+        if workers > 1 and parallel.model_names(self) is not None and parallel.picklable(pools, cold, frames, metas):
+            # BE_FORECAST_WORKERS: the same branches, points and warnings as the loop below (parallel.py)
+            results = parallel.forecast_branches(self, ctx, ids, metas, pools, cold, target, frames, workers)
+            if any(m.error and m.name not in failed_before for m in members):
+                first_failure = len(ids) - 1  # failed while redoing a branch here: every branch again, without it
+        else:
+            for i, branch_id in enumerate(ids):
+                results.append(one(branch_id))
+                if first_failure is None and any(m.error and m.name not in failed_before for m in members):
+                    first_failure = i
         if first_failure is not None:  # the branches up to the failure may have used the model: forecast them again
             results[: first_failure + 1] = [one(b) for b in ids[: first_failure + 1]]
+        failed = [r[0] for r in results if any(x.startswith(FAILED) for x in r[0].reasons)]
+        if failed and all(r[0].status == "excluded" for r in results):
+            raise RuntimeError(
+                f"every branch failed to forecast; first: {failed[0].branch_id}: {failed[0].reasons[-1]}"
+            )
         branches = [r[0] for r in results]
         points = [p for r in results for p in r[1]]
         notes = [n for r in results for n in r[2]]

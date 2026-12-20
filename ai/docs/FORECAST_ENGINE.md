@@ -305,6 +305,16 @@ closed weekday.
 - **Live accuracy published (C-005, C-006, engine 0.14.0)**: with `BE_FORECAST_ACCURACY=1` the engine reads its
   net_sales forecasts of the last 91 days back with filters (`GET /ai/results/forecasts?target=&issued_from=`) and
   publishes a `ForecastAccuracyResult` to `POST /ai/results/forecast-accuracy`; a failed post is a run warning.
+- **Parallel branches (launch blocker 3, off by default)** (`engines/forecast/parallel.py`,
+  `BE_FORECAST_WORKERS=auto|N`, default 1 = serial): branches are forecast in N spawned worker processes. The pools
+  are fitted first, once per origin on the weekly grids behind the branches' cutoffs: pooled LightGBM in the workers,
+  the foundation models in the parent, loaded once per run and never in a worker. Each worker then runs the same
+  `forecast_branch` with those fits and the run's switches. A foundation origin a worker was not given is redone in
+  the parent. The published result is the serial run's, field for field (test); not in the config hash. Runs with
+  fewer than 8 branches stay serial. `auto`: one core left to the parent, 3 GB for the parent, 0.75 GB per worker,
+  within the container's memory limit.
+- **A failing branch** (any run): an unexpected error in one branch excludes it with the reason `forecast failed: ...`
+  and a warning; the other branches finish. Every branch failing fails the engine.
 - **Deterministic:** fixed search spaces chosen by AIC; LightGBM with a fixed seed, one thread,
   `deterministic=True`.
 - **Cleaning (step 2b, off by default):** with `BE_FORECAST_CLEANING=1`, three kinds of day are flagged from canonical values and earlier days only, and left out of training:
