@@ -79,6 +79,9 @@ class ToolGateway:
         declared = set(spec.input_schema.get("properties", {})) - RESERVED_ARGS
         # Only declared arguments reach .NET: the LLM cannot add filters such as tenant or branch_ids.
         args: dict[str, Any] = {k: v for k, v in call.arguments.items() if k in declared}
+        for k, prop in spec.input_schema.get("properties", {}).items():  # declared defaults are always sent
+            if k in declared and k not in args and "default" in prop:
+                args[k] = prop["default"]
         missing = [k for k in spec.input_schema.get("required", []) if k not in args]
         if missing:
             return self._deny(call, f"missing arguments: {missing}")

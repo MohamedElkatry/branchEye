@@ -51,6 +51,7 @@ def aov(
     sales_points: list[ForecastPoint],
     order_branches: list[ForecastBranch],
     order_points: list[ForecastPoint],
+    version: str,
 ) -> tuple[list[ForecastBranch], list[ForecastPoint]]:
     """AOV branches and points from the two served forecasts (see the module doc)."""
     from engines.forecast.intervals import no_intervals
@@ -69,12 +70,13 @@ def aov(
             f"AOV = forecast net_sales ({b.model}) / forecast orders ({o.model}); not backtested on its own, no "
             "interval (a ratio of two intervals is not an 80% interval)"
         )
-        selection = b.selection.model_copy(update=dict(reason=reason)) if b.selection else None
+        update = dict(served=AOV_MODEL, decision="not_backtested", reason=reason)
+        selection = b.selection.model_copy(update=update) if b.selection else None
         branches.append(
             b.model_copy(
                 update=dict(
                     model=AOV_MODEL,
-                    model_version=f"{AOV_MODEL}@{(b.model_version or '@').split('@')[-1]}",
+                    model_version=f"{AOV_MODEL}@{version}",
                     backtests=[],
                     selection=selection,
                     intervals=no_intervals(reason),

@@ -127,6 +127,6 @@ def test_aov_branch_without_orders_forecast_is_excluded_with_the_reason() -> Non
     from contracts.results import ForecastBranch
 
     b = ForecastBranch.model_construct(branch_id="x", status="forecast", model="theta", reasons=[], selection=None)
-    branches, points = tg.aov([b], [], [], [])
+    branches, points = tg.aov([b], [], [], [], "0.14.0")
     assert branches[0].status == "excluded" and "orders not forecast" in branches[0].reasons
     assert not points

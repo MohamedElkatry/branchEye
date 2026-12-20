@@ -86,10 +86,17 @@ TOOLS: list[ToolSpec] = [
         name="get_forecast",
         endpoint="/ai/results/forecasts",
         permission="forecast.read",
-        description="Daily net sales forecast (14 days) with intervals where validated and the model's backtest error.",
+        description="Daily forecast (14 days) of net sales (default), orders or average order value, with intervals "
+        "where validated and the model's backtest error.",
         input_schema={
             "type": "object",
-            "properties": {"branch_id": BRANCH, "horizon_days": {"type": "integer", "minimum": 1, "maximum": 28}},
+            "properties": {
+                "branch_id": BRANCH,
+                "horizon_days": {"type": "integer", "minimum": 1, "maximum": 28},
+                # C-002: one forecast result per target; always sent (C-006 filter), so another target is never
+                # read as net sales
+                "target": {"enum": ["net_sales", "orders", "aov"], "default": "net_sales"},
+            },
         },
     ),
     ToolSpec(

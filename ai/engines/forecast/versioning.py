@@ -122,12 +122,12 @@ def config() -> dict[str, Any]:
         },
         "calendar": calendar_features.config(),  # False when off (BE_FORECAST_CALENDAR=0)
         "pooled": pooled.config(),  # False when BE_FORECAST_POOLED_LGBM=0
-        "foundation": foundation.config(),  # False unless BE_FORECAST_FOUNDATION=1
+        "foundation": foundation.config(),  # on by default since 0.14.0; False with BE_FORECAST_FOUNDATION=0
         "ensemble": ensemble.config(),  # False unless BE_FORECAST_ENSEMBLE=1
-        **({"blend": blend.config()} if blend.ENABLED else {}),  # only when on: default hash unchanged
+        **({"blend": blend.config()} if blend.ENABLED and pooled.ENABLED else {}),  # only when it can run
         **({"thief": thief.config()} if thief.ENABLED else {}),  # round 2 (A), likewise
         **({"targets": targets.config()} if len(targets.ENABLED_TARGETS) > 1 else {}),  # step 5b, likewise
-        "bias": bias.config(),  # False unless BE_FORECAST_BIAS=1
+        "bias": bias.config(),  # on by default since 0.14.0; False with BE_FORECAST_BIAS=0
         "orders_aov": decompose.config(),  # False unless BE_FORECAST_ORDERS_AOV=1
         "cold_start": cold_start.config(),  # False unless BE_FORECAST_COLD_START=1
         "hourly": hourly.config(),  # False unless BE_FORECAST_HOURLY=1

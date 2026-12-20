@@ -123,5 +123,5 @@ class Orchestrator:
                             self.publisher.post_result(kind, payload)
                         except Exception as exc:  # noqa: BLE001
                             log.warning("engine %s: extra result %s not published: %s", name, kind, exc)
-                            report.warnings[name] = [*out.warnings, f"{kind} result not published: {exc}"]
+                            report.warnings[name] = [*report.warnings[name], f"{kind} result not published: {exc}"]
         return report

@@ -346,8 +346,8 @@ class ForecastEngine(Engine):
             correction = bias.factor(bt.errors, model.name, cutoff)
             raw = bias.apply(raw, correction)
             selection = selection.model_copy(update=dict(reason=f"{selection.reason}; {correction.describe()}"))
-            if conformal.SERVED:  # round 2 (B): calibrate on the served (corrected) points
-                adjust = _bias_adjust(bt.errors, model.name)
+            if conformal.SERVED and not thief.ENABLED:  # round 2 (B): calibrate on the served (corrected) points;
+                adjust = _bias_adjust(bt.errors, model.name)  # with THIEF the served points differ again: not used
         if thief.ENABLED and bt.errors is not None and cold_raw is None:  # round 2 (A): weekly reconciliation
             rec = thief.fit(bt.errors, model.name, usable)
             raw = thief.apply(raw, rec, usable, cutoff)
@@ -381,6 +381,7 @@ class ForecastEngine(Engine):
         snap = ctx.snapshot
         metas = branch_meta(snap)
         warnings: list[str] = []
+        self._loaded: dict[str, Any] = {}  # foundation predictors loaded in this run, shared by its targets
         ids = sorted(ctx.marts.branch_daily["branch_id"].astype(str).unique())
         frames, branches, points, notes = self._forecast_target(ctx, TARGET, ids, metas)
         warnings += notes
@@ -414,7 +415,10 @@ class ForecastEngine(Engine):
         if live is not None:
             summary, signals, alerts, read = live
             data["accuracy"] = summary
-            extra.append((accuracy.RESULT_KIND, self._accuracy_result(ctx, summary, alerts, read, origin, label)))
+            try:  # live accuracy never fails the forecast (C-005 result built here)
+                extra.append((accuracy.RESULT_KIND, self._accuracy_result(ctx, summary, alerts, read, origin, label)))
+            except Exception as exc:  # noqa: BLE001
+                warnings.append(f"live accuracy: accuracy result not built ({type(exc).__name__}: {exc})")
         if self.use_explain:  # step 11: C-007 pending, so the published result is unchanged
             data["explanations"] = [
                 explain.explain_branch(
@@ -438,17 +442,21 @@ class ForecastEngine(Engine):
         warnings: list[str] = []
         frames = {b: branch_frame(m.branch_daily, m.sales, b, target, metas.get(b, BranchMeta())) for b in ids}
         pools: list[Any] = [PooledLightGBM(frames, metas)] if self.use_pool else []
-        members: list[FoundationForecasts] = []
         if self.use_foundation or self.use_blend:
+            on = ["BE_FORECAST_FOUNDATION"] * self.use_foundation + ["BE_FORECAST_BLEND"] * self.use_blend
             if foundation.available():
-                members = [FoundationForecasts(name, frames, metas) for name in foundation.MODELS]
+                # one load per model and run: a second target reuses the weights the first one loaded
+                members = [
+                    FoundationForecasts(name, frames, metas, predictor=self._loaded_models.get(name))
+                    for name in foundation.MODELS
+                ]
                 pools += members if self.use_foundation else []
                 if self.use_blend and self.use_pool:
                     pools.append(BlendForecasts(pools[0], members))
                 elif self.use_blend:
                     warnings.append("blend switched on but the pooled model is off: not used")
             else:
-                warnings.append("foundation models switched on but the foundation extra is not installed: not used")
+                warnings.append(f"{' and '.join(on)} on but the foundation extra is not installed: not used")
         if self.use_orders_aov and target == TARGET:
             daily = m.branch_daily
             if "orders" in daily.columns and (daily["orders"] > 0).any():
@@ -457,17 +465,49 @@ class ForecastEngine(Engine):
             else:
                 warnings.append("orders x AOV switched on but the data has no orders: not used")
         cold = ColdStart(frames, metas) if self.use_cold_start and target == TARGET else None
-        branches: list[ForecastBranch] = []
-        points: list[ForecastPoint] = []
-        for branch_id in ids:
-            meta = metas.get(branch_id, BranchMeta())
-            branch, pts, notes = self.forecast_branch(ctx, branch_id, meta, pools, cold=cold, target=target)
-            branches.append(branch)
-            points += pts
-            warnings += notes
-        # a foundation model that failed to load or forecast was a failed candidate everywhere: said once, by name
-        warnings += [f"{f.error}; {f.name} not used in this run" for f in members if f.error]
-        return frames, branches, points, warnings
+        branches, points, notes = self._forecast_branches(ctx, ids, metas, pools, cold, target)
+        return frames, branches, points, warnings + notes
+
+    @property
+    def _loaded_models(self) -> dict[str, Any]:
+        return self.__dict__.setdefault("_loaded", {})
+
+    def _forecast_branches(
+        self,
+        ctx: RunContext,
+        ids: list[str],
+        metas: dict[str, BranchMeta],
+        pools: Sequence[Any],
+        cold: ColdStart | None = None,
+        target: str = TARGET,
+    ) -> tuple[list[ForecastBranch], list[ForecastPoint], list[str]]:
+        """forecast_branch for every branch. A foundation model that fails to load or forecast part way through is
+        a failed candidate for EVERY branch: the branches are forecast once more without it (it then raises at
+        once), so no branch serves a model the run reports as not used, whatever the branch order."""
+        members = [p for p in pools if isinstance(p, FoundationForecasts)]
+        members += [m for p in pools if isinstance(p, BlendForecasts) for m in p.members if m not in members]
+
+        def once() -> tuple[list[ForecastBranch], list[ForecastPoint], list[str]]:
+            branches: list[ForecastBranch] = []
+            points: list[ForecastPoint] = []
+            notes: list[str] = []
+            for branch_id in ids:
+                meta = metas.get(branch_id, BranchMeta())
+                branch, pts, n = self.forecast_branch(ctx, branch_id, meta, pools, cold=cold, target=target)
+                branches.append(branch)
+                points += pts
+                notes += n
+            return branches, points, notes
+
+        branches, points, notes = once()
+        if any(m.error for m in members):
+            branches, points, notes = once()
+        for m in members:
+            if m.error is None and m._predictor is not None:
+                self._loaded_models[m.name] = m._predictor
+        # said once per model, by name
+        notes += [f"{m.error}; {m.name} not used in this run" for m in members if m.error]
+        return branches, points, notes
 
     def _other_targets(
         self,
@@ -488,7 +528,7 @@ class ForecastEngine(Engine):
         else:
             return [], ["target orders not published: no branch has enough order history", *o_notes]
         if "aov" in self.targets:
-            a_branches, a_points = targets.aov(sales_branches, sales_points, o_branches, o_points)
+            a_branches, a_points = targets.aov(sales_branches, sales_points, o_branches, o_points, self.version)
             if a_points:
                 out.append(("aov", a_branches, a_points, []))
         return out, []

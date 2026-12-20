@@ -179,6 +179,8 @@ class FoundationForecasts:
         return u.reindex(pd.date_range(start, origin, freq="D")).to_numpy(dtype=np.float32)
 
     def fit_origin(self, origin: pd.Timestamp) -> None:
+        if self.error is not None:
+            raise ModelError(self.error)
         origin = pd.Timestamp(origin)
         if (origin, self.name) in self._fits:
             return
