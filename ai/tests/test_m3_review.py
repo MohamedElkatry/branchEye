@@ -1,0 +1,133 @@
+"""Code review (high) fixes on Phase 1 and the M3 insights, each with a failing test first. Hand-made or demo data."""
+
+from __future__ import annotations
+
+import copy
+from datetime import date
+
+import pandas as pd
+import pytest
+
+from connect import insight_builder as ib
+from contracts.data import DataSource
+from data.marts import Marts
+from data.quality import run_quality
+
+
+def _with(snapshot, **tables):
+    later = copy.copy(snapshot)
+    later.tables = {**snapshot.tables, **tables}
+    return later
+
+
+def test_only_sales_sources_decide_when_the_data_is_complete(snapshot) -> None:
+    """An ERP (expenses only) reporting an older data_until must not make recent sales days non-final."""
+    branches = [str(b) for b in snapshot.tables["branches"]["branch_id"]]
+    later = copy.copy(snapshot)
+    later.capabilities = snapshot.capabilities.model_copy(
+        update={
+            "sources": [
+                DataSource(source_id="pos", branch_ids=branches, capabilities=list(snapshot.capabilities.available)),
+                DataSource(source_id="erp", kind="erp", branch_ids=branches, capabilities=["expenses"],
+                           data_until=date(2023, 3, 10)),
+            ]
+        }
+    )  # fmt: skip
+    assert Marts(later).branch_daily["is_final"].all()
+
+
+def test_a_product_that_stopped_selling_keeps_its_earlier_menu_class() -> None:
+    from engines.base import RunContext
+    from engines.product_performance import engine as pp
+    from tests.test_product_performance import _snapshot
+
+    snap = _snapshot(decline=("fdx:RUH-01", "fdx:P2", 0.0))  # no sales at all in the last 28 days
+    out = pp.ProductPerformanceEngine().run(RunContext(run_id="r", snapshot=snap, outputs={}))
+    (d,) = [s for s in out.signals if s.type == "product_decline"]
+    assert d.observed == 0 and d.details["menu_class"] in ("star", "plowhorse", "puzzle", "dog")
+    (ins,) = ib.build_insights([d])
+    assert ins.params["recommendation_key"] != "recommendation.product_declining.unknown"
+
+
+@pytest.mark.parametrize("table", ["purchases", "bom"])
+def test_repeated_purchase_or_recipe_lines_warn_and_never_block(snapshot, table) -> None:
+    t = {k: v.copy() for k, v in snapshot.tables.items()}
+    t[table] = pd.concat([t[table], t[table].iloc[[0]]], ignore_index=True)
+    r = run_quality(t)
+    assert r.passed and any(table in w and "duplicate keys" in w for w in r.warnings)
+
+
+def test_an_item_without_price_rows_uses_its_declared_base_cost(snapshot) -> None:
+    t = snapshot.tables
+    item = t["bom"]["item_id"].value_counts().index[0]
+    m = Marts(_with(snapshot, **{"item-prices": t["item-prices"][t["item-prices"]["item_id"] != item]}))
+    base = float(t["items"].set_index("item_id").loc[item, "base_unit_cost"])
+    assert m.item_price_wide is not None and (m.item_price_wide[item] == base).all()
+    assert (m.branch_daily.loc[~m.branch_daily["is_missing_day"], "cost_coverage"] == 1).all()
+
+
+def _budget(snapshot, monkeypatch, months: pd.DataFrame):
+    from engines.base import RunContext
+
+    monkeypatch.setattr(ib, "BUDGET_ENABLED", True)
+    return ib.budget_insights(RunContext(run_id="r", snapshot=_with(snapshot, budgets=months), outputs={}))
+
+
+def test_under_budget_reports_only_the_latest_final_month(snapshot, monkeypatch) -> None:
+    month = Marts(snapshot).branch_month
+    final = month[month["is_final"]]
+    b = str(final["branch_id"].iloc[0])
+    rows = final[final["branch_id"].astype(str) == b]
+    budgets = pd.DataFrame({"month": rows["month"], "branch_id": b, "net_sales_budget": rows["net_sales"] * 2})
+    out = _budget(snapshot, monkeypatch, budgets)
+    assert [i.params["month"] for i in out] == [rows["month"].max()]
+
+
+def test_a_branch_month_that_started_mid_month_is_not_compared_with_a_full_budget(snapshot, monkeypatch) -> None:
+    s = snapshot.tables["sales-lines"]
+    b = str(s["branch_id"].iloc[0])
+    late = s[~((s["branch_id"].astype(str) == b) & (pd.to_datetime(s["business_date"]) < "2023-01-20"))]
+    budgets = pd.DataFrame({"month": ["2023-01"], "branch_id": [b], "net_sales_budget": [10**9]})
+    snap = _with(snapshot, **{"sales-lines": late, "budgets": budgets})
+    monkeypatch.setattr(ib, "BUDGET_ENABLED", True)
+    from engines.base import RunContext
+
+    month = Marts(snap).branch_month
+    assert not month[(month["branch_id"].astype(str) == b) & (month["month"] == "2023-01")]["is_complete_month"].any()
+    assert ib.budget_insights(RunContext(run_id="r", snapshot=snap, outputs={})) == []
+
+
+def test_the_anomaly_engine_reads_only_recent_published_forecasts() -> None:
+    from engines.anomaly import engine as anomaly
+    from engines.base import RunContext
+    from tests.test_anomaly import _snapshot
+
+    asked: list[dict] = []
+
+    class Reader:
+        def published_results(self, kind, **filters):
+            asked.append(filters)
+            return []
+
+    snap = _snapshot(planted=[])
+    anomaly.AnomalyEngine().run(RunContext(run_id="r", snapshot=snap, outputs={}, results_reader=Reader()))
+    (f,) = asked
+    since = date.fromisoformat(f["issued_from"])
+    window_end = snap.window[1]
+    assert f["target"] == "net_sales"
+    assert (window_end - since).days == anomaly.SCALE_DAYS + anomaly.LOOKBACK_DAYS + anomaly.FORECAST_HORIZON_DAYS
+
+
+def test_no_unusual_day_without_a_positive_expected_value() -> None:
+    from engines.anomaly.engine import events, score_branch
+
+    days = pd.date_range("2026-01-01", periods=120)
+    sales = pd.Series(100.0, index=days)
+    sales[days.dayofweek == 2] = 0.0  # Wednesdays sell nothing...
+    sales.iloc[-2] = 5000.0 if days[-2].dayofweek == 2 else sales.iloc[-2]
+    wed = days[days.dayofweek == 2][-1]
+    sales[wed] = 900.0  # ...then one does: expected 0, no percentage can be stated
+    daily = pd.DataFrame({"business_date": days, "net_sales": sales.to_numpy(), "is_missing_day": False,
+                          "is_final": True})  # fmt: skip
+    found = events(score_branch(daily, set(), {}), days[0])
+    assert not any(e["expected"].sum() <= 0 for e in found)

@@ -19,12 +19,12 @@ def _tables(snapshot) -> dict[str, pd.DataFrame]:
     ("table", "critical"),
     [
         ("labour-hours", True),
-        ("purchases", True),
         ("stock-counts", True),
         ("item-prices", True),
-        ("bom", True),
         ("expenses", False),  # two real rows can share month, branch and account (split invoices): a warning
         ("waste", False),  # two waste entries for the same item, reason and day can both be real: a warning
+        ("purchases", False),  # a PO can deliver one item on two dates (code review): a warning
+        ("bom", False),  # a recipe listing an item twice is summed (code review): a warning
     ],
 )
 def test_duplicate_keys_are_checked_on_every_table(snapshot, table, critical) -> None:

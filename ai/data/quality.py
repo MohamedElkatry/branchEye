@@ -31,16 +31,17 @@ KEYS = {
     "suppliers": ["supplier_id"],
     # natural keys (Phase 1 item 6): one row per key, or totals are counted twice
     "labour-hours": ["business_date", "branch_id", "hour"],
-    "purchases": ["po_number", "item_id"],
     "stock-counts": ["count_date", "branch_id", "item_id"],
     "item-prices": ["item_id", "supplier_id", "effective_from"],
-    "bom": ["product_id", "item_id"],
 }
 # Tables where two real rows can share the natural key (split invoices; two waste entries for the same item, reason
-# and day): a duplicate is a warning, since the rows are summed, not a block.
+# and day; a PO delivering one item on two dates; a recipe listing an item twice): a duplicate is a warning, since
+# the rows are summed, not a block.
 WARN_KEYS = {
     "expenses": ["month", "branch_id", "account_code"],
     "waste": ["waste_date", "branch_id", "item_id", "reason"],
+    "purchases": ["po_number", "item_id"],
+    "bom": ["product_id", "item_id"],
 }
 
 

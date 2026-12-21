@@ -37,6 +37,7 @@ MIN_HISTORY_DAYS = 28
 Z_FLAG = 3.5
 Z_HIGH = 5.0
 LOOKBACK_DAYS = 91
+FORECAST_HORIZON_DAYS = 28  # a forecast issued this long before the scored days can still cover them
 MAD_TO_SIGMA = 0.6745
 
 
@@ -102,7 +103,8 @@ def events(scored: pd.DataFrame, since: pd.Timestamp) -> list[pd.DataFrame]:
         run.append(day)
     if run:
         out.append(flag.loc[run])
-    return [e for e in out if e.index.max() >= since]
+    # no positive expected value: no percentage can be stated, and a zero baseline is not a usual level to depart from
+    return [e for e in out if e.index.max() >= since and e["expected"].sum() > 0]
 
 
 class AnomalyEngine(Engine):
@@ -120,12 +122,17 @@ class AnomalyEngine(Engine):
         metas = branch_meta(ctx.snapshot)
         served: dict[tuple[str, pd.Timestamp], float] = {}
         warnings: list[str] = []
+        window_end = pd.Timestamp(ctx.snapshot.window[1])
         if ctx.results_reader is not None:
+            since_issued = window_end - pd.Timedelta(days=SCALE_DAYS + LOOKBACK_DAYS + FORECAST_HORIZON_DAYS)
             try:
-                served = served_forecasts(ctx.results_reader.published_results("forecasts", target="net_sales"))
+                published = ctx.results_reader.published_results(
+                    "forecasts", target="net_sales", issued_from=since_issued.date().isoformat()
+                )
+                served = served_forecasts(published)
             except Exception as exc:  # noqa: BLE001 (no published forecasts yet: the weekday median is used)
                 warnings.append(f"anomaly: published forecasts not read ({type(exc).__name__}); weekday medians used")
-        since = pd.Timestamp(ctx.snapshot.window[1]) - pd.Timedelta(days=LOOKBACK_DAYS - 1)
+        since = window_end - pd.Timedelta(days=LOOKBACK_DAYS - 1)
         signals: list[Signal] = []
         for branch, g in daily.groupby(daily["branch_id"].astype(str)):
             meta = metas.get(branch)

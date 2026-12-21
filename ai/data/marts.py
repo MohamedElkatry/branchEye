@@ -257,7 +257,8 @@ class Marts:
         last = self.sales.groupby(self.sales["branch_id"].astype(str))["business_date"].max()
         out = {str(b): pd.Timestamp(d) for b, d in last.items()}
         for src in self.snap.capabilities.sources:
-            if src.data_until is not None:
+            # only a source that sends sales says when the sales are complete (an ERP's expenses lag on their own)
+            if src.data_until is not None and (src.kind == "pos" or "sales" in src.capabilities):
                 for b in src.branch_ids:
                     if b in out:
                         out[b] = min(out[b], pd.Timestamp(src.data_until))
@@ -282,14 +283,23 @@ class Marts:
 
     @cached_property
     def item_price_wide(self) -> pd.DataFrame | None:
-        prices = self._get("item-prices")
-        if prices is not None and not prices.empty:
-            return item_price_wide(prices, self.dates)
-        items = self._get("items")
-        if items is None or items.empty:
-            return None
-        flat = items.set_index("item_id")["base_unit_cost"].astype(float)
-        return pd.DataFrame(np.tile(flat.to_numpy(), (len(self.dates), 1)), index=self.dates, columns=flat.index)
+        prices, items = self._get("item-prices"), self._get("items")
+        flat = (
+            pd.to_numeric(items.set_index("item_id")["base_unit_cost"], errors="coerce")
+            if items is not None and not items.empty
+            else None
+        )
+        if prices is None or prices.empty:
+            if flat is None:
+                return None
+            return pd.DataFrame(np.tile(flat.to_numpy(), (len(self.dates), 1)), index=self.dates, columns=flat.index)
+        wide = item_price_wide(prices, self.dates)
+        if flat is None:
+            return wide
+        # an item with no price row yet (or none at all) costs its declared base cost: a stated value, not a
+        # back-fill of a later price; an item with neither stays unknown
+        wide = wide.reindex(columns=wide.columns.union(flat.index))
+        return wide.fillna(flat)
 
     @cached_property
     def product_cost_wide(self) -> pd.DataFrame:
@@ -478,8 +488,13 @@ class Marts:
         m = _apply_coverage(m, ["cogs", "cost_of_sales_pct", "operating_profit", "operating_margin_pct"])
         m = m.reset_index()
         # final once the month's last day is complete; an open month's figures are partial (labelled by is_final)
-        month_end = pd.PeriodIndex(m["month"], freq="M").to_timestamp(how="end").normalize()
-        m["is_final"] = month_end <= m["branch_id"].astype(str).map(self.complete_until)
+        months = pd.PeriodIndex(m["month"], freq="M")
+        m["is_final"] = months.to_timestamp(how="end").normalize() <= m["branch_id"].astype(str).map(
+            self.complete_until
+        )
+        # a branch that started trading after the 1st has a partial first month: final, but not a whole month
+        first = self.sales.groupby(self.sales["branch_id"].astype(str))["business_date"].min()
+        m["is_complete_month"] = m["is_final"] & (months.to_timestamp() >= m["branch_id"].astype(str).map(first))
         # Untracked waste: waste_cost is unknown (NaN), while cost % and profit count it as 0, like the
         # client's own books would. Missing expenses make profit unknown: it cannot be computed without them.
         m["waste_tracked"] = m["branch_id"].isin(self.branches_with("waste"))

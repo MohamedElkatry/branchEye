@@ -143,7 +143,8 @@ def test_under_budget_rule_behind_its_switch(snapshot, monkeypatch) -> None:
 
     monkeypatch.setattr(ib, "BUDGET_ENABLED", True)
     month = Marts(snapshot).branch_month
-    row = month[month["is_final"]].iloc[0]
+    whole = month[month["is_complete_month"]]
+    row = whole[whole["branch_id"] == whole["branch_id"].iloc[0]].sort_values("month").iloc[-1]  # its latest month
     budgets = pd.DataFrame(
         {
             "month": [row["month"], row["month"]],

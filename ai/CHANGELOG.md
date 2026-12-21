@@ -22,6 +22,13 @@ the engines write Signals; insights reach .NET as `Insight` items in the existin
 - **Under budget** (`BE_INSIGHTS_BUDGET`, **off**): a final month 5% or more under its net sales budget. Budgets are
   not in the data contract yet (M5): proposed dataset logged as **C-013** in CONTRACTS_CHANGELOG.
 - The multi-POS mock's generator takes a length (`load_tables(n_days)`); the served 28 days are unchanged.
+- **Code review (high), 10 findings, 8 fixed with a test first** (`tests/test_m3_review.py`): only sales sources
+  decide when the data is complete (an ERP's `data_until` no longer makes recent days non-final); a product that
+  stopped selling keeps its earlier menu class; repeated purchase and recipe lines warn instead of blocking; an item
+  with no price row costs its declared `base_unit_cost`; under budget reports only each branch's latest whole month
+  (`is_complete_month`: never a partial first month); the anomaly engine reads only recent forecasts
+  (`issued_from`) and never reports an event without a positive expected value. Not changed: COGS between 95% and
+  100% cost coverage stays published (D-P1), and the commits go to `ai/main` directly (Mohamed's instruction).
 
 ### Phase 1 correctness (docs/plans/PHASE_1.md items 5, 6, 7, 11), before the insights that read the marts
 - **Item 5, unknown is never zero (F-04):** item prices are forward-filled only; a product with no cost and no

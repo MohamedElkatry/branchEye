@@ -87,11 +87,13 @@ class ProductPerformanceEngine(Engine):
                 expected = float(before["qty"]) / trading[prior] * trading[last]
                 change = (now_qty - expected) / expected * 100
                 cls_now, cls_before = classes[last].get(product), classes[prior].get(product)
+                # no sales at all now: no class can be set from the last window, so the earlier one stands
+                cls_shown = cls_now if now_qty > 0 else cls_before
                 scope = Scope(branch_id=branch, product_id=str(product))
                 if change <= -DECLINE_PCT:
                     signals.append(
                         self._signal(ctx, "product_decline", scope, last, now_qty, expected,
-                                     {"pct_change": round(change, 1), "menu_class": cls_now,
+                                     {"pct_change": round(change, 1), "menu_class": cls_shown,
                                       "menu_class_before": cls_before, "window_days": WINDOW_DAYS})
                     )  # fmt: skip
                 if cls_now and cls_before and cls_now != cls_before:

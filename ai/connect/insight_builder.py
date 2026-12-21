@@ -234,14 +234,17 @@ UNDER_BUDGET_PCT = 5.0  # a final month at least this far under its net sales bu
 
 
 def budget_insights(ctx: RunContext) -> list[Insight]:
-    """Final months whose net sales are UNDER_BUDGET_PCT% or more under budget (the `budgets` table: month,
-    branch_id, net_sales_budget). Nothing without the switch or the table."""
+    """Each branch's latest whole, final month, when its net sales are UNDER_BUDGET_PCT% or more under budget (the
+    `budgets` table: month, branch_id, net_sales_budget). Nothing without the switch or the table."""
     budgets = ctx.snapshot.tables.get("budgets")
     if not BUDGET_ENABLED or budgets is None or budgets.empty:
         return []
     month = ctx.marts.branch_month
     b = budgets.assign(branch_id=budgets["branch_id"].astype(str), month=budgets["month"].astype(str))
-    joined = month[month["is_final"]].assign(branch_id=lambda d: d["branch_id"].astype(str))
+    # the latest whole, final month per branch: a current finding, not every closed month of the history, and never
+    # a branch's partial first month against a full month's budget
+    whole = month[month["is_complete_month"]].assign(branch_id=lambda d: d["branch_id"].astype(str))
+    joined = whole[whole["month"] == whole.groupby("branch_id")["month"].transform("max")]
     joined = joined.merge(b[["branch_id", "month", "net_sales_budget"]], on=["branch_id", "month"])
     out: list[Insight] = []
     for r in joined.itertuples(index=False):
