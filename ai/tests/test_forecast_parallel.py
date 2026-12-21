@@ -17,6 +17,11 @@ from engines.forecast import parallel
 pytest.importorskip("statsmodels")
 pytest.importorskip("lightgbm")
 
+# The shared fixture forecasts the same snapshot three times, with spawned worker processes: about 115 s on a dev
+# Mac, 160 s on Linux with 4 CPUs, more on CI's shared runners, where the 300 s default timeout was hit once (test
+# 3.11 on 28eabdf, 21 Dec 2026, when the fixture still ran four times).
+pytestmark = pytest.mark.timeout(900)
+
 
 def test_worker_setting_and_the_safe_default() -> None:
     assert parallel.parse_workers({}) == parallel.auto_workers()  # on by default (Mohamed, 21 Dec 2026)
@@ -118,26 +123,18 @@ def runs() -> Iterator[dict[str, object]]:
         parallel.last_run.clear()
         out["serial"] = run(1)
         assert not parallel.last_run  # serial: the workers never started
-        out["parallel"] = run(2)
-        out["stats"] = dict(parallel.last_run)
-        # every foundation origin missed in the workers: those branches are redone in the parent, same output
-        mp.setattr(parallel, "origins_for", lambda cutoffs, first: [])
-        out["missed"] = run(2)
-        out["missed_stats"] = dict(parallel.last_run)
-        mp.undo()  # origins_for back; the rest set again for the threaded run
-        mp.setattr(bias, "ENABLED", True)
-        mp.setattr(foundation, "available", lambda: True)
-        for name in foundation.MODELS:
-            mp.setitem(foundation.LOADERS, name, lambda: _fake_predictor)
-        mp.setattr(parallel, "MIN_BRANCHES", 2)
-        # the API runs engines in a thread-pool thread (sync FastAPI endpoint): the workers start from there too
+        # the API runs engines in a thread-pool thread (sync FastAPI endpoint): the parallel run starts from one too
         import threading
 
         box: dict[str, object] = {}
         t = threading.Thread(target=lambda: box.update(result=run(2)))
         t.start()
         t.join()
-        out["threaded"], out["threaded_stats"] = box["result"], dict(parallel.last_run)
+        out["parallel"], out["stats"] = box["result"], dict(parallel.last_run)
+        # every foundation origin missed in the workers: those branches are redone in the parent, same output
+        mp.setattr(parallel, "origins_for", lambda cutoffs, first: [])
+        out["missed"] = run(2)
+        out["missed_stats"] = dict(parallel.last_run)
     yield out
 
 
@@ -147,6 +144,7 @@ def _same(result: dict) -> dict:
 
 
 def test_parallel_output_equals_the_serial_run(runs) -> None:
+    """The parallel run is started from a thread, as the API's thread pool runs engines."""
     serial, par = runs["serial"], runs["parallel"]
     assert serial.result is not None and par.result is not None
     served = {b["model"] for b in serial.result["branches"] if b["status"] != "excluded"}
@@ -155,11 +153,6 @@ def test_parallel_output_equals_the_serial_run(runs) -> None:
     assert par.warnings == serial.warnings
     stats = runs["stats"]
     assert stats["workers"] == 2 and stats["branches"] == 5 and stats["origins"] > 0 and stats["redone"] == 0
-
-
-def test_parallel_from_a_thread_pool_thread_as_the_api_runs_it(runs) -> None:
-    assert runs["threaded_stats"]["workers"] == 2
-    assert _same(runs["threaded"].result) == _same(runs["serial"].result)
 
 
 def test_foundation_origins_missed_in_workers_are_redone_in_the_parent(runs) -> None:

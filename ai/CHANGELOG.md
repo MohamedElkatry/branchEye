@@ -7,6 +7,9 @@ Changes to `.NET`-facing contracts are recorded separately in `docs/dotnet/CONTR
 ### Parallel branches inside one forecast job (`BE_FORECAST_WORKERS`, on by default)
 - **On by default (Mohamed, 21 Dec 2026):** `BE_FORECAST_WORKERS` defaults to `auto`; `1` turns it back to serial.
   Tested from a thread-pool thread, as the API runs engines. The test suite pins serial (`tests/conftest.py`).
+  CI test (3.11) on 28eabdf hit the 300 s per-test timeout in the parallel tests' shared fixture (four engine runs
+  with worker processes; 159 s on Linux with 4 CPUs, slower on CI's runners). The threaded check is now the
+  parallel run itself (three runs again) and the module allows 900 s. Test-only; no forecast changes.
 - `BE_FORECAST_WORKERS`: `auto` (default: cores - 1, capped by memory: 3 GB for the parent, 0.5 GB per worker),
   `1` (serial, as before), or N. Runs under 8 branches stay serial. `engines/forecast/parallel.py`.
 - The pooled LightGBM origins are fitted in the workers while the foundation models run once in the parent (loaded
