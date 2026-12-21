@@ -39,7 +39,8 @@ def _snapshot(planted=PLANTED, drop_days=()) -> Snapshot:
         hit = (s["branch_id"] == branch) & d.between(
             pd.Timestamp(first), pd.Timestamp(first) + pd.Timedelta(days=n - 1)
         )
-        s.loc[hit, "net_amount"] = (s.loc[hit, "net_amount"] * factor).round(2)
+        s.loc[hit, "qty"] = s.loc[hit, "qty"] * factor  # qty and amount together: each line stays consistent
+        s.loc[hit, "net_amount"] = (s.loc[hit, "qty"] * s.loc[hit, "unit_price"]).round(2)
     for branch, day in drop_days:  # a day with no sales at all: missing, never a drop
         s = s[~((s["branch_id"] == branch) & (s["business_date"] == day))]
     tables["sales-lines"] = s

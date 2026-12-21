@@ -4,6 +4,25 @@ Changes to `.NET`-facing contracts are recorded separately in `docs/dotnet/CONTR
 
 ## Unreleased (branch `ai/main`)
 
+### Insights (M3): unusual days, products declining, menu class, under budget
+Rule-based insights calculated from data. Synthetic demo data in tests only, never as accuracy. No contract change:
+the engines write Signals; insights reach .NET as `Insight` items in the existing `insights` result.
+- **Anomaly engine** (`engines/anomaly`, `BE_INSIGHTS_ANOMALY`, **on**): unusual sales days per branch. Expected =
+  the served forecast published before the day (C-006 read-back), else the same-weekday median of 8 weeks; robust z
+  (median/MAD of the previous 56 days), |z| >= 3.5; minimum history 28 days; never on missing or declared closed
+  days or past the data the source confirms; consecutive days in one direction are one `unusual_day` signal.
+  26 weeks of the multi-POS mock with 8 planted spikes and drops: **SYNTHETIC recall 1.00, precision 1.00**.
+- **Product performance** (`engines/product_performance`, `BE_INSIGHTS_PRODUCTS`, **on**): `product_decline` (last 28
+  days vs the 28 before, -30% or worse per trading day, at least 20 units, not for products launched inside the
+  window) and the menu class (Kasavana-Smith; an unknown cost gives no class), `product_class_change` when it moves.
+- **Insight rules** (`connect/insight_builder.py`): unusual drop (risk) / spike (observation), product declining
+  (risk, recommendation by menu class), menu class change (observation). Recommendations travel as
+  `params.recommendation_key`. Arabic (MSA) and English texts for every key in `connect/i18n.py` (test: both
+  languages, placeholders are the insight's params).
+- **Under budget** (`BE_INSIGHTS_BUDGET`, **off**): a final month 5% or more under its net sales budget. Budgets are
+  not in the data contract yet (M5): proposed dataset logged as **C-013** in CONTRACTS_CHANGELOG.
+- The multi-POS mock's generator takes a length (`load_tables(n_days)`); the served 28 days are unchanged.
+
 ### Phase 1 correctness (docs/plans/PHASE_1.md items 5, 6, 7, 11), before the insights that read the marts
 - **Item 5, unknown is never zero (F-04):** item prices are forward-filled only; a product with no cost and no
   recipe, or a recipe with an unpriced ingredient, has an unknown cost (NaN), never 0. `cost_coverage` and

@@ -109,8 +109,8 @@ Tenant (العميل)                       مثال: demo-multi-pos
 | Patterns + peaks | `engines/patterns` | metrics | sales | planned |
 | Forecast | `engines/forecast` | metrics | sales | ✅ (v0.7.7, daily net sales per branch; needs the `ml` extra) |
 | Supplier prices | `engines/supplier_prices` | — | suppliers | planned |
-| Product performance | `engines/product_performance` | metrics (+ supplier_prices) | sales | planned |
-| Anomaly | `engines/anomaly` | metrics (+ forecast) | sales | planned |
+| Product performance | `engines/product_performance` | metrics (+ supplier_prices) | sales | **built (M3)**: products declining, menu class (Kasavana-Smith); signals only, `BE_INSIGHTS_PRODUCTS` |
+| Anomaly | `engines/anomaly` | metrics (+ forecast) | sales | **built (M3)**: unusual sales days (forecast or same-weekday median, robust z); signals only, `BE_INSIGHTS_ANOMALY` |
 | Root cause | `engines/root_cause` | metrics (+ anomaly, supplier_prices) | sales | planned |
 | Inventory | `engines/inventory` | forecast (+ recipe_bom) | inventory | planned |
 | Recipe / BOM | `engines/recipe_bom` | forecast (+ supplier_prices) | bom | planned |

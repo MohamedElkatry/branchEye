@@ -130,3 +130,18 @@ nothing changes for .NET until a flag is turned on. Schemas: `contracts.schema.j
   user token (screens, the assistant's `get_forecast`), keep the existing rule of §4: return only the branches the
   caller may see, trimming branches and points of other branches out of each payload (the mock does not scope by
   user; it is a stand-in for the service-token read).
+
+---
+
+## C-013 (proposed): a `budgets` dataset, for the "under budget" insight (21 Dec 2026)
+
+**Status: proposed, pending .NET confirmation.** Needed by M5 (budgets, 12 Jan 2027). Nothing changes for .NET today.
+
+- The insight builder has an "under budget" rule (M3): a final month whose net sales are 5% or more under its budget
+  becomes a risk insight (`insight.branch_under_budget`). It is **off** (`BE_INSIGHTS_BUDGET`) and reads nothing until
+  .NET serves the dataset, because budgets are not in the data contract.
+- Proposed: `GET /ai/data/budgets` (capability `budgets`, already in the capability list), one row per branch and
+  month: `month` (`YYYY-MM`), `branch_id`, `net_sales_budget` (money, reporting currency). Other budget lines (cost of
+  sales, labour) can be added the same way later.
+- **Question for the .NET developer:** is one row per branch and month, net sales first, the shape the budget screens
+  (M5) will store? Once confirmed, the dataset goes into `contracts/data.py` and the switch can be turned on.

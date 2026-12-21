@@ -10,10 +10,13 @@ Add rules as small functions. Each rule reads the Signal Store and returns Insig
 
 from __future__ import annotations
 
+import os
 from collections.abc import Callable
 from datetime import timedelta
 
-from contracts.common import Scope
+import pandas as pd
+
+from contracts.common import Period, Scope
 from contracts.signals import Insight, Signal
 from engines.base import Engine, EngineOutput, RunContext
 
@@ -105,7 +108,169 @@ def rule_cost_rise_from_price_change(signals: list[Signal]) -> list[Insight]:
     return out
 
 
-RULES: list[Rule] = [rule_waste_from_over_ordering, rule_cost_rise_from_price_change]
+# ---------------------------------------------------------------- M3: unusual days, products, menu, budget
+# Every key these rules emit, with the params it carries (tests check both languages exist in connect/i18n.py).
+EMITTED_KEYS: dict[str, tuple[str, ...]] = {}
+_DAY_PARAMS = ("branch_id", "start", "end", "days", "observed", "expected", "pct_vs_expected", "basis")
+_PRODUCT_PARAMS = ("branch_id", "product_id", "units_now", "units_before", "pct_change", "window_days", "menu_class")
+_CLASS_PARAMS = ("branch_id", "product_id", "from_class", "to_class", "window_days")
+_BUDGET_PARAMS = ("branch_id", "month", "actual", "budget", "pct_vs_budget")
+MENU_CLASSES = ("star", "plowhorse", "puzzle", "dog")
+for _d in ("drop", "spike"):
+    EMITTED_KEYS[f"insight.unusual_day.{_d}"] = EMITTED_KEYS[f"recommendation.unusual_day.{_d}"] = _DAY_PARAMS
+EMITTED_KEYS["insight.product_declining"] = _PRODUCT_PARAMS
+for _c in (*MENU_CLASSES, "unknown"):
+    EMITTED_KEYS[f"recommendation.product_declining.{_c}"] = _PRODUCT_PARAMS
+EMITTED_KEYS["insight.menu_class_change"] = _CLASS_PARAMS
+for _c in MENU_CLASSES:
+    EMITTED_KEYS[f"recommendation.menu_class.{_c}"] = _CLASS_PARAMS
+EMITTED_KEYS["insight.branch_under_budget"] = EMITTED_KEYS["recommendation.branch_under_budget"] = _BUDGET_PARAMS
+
+
+def rule_unusual_day(signals: list[Signal]) -> list[Insight]:
+    """unusual_day (anomaly engine) -> a risk for a drop, an observation for a spike. Numbers from the signal."""
+    out: list[Insight] = []
+    for s in signals:
+        if s.type != "unusual_day":
+            continue
+        direction = s.details.get("direction", "drop")
+        out.append(
+            Insight(
+                kind="risk" if direction == "drop" else "observation",
+                title_key=f"insight.unusual_day.{direction}",
+                params={
+                    "branch_id": s.scope.branch_id,
+                    "start": s.period.start.isoformat(),
+                    "end": s.period.end.isoformat(),
+                    "days": s.details.get("days"),
+                    "observed": s.observed,
+                    "expected": s.expected,
+                    "pct_vs_expected": s.details.get("pct_vs_expected"),
+                    "basis": s.details.get("basis"),
+                    "recommendation_key": f"recommendation.unusual_day.{direction}",
+                },
+                scope=Scope(branch_id=s.scope.branch_id),
+                period=s.period,
+                expected_impact=round(s.observed - s.expected, 2)
+                if s.observed is not None and s.expected is not None
+                else None,
+                signal_ids=[s.signal_id],
+                confidence=s.confidence,
+            )
+        )
+    return out
+
+
+def rule_product_declining(signals: list[Signal]) -> list[Insight]:
+    """product_decline (product performance) -> a risk, with the recommendation of the product's menu class."""
+    out: list[Insight] = []
+    for s in signals:
+        if s.type != "product_decline":
+            continue
+        cls = s.details.get("menu_class")
+        out.append(
+            Insight(
+                kind="risk",
+                title_key="insight.product_declining",
+                params={
+                    "branch_id": s.scope.branch_id,
+                    "product_id": s.scope.product_id,
+                    "units_now": s.observed,
+                    "units_before": s.expected,
+                    "pct_change": s.details.get("pct_change"),
+                    "window_days": s.details.get("window_days"),
+                    "menu_class": cls,
+                    "recommendation_key": f"recommendation.product_declining.{cls or 'unknown'}",
+                },
+                scope=Scope(branch_id=s.scope.branch_id, product_id=s.scope.product_id),
+                period=s.period,
+                signal_ids=[s.signal_id],
+                confidence=s.confidence,
+            )
+        )
+    return out
+
+
+def rule_menu_class_change(signals: list[Signal]) -> list[Insight]:
+    """product_class_change -> an observation, with the recommendation of the new class."""
+    out: list[Insight] = []
+    for s in signals:
+        if s.type != "product_class_change":
+            continue
+        to = s.details.get("to")
+        out.append(
+            Insight(
+                kind="observation",
+                title_key="insight.menu_class_change",
+                params={
+                    "branch_id": s.scope.branch_id,
+                    "product_id": s.scope.product_id,
+                    "from_class": s.details.get("from"),
+                    "to_class": to,
+                    "window_days": s.details.get("window_days"),
+                    "recommendation_key": f"recommendation.menu_class.{to}",
+                },
+                scope=Scope(branch_id=s.scope.branch_id, product_id=s.scope.product_id),
+                period=s.period,
+                signal_ids=[s.signal_id],
+                confidence=s.confidence,
+            )
+        )
+    return out
+
+
+RULES: list[Rule] = [
+    rule_waste_from_over_ordering,
+    rule_cost_rise_from_price_change,
+    rule_unusual_day,
+    rule_product_declining,
+    rule_menu_class_change,
+]
+
+# Under budget (M3 step 5): budgets are not in the data contract yet (M5, 12 Jan 2027; proposed contract item C-013
+# in CONTRACTS_CHANGELOG.md). Off until .NET serves the dataset: BE_INSIGHTS_BUDGET=1.
+BUDGET_ENABLED = os.environ.get("BE_INSIGHTS_BUDGET", "0").strip() == "1"
+UNDER_BUDGET_PCT = 5.0  # a final month at least this far under its net sales budget
+
+
+def budget_insights(ctx: RunContext) -> list[Insight]:
+    """Final months whose net sales are UNDER_BUDGET_PCT% or more under budget (the `budgets` table: month,
+    branch_id, net_sales_budget). Nothing without the switch or the table."""
+    budgets = ctx.snapshot.tables.get("budgets")
+    if not BUDGET_ENABLED or budgets is None or budgets.empty:
+        return []
+    month = ctx.marts.branch_month
+    b = budgets.assign(branch_id=budgets["branch_id"].astype(str), month=budgets["month"].astype(str))
+    joined = month[month["is_final"]].assign(branch_id=lambda d: d["branch_id"].astype(str))
+    joined = joined.merge(b[["branch_id", "month", "net_sales_budget"]], on=["branch_id", "month"])
+    out: list[Insight] = []
+    for r in joined.itertuples(index=False):
+        budget, actual = float(r.net_sales_budget), float(r.net_sales)
+        if budget <= 0:
+            continue
+        pct = (actual - budget) / budget * 100
+        if pct > -UNDER_BUDGET_PCT:
+            continue
+        start = pd.Period(str(r.month), freq="M")
+        out.append(
+            Insight(
+                kind="risk",
+                title_key="insight.branch_under_budget",
+                params={
+                    "branch_id": str(r.branch_id),
+                    "month": str(r.month),
+                    "actual": round(actual, 2),
+                    "budget": round(budget, 2),
+                    "pct_vs_budget": round(pct, 1),
+                    "recommendation_key": "recommendation.branch_under_budget",
+                },
+                scope=Scope(branch_id=str(r.branch_id)),
+                period=Period(start=start.start_time.date(), end=start.end_time.date()),
+                expected_impact=round(actual - budget, 2),
+                signal_ids=[],
+            )
+        )
+    return out
 
 
 def build_insights(signals: list[Signal], rules: list[Rule] = RULES) -> list[Insight]:
@@ -127,7 +292,7 @@ class InsightBuilder(Engine):
             return EngineOutput(status="skipped", warnings=["no signal store"])
         # only findings about the period this run analysed; older signals are history, not current insights
         signals = ctx.signal_store.query(ctx.snapshot.tenant_id, overlaps=ctx.snapshot.window)
-        insights = build_insights(signals)
+        insights = build_insights(signals) + budget_insights(ctx)
         return EngineOutput(
             data={"insights": insights},
             result={"run_id": ctx.run_id, "items": [i.model_dump(mode="json") for i in insights]},

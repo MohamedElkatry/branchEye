@@ -9,7 +9,7 @@ This file covers `ai/` (Python AI service, the agent's scope). The rest of the r
 - `contracts/` Pydantic v2 contracts shared with .NET (`extra="forbid"`); `scripts/export_contracts.py` writes `docs/dotnet/`
 - `clients/` the only data path to .NET (`dotnet_client.py`), LLM adapters (local Qwen default, Anthropic optional)
 - `data/` snapshot (parquet + fingerprint), quality gate, marts
-- `engines/` 12 engines; real today: `metrics`, `forecast` (F0-F5), plus `connect/insight_builder.py`. The other 9 are `PlannedEngine`
+- `engines/` 12 engines; real today: `metrics`, `forecast` (F0-F5), `anomaly` and `product_performance` (M3), plus `connect/insight_builder.py` (texts: `connect/i18n.py`). The other 7 are `PlannedEngine`
 - `connect/` DAG orchestrator, SQLite signal store, insight builder
 - `agent/` one tool-calling agent (`loop.py`), Tool Gateway, tool catalog, prompts (ar/en)
 - `mock_dotnet/` fake .NET backend: `demo-coffee-chain` (token `dev-service-token`), `demo-multi-pos` (`multi-pos-token`), Rossmann (`rossmann-token`, Kaggle files git-ignored)
