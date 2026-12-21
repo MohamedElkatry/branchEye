@@ -145,3 +145,15 @@ nothing changes for .NET until a flag is turned on. Schemas: `contracts.schema.j
   sales, labour) can be added the same way later.
 - **Question for the .NET developer:** is one row per branch and month, net sales first, the shape the budget screens
   (M5) will store? Once confirmed, the dataset goes into `contracts/data.py` and the switch can be turned on.
+
+---
+
+## C-014: how insight params are shown (22 Dec 2026)
+
+No schema change (`Insight` is unchanged). **Pending .NET / frontend acknowledgement.** Display rules for the M3
+insights (`DOTNET_INTEGRATION.md` §4):
+- `branch_id` and `product_id` in `params` are ids: show the branch's and the product's **name** in their place.
+- `menu_class`, `from_class` and `to_class` hold a code (`star`, `plowhorse`, `puzzle`, `dog`): show the label of the
+  key `menu_class.<code>` in the user's language, never the code.
+- The Arabic and English texts of every insight, recommendation and label key are in `ai/connect/i18n.py`;
+  recommendations travel as `params.recommendation_key`.

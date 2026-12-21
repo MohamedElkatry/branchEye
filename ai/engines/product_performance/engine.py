@@ -4,7 +4,9 @@
 
 Per branch, over its last WINDOW_DAYS complete days (up to the day its data is final) and the WINDOW_DAYS before:
 - product_decline: units per trading day fell by DECLINE_PCT% or more AND at least RELATIVE_POINTS points more than
-  the branch's own units per trading day did over the same windows (its share of the branch's units fell), for a
+  the rest of the branch's units per trading day did over the same windows (the product itself left out, so a
+  product that dominates its branch is still compared fairly; a branch selling only that product falls back to the
+  DECLINE_PCT rule), for a
   product that sold at least MIN_PRIOR_QTY units in the earlier window and was on sale for the whole of it (a
   product launched inside it is not compared). A branch-wide fall (Ramadan, summer) is not a product decline. observed = units in the last window; expected = the earlier rate x the last window's trading days.
 - menu class (Kasavana-Smith) in each window: popularity is high when the product's share of units is at least 70%
@@ -99,10 +101,17 @@ class ProductPerformanceEngine(Engine):
                 # no sales at all now: no class can be set from the last window, so the earlier one stands
                 cls_shown = cls_now if now_qty > 0 else cls_before
                 scope = Scope(branch_id=branch, product_id=str(product))
-                if change <= -DECLINE_PCT and change - branch_change <= -RELATIVE_POINTS:
+                rest_before, rest_now = units[prior] - float(before["qty"]), units[last] - now_qty
+                rest_change = (
+                    (rest_now / trading[last] / (rest_before / trading[prior]) - 1) * 100 if rest_before > 0 else None
+                )
+                relative_ok = rest_change is None or change - rest_change <= -RELATIVE_POINTS
+                if change <= -DECLINE_PCT and relative_ok:
                     signals.append(
                         self._signal(ctx, "product_decline", scope, last, now_qty, expected,
                                      {"pct_change": round(change, 1), "branch_pct_change": round(branch_change, 1),
+                                      "rest_of_branch_pct_change": None if rest_change is None
+                                      else round(rest_change, 1),
                                       "share_now": round(now_qty / units[last], 4) if units[last] else 0.0,
                                       "share_before": round(float(before["qty"]) / units[prior], 4),
                                       "menu_class": cls_shown,

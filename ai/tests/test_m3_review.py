@@ -132,11 +132,118 @@ def test_no_unusual_day_without_a_positive_expected_value() -> None:
 
     days = pd.date_range("2026-01-01", periods=120)
     sales = pd.Series(100.0, index=days)
-    sales[days.dayofweek == 2] = 0.0  # Wednesdays sell nothing...
-    sales.iloc[-2] = 5000.0 if days[-2].dayofweek == 2 else sales.iloc[-2]
-    wed = days[days.dayofweek == 2][-1]
+    sales[days.day_of_week == 2] = 0.0  # Wednesdays sell nothing...
+    sales.iloc[-2] = 5000.0 if days[-2].day_of_week == 2 else sales.iloc[-2]
+    wed = days[days.day_of_week == 2][-1]
     sales[wed] = 900.0  # ...then one does: expected 0, no percentage can be stated
     daily = pd.DataFrame({"business_date": days, "net_sales": sales.to_numpy(), "is_missing_day": False,
                           "is_final": True})  # fmt: skip
     found = events(score_branch(daily, set(), {}), days[0])
     assert not any(e["expected"].sum() <= 0 for e in found)
+
+
+# ---------------------------------------------------------------- code review (high) of 0e7b6f3..7ac939d
+def test_a_product_dominating_its_branch_is_compared_with_the_rest_of_the_branch() -> None:
+    from engines.base import RunContext
+    from engines.product_performance import engine as pp
+    from tests.test_product_performance import DAYS, _run
+
+    from contracts.data import Capabilities
+    from data.snapshot import Snapshot
+    from mock_dotnet import multi_pos
+
+    tables = {k: (v.copy() if v is not None else v) for k, v in multi_pos.load_tables(DAYS).items()}
+    s = tables["sales-lines"]
+    import numpy as np
+
+    rng = np.random.default_rng(9)
+    ruh = s["branch_id"] == "fdx:RUH-01"
+    s = s[~(ruh & s["product_id"].isin(["fdx:P2", "fdx:P3"]) & (rng.random(len(s)) > 0.15))]  # P1 ~ 80% of units
+    end = pd.to_datetime(s["business_date"]).max()
+    recent = (s["branch_id"] == "fdx:RUH-01") & (s["product_id"] == "fdx:P1")
+    recent &= pd.to_datetime(s["business_date"]) > end - pd.Timedelta(days=28)
+    s = s[~(recent & (rng.random(len(s)) > 0.6))]  # P1 -40%, the rest of the branch flat
+    tables["sales-lines"] = s
+    caps = Capabilities(**multi_pos.capabilities(DAYS))
+    snap = Snapshot(snapshot_id="t", capabilities=caps, tables=tables, quality=run_quality(tables, caps))
+    out = _run(snap)
+    assert [(d.scope.branch_id, d.scope.product_id) for d in out.signals if d.type == "product_decline"] == [
+        ("fdx:RUH-01", "fdx:P1")
+    ]
+    assert RunContext and pp
+
+
+def test_a_broken_calendar_table_is_a_warning_not_a_failed_engine(monkeypatch) -> None:
+    from engines.anomaly import engine as anomaly
+    from engines.base import RunContext
+    from tests.test_anomaly import _snapshot
+
+    def broken(*a, **k):
+        raise ValueError("sa_school_holidays.csv: a regional row")
+
+    monkeypatch.setattr(anomaly.cal, "build_calendar", broken)
+    out = anomaly.AnomalyEngine().run(RunContext(run_id="r", snapshot=_snapshot(), outputs={}))
+    assert out.status == "completed" and any("calendar" in w for w in out.warnings)
+    assert len(out.signals) >= 7  # the planted events are still found
+
+
+def test_ramadan_is_its_own_regime_not_a_month_of_drops() -> None:
+    """Sales 35% lower all Ramadan (11 Mar to 9 Apr 2024): no day of it is reported as unusual."""
+    import numpy as np
+
+    from engines.anomaly.engine import calendar_info, events, score_branch
+
+    days = pd.date_range("2023-11-01", "2024-05-31")
+    rng = np.random.default_rng(1)
+    sales = pd.Series(1000 * (1 + 0.05 * rng.standard_normal(len(days))), index=days)
+    skip, ramadan = calendar_info(days[0].date(), days[-1].date(), "SA", days[-1].date())
+    sales[sales.index.isin(list(ramadan))] *= 0.65
+    daily = pd.DataFrame({"business_date": days, "net_sales": sales.to_numpy(), "is_missing_day": False,
+                          "is_final": True})  # fmt: skip
+    found = events(score_branch(daily, set(), {}, calendar=skip, ramadan=ramadan), days[0])
+    in_ramadan = [e for e in found if e.index.isin(list(ramadan)).any()]
+    assert len(ramadan) >= 29 and in_ramadan == [], [(e.index.min(), e.index.max()) for e in in_ramadan]
+
+
+def test_an_outage_on_eid_is_still_reported() -> None:
+    from engines.anomaly import engine as anomaly
+    from engines.base import RunContext
+    from tests.test_anomaly import _snapshot
+
+    out = anomaly.AnomalyEngine().run(
+        RunContext(run_id="r", snapshot=_snapshot(planted=[("fdx:JED-02", "2024-06-17", 1, 0.05)]), outputs={})
+    )
+    hit = [s for s in out.signals if s.scope.branch_id == "fdx:JED-02" and s.period.start == date(2024, 6, 17)]
+    assert hit and hit[0].details["direction"] == "drop"
+
+
+def test_saudi_moon_sightings_apply_to_saudi_branches_only(monkeypatch) -> None:
+    from engines.anomaly import engine as anomaly
+
+    seen: list = []
+    real = anomaly.cal.build_calendar
+
+    def spy(*a, **k):
+        seen.append((a[2], k.get("overrides", "default")))
+        return real(*a, **k)
+
+    monkeypatch.setattr(anomaly.cal, "build_calendar", spy)
+    for country in ("SA", "EG"):
+        anomaly.calendar_info(date(2024, 1, 1), date(2024, 1, 31), country, date(2024, 1, 31))
+    assert seen[0] == ("SA", anomaly.cal.OVERRIDES) and seen[1] == ("EG", None)
+
+
+@pytest.mark.parametrize("country", ["KW", "QA", "BH", "OM", "JO"])
+def test_other_hijri_countries_skip_eid_too(country) -> None:
+    from engines.anomaly.engine import calendar_days
+
+    assert pd.Timestamp("2024-06-16") in calendar_days(
+        date(2024, 6, 1), date(2024, 6, 30), country, (), date(2024, 6, 30)
+    )
+
+
+def test_no_calendar_is_built_for_a_country_without_one(monkeypatch) -> None:
+    from engines.anomaly import engine as anomaly
+
+    monkeypatch.setattr(anomaly.cal, "build_calendar", lambda *a, **k: pytest.fail("built for DE"))
+    assert anomaly.calendar_days(date(2024, 1, 1), date(2024, 1, 31), "DE", (), date(2024, 1, 31)) == set()

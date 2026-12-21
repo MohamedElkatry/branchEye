@@ -10,10 +10,14 @@ data the source confirms complete):
   residual  actual - expected;
   robust z  0.6745 x (residual - median) / MAD, the median and MAD of the branch's residuals over the previous
             SCALE_DAYS days (Iglewicz & Hoaglin); at least MIN_HISTORY_DAYS residuals. |z| >= Z_FLAG flags the day.
-Calendar days (calendar_days) are expected trade, not news, so they are left out like closed days: the branch's
-declared public holidays; for Hijri countries both Eids from the eve to day 7 and the first day of Ramadan; for
-Saudi branches Founding Day and National Day. Point in time: data/calendar.py with the overrides (moon sightings)
-known at the snapshot's end. The forecast's calendar features are a separate switch and stay off.
+Calendar days (calendar_info) are expected trade, not news: the branch's declared public holidays; for Hijri
+countries (HIJRI) both Eids from the eve to day 7 and the first day of Ramadan; for Saudi branches Founding Day and
+National Day. They never enter a baseline and are reported only as an outage (below OUTAGE_SHARE of the expected
+level: a POS that stopped on Eid). Ramadan is its own regime: its days are compared only with earlier Ramadan days of
+the same weekday (at least MIN_RAMADAN_WEEKDAYS) and kept out of the other days' baselines, so a month at a lower
+level is not a run of drops. Point in time: data/calendar.py with the Saudi overrides (moon sightings) known at the
+snapshot's end, for Saudi branches only. A calendar that cannot be built is a warning, never a failed engine. The
+forecast's calendar features are a separate switch and stay off.
 Consecutive flagged days in the same direction are one event, so one signal: its period is the run of days, observed
 and expected are their totals. Only events ending in the last LOOKBACK_DAYS of the snapshot are reported.
 Signals only: the `alerts` result shape is not in the .NET contract yet, so nothing is published from here.
@@ -70,25 +74,43 @@ def served_forecasts(published: Iterable[Mapping[str, Any]]) -> dict[tuple[str, 
 
 
 EID_DAYS = range(0, 8)  # the eve (0) and days 1 to 7
+# Hijri calendars for the anomaly calendar days: the forecast's countries plus the other Gulf states and Jordan
+# (Umm al-Qura dates; a country's own moon sightings are not in data/calendar.py, only Saudi Arabia's)
+HIJRI = HIJRI_COUNTRIES | {"KW", "QA", "BH", "OM", "JO"}
+OUTAGE_SHARE = 0.2  # a calendar day below this share of the usual level is still reported (a POS outage on Eid)
+MIN_RAMADAN_WEEKDAYS = 2  # Ramadan days are compared with earlier Ramadan days of the same weekday, at least this many
+
+
+def calendar_info(
+    start: date, end: date, country: str | None, as_of: date
+) -> tuple[set[pd.Timestamp], set[pd.Timestamp]]:
+    """(calendar days, Ramadan days) for a branch in `country`, as known at `as_of` (module doc). Built only for
+    Saudi Arabia and Hijri countries; Saudi moon-sighting overrides apply to Saudi branches only."""
+    if country != "SA" and country not in HIJRI:
+        return set(), set()
+    c = cal.build_calendar(start, end, country, as_of=as_of, overrides=cal.OVERRIDES if country == "SA" else None)
+    skip = pd.Series(False, index=c.index)
+    ramadan = pd.Series(False, index=c.index)
+    if country == "SA":
+        skip |= c["founding_day"].astype(bool) | c["national_day"].astype(bool)
+    if country in HIJRI:
+        eid = c["eid_fitr_day"].fillna(c["eid_adha_day"])
+        skip |= eid.isin(list(EID_DAYS)).fillna(False).astype(bool)
+        skip |= (c["ramadan_day"] == 1).fillna(False).astype(bool)
+        ramadan = c["ramadan_day"].notna()
+    return set(c.index[skip.to_numpy()]), set(c.index[ramadan.to_numpy()])
 
 
 def calendar_days(
     start: date, end: date, country: str | None, holidays: Iterable[date], as_of: date
 ) -> set[pd.Timestamp]:
-    """Days between start and end that are calendar days for a branch in `country` (module doc), as known at
-    `as_of`: its declared holidays, the Eids (eve to day 7) and 1 Ramadan in Hijri countries, Saudi national days."""
-    out = {pd.Timestamp(h) for h in holidays if start <= h <= end}
-    if country is None:
-        return out
-    c = cal.build_calendar(start, end, country, as_of=as_of)
-    mask = pd.Series(False, index=c.index)
-    if country == "SA":
-        mask |= c["founding_day"].astype(bool) | c["national_day"].astype(bool)
-    if country in HIJRI_COUNTRIES:
-        eid = c["eid_fitr_day"].fillna(c["eid_adha_day"])
-        mask |= eid.isin(list(EID_DAYS)).fillna(False).astype(bool)
-        mask |= (c["ramadan_day"] == 1).fillna(False).astype(bool)
-    return out | {pd.Timestamp(d) for d in c.index[mask.to_numpy()]}
+    """The calendar days for a branch: its declared holidays plus calendar_info's."""
+    return {pd.Timestamp(h) for h in holidays if start <= h <= end} | calendar_info(start, end, country, as_of)[0]
+
+
+def _weekday_median(values: pd.Series, need: int) -> pd.Series:
+    past = pd.concat([values.shift(7 * k) for k in range(1, SAME_WEEKDAYS + 1)], axis=1)
+    return past.median(axis=1).where(past.notna().sum(axis=1) >= need)
 
 
 def _rolling_mad(values: pd.Series, centre: pd.Series) -> pd.Series:
@@ -102,22 +124,35 @@ def _rolling_mad(values: pd.Series, centre: pd.Series) -> pd.Series:
     return pd.Series(np.where(np.isfinite(w).sum(axis=1) >= MIN_HISTORY_DAYS, mad, np.nan), index=values.index)
 
 
-def score_branch(daily: pd.DataFrame, closed: set[pd.Timestamp], served: Mapping[pd.Timestamp, float]) -> pd.DataFrame:
-    """One branch's days (business_date, net_sales, is_missing_day, is_final) with expected, basis and z. `closed`:
-    days left out entirely (declared closed or calendar days): never flagged, never in a baseline."""
+def score_branch(
+    daily: pd.DataFrame,
+    closed: set[pd.Timestamp],
+    served: Mapping[pd.Timestamp, float],
+    calendar: set[pd.Timestamp] | frozenset[pd.Timestamp] = frozenset(),
+    ramadan: set[pd.Timestamp] | frozenset[pd.Timestamp] = frozenset(),
+) -> pd.DataFrame:
+    """One branch's days (business_date, net_sales, is_missing_day, is_final) with expected, basis and z.
+    `closed`: declared closed days, left out entirely. `calendar`: never in a baseline and flagged only as an outage
+    (below OUTAGE_SHARE of the expected level). `ramadan`: its own regime, compared only with earlier Ramadan days
+    of the same weekday, and kept out of the other days' baselines."""
     d = daily.sort_values("business_date").set_index("business_date")
     d = d.reindex(pd.date_range(d.index.min(), d.index.max(), freq="D"))  # the grid is daily; be sure of it
     trading = ~d["is_missing_day"].fillna(True).astype(bool) & ~d.index.isin(list(closed))
     actual = d["net_sales"].where(trading)
-    past = pd.concat([actual.shift(7 * k) for k in range(1, SAME_WEEKDAYS + 1)], axis=1)
-    median = past.median(axis=1).where(past.notna().sum(axis=1) >= MIN_SAME_WEEKDAYS)
+    cal_day, ram = d.index.isin(list(calendar)), d.index.isin(list(ramadan))
+    base = actual.where(~cal_day)
+    median = _weekday_median(base.where(ram), MIN_RAMADAN_WEEKDAYS).where(
+        ram, _weekday_median(base.where(~ram), MIN_SAME_WEEKDAYS)
+    )
     forecast = pd.Series(served, dtype=float).reindex(d.index)
     expected = forecast.where(forecast.notna(), median)
     resid = actual - expected
-    prior = resid.shift(1)
+    prior = resid.where(~cal_day).shift(1)
     centre = prior.rolling(SCALE_DAYS, min_periods=MIN_HISTORY_DAYS).median()
     scale = _rolling_mad(prior, centre)
     z = MAD_TO_SIGMA * (resid - centre) / scale.where(scale > 0)
+    outage = pd.Series(cal_day, index=d.index) & (actual < OUTAGE_SHARE * expected)
+    z = z.where(~cal_day | outage)
     return pd.DataFrame(
         {
             "actual": actual,
@@ -168,7 +203,8 @@ class AnomalyEngine(Engine):
         since = window_end - pd.Timedelta(days=LOOKBACK_DAYS - 1)
         first, as_of = daily["business_date"].min().date(), window_end.date()
         countries = ctx.marts.branch_countries
-        by_country: dict[str | None, set[pd.Timestamp]] = {}  # the calendar once per country, not per branch
+        # the calendar once per country, not per branch: (calendar days, Ramadan days)
+        by_country: dict[str | None, tuple[set[pd.Timestamp], set[pd.Timestamp]]] = {}
         signals: list[Signal] = []
         for branch, g in daily.groupby(daily["branch_id"].astype(str)):
             meta = metas.get(branch)
@@ -181,10 +217,15 @@ class AnomalyEngine(Engine):
                 closed = set(days[shut])
             country = countries.get(branch)
             if country not in by_country:
-                by_country[country] = calendar_days(first, as_of, country, (), as_of)
-            holidays = meta.holidays if meta is not None else ()
-            closed |= by_country[country] | {pd.Timestamp(h) for h in holidays}
-            scored = score_branch(g, closed, served.get(branch, {}))
+                try:
+                    by_country[country] = calendar_info(first, as_of, country, as_of)
+                except Exception as exc:  # noqa: BLE001 (a broken calendar table must not stop the alerts)
+                    warnings.append(f"anomaly: no calendar for {country} ({type(exc).__name__}: {exc}); calendar "
+                                    "days are scored like other days")  # fmt: skip
+                    by_country[country] = (set(), set())
+            skip, ramadan = by_country[country]
+            holidays = {pd.Timestamp(h) for h in (meta.holidays if meta is not None else ())}
+            scored = score_branch(g, closed, served.get(branch, {}), calendar=skip | holidays, ramadan=ramadan)
             for e in events(scored, since):
                 signals.append(self._signal(ctx, branch, e))
         return EngineOutput(signals=signals, warnings=warnings)

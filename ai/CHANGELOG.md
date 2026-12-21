@@ -16,6 +16,13 @@ Changes to `.NET`-facing contracts are recorded separately in `docs/dotnet/CONTR
   at the snapshot's end. A planted Eid spike gives no signal. Forecast calendar features unchanged (off).
 - **CI runs the Phase 1 and M3 tests:** 22 tests needed the git-ignored coffee_chain data and skipped in CI; an
   in-repo synthetic tenant with all 13 tables (`tests/synthetic_tenant.py`) replaces it in those files.
+- **Code review (high) of these changes, 8 findings, all fixed with a test first:** a product is compared with the
+  rest of its branch (itself left out; a one-product branch falls back to the -30% rule); a calendar that cannot be
+  built is a warning, not a failed engine, and is built only for Saudi and Hijri branches; Ramadan is its own regime
+  (compared only with earlier Ramadan days of the same weekday, kept out of other baselines), so a lower month is
+  not a run of drops; Saudi moon sightings apply to Saudi branches only; an outage on a calendar day (below 20% of
+  the usual level) is still reported; KW, QA, BH, OM and JO skip Eid too; the display rules are logged as C-014; the
+  fixture uses `day_of_week`.
 - Unchanged on purpose: COGS between 95% and 100% cost coverage (D-P1) and the C-001 scope.
 
 ### Insights (M3): unusual days, products declining, menu class, under budget

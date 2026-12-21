@@ -61,7 +61,7 @@ def tables() -> dict[str, pd.DataFrame]:
     for b, base in zip(BRANCHES, (40, 30), strict=True):
         for day in days:
             iso = day.date().isoformat()
-            for _ in range(int(base * (1.2 if day.dayofweek in (3, 4) else 1.0) + rng.integers(-4, 5))):
+            for _ in range(int(base * (1.2 if day.day_of_week in (3, 4) else 1.0) + rng.integers(-4, 5))):
                 n += 1
                 oid = f"{b}-O{n}"
                 t = f"{int(rng.integers(7, 22)):02d}:{int(rng.integers(0, 60)):02d}:00"
@@ -82,7 +82,7 @@ def tables() -> dict[str, pd.DataFrame]:
                                "labour_hours": 2.0, "orders_in_hour": None})  # fmt: skip
             waste.append({"waste_date": iso, "branch_id": b, "item_id": "milk", "qty": 0.5, "unit": "L",
                           "reason": "Expired", "cost": 2.0})  # fmt: skip
-            if day.dayofweek == 0:  # a weekly delivery of every item
+            if day.day_of_week == 0:  # a weekly delivery of every item
                 for item, _, unit, cost in ITEMS:
                     qty = {"milk": 60.0, "beans": 6.0, "leaves": 2.0}[item]
                     purchases.append({"po_number": f"PO-{b}-{iso}", "order_date": iso, "delivery_date": iso,
