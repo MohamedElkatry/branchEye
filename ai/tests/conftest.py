@@ -63,8 +63,11 @@ def _no_pooled_model():
     way."""
     from engines.forecast import bias
 
-    saved = ForecastEngine.use_pool, ForecastEngine.use_foundation, bias.ENABLED
+    from engines.forecast import parallel
+
+    saved = ForecastEngine.use_pool, ForecastEngine.use_foundation, bias.ENABLED, parallel.WORKERS
     ForecastEngine.use_pool = ForecastEngine.use_foundation = False
     bias.ENABLED = False  # on by default since 0.14.0; test_forecast_bias.py turns it on where it checks it
+    parallel.WORKERS = 1  # auto by default since 21 Dec 2026; test_forecast_parallel.py sets the worker count it checks
     yield
-    ForecastEngine.use_pool, ForecastEngine.use_foundation, bias.ENABLED = saved
+    ForecastEngine.use_pool, ForecastEngine.use_foundation, bias.ENABLED, parallel.WORKERS = saved

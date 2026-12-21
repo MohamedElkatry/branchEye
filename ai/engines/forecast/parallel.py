@@ -1,7 +1,8 @@
 """Branches in parallel inside one forecast job (BE_FORECAST_WORKERS); the published output is the serial run's.
 
-    BE_FORECAST_WORKERS   "1" (default): serial, as before. "auto": from CPU and memory (auto_workers). N: N worker
-                          processes. Runs with fewer than MIN_BRANCHES branches stay serial (spawning costs more).
+    BE_FORECAST_WORKERS   "auto" (default since 21 Dec 2026, Mohamed): from CPU and memory (auto_workers). "1":
+                          serial, as before. N: N worker processes. Runs with fewer than MIN_BRANCHES branches stay
+                          serial (spawning costs more).
 
 How the work splits, so every branch gets exactly the serial run's forecasts, intervals and scores:
 1. The pools (pooled LightGBM, foundation models; one fit per origin over ALL branches) are fitted first, once per
@@ -71,7 +72,7 @@ def auto_workers(cpus: int | None = None, memory_gb: float | None = None) -> int
 
 
 def parse_workers(env: Mapping[str, str]) -> int:
-    raw = env.get("BE_FORECAST_WORKERS", "1").strip().lower()
+    raw = env.get("BE_FORECAST_WORKERS", "auto").strip().lower()
     if raw == "auto":
         return auto_workers()
     if not raw.isdigit() or int(raw) < 1:

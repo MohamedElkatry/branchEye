@@ -4,9 +4,11 @@ Changes to `.NET`-facing contracts are recorded separately in `docs/dotnet/CONTR
 
 ## Unreleased (branch `ai/main`)
 
-### Parallel branches inside one forecast job (`BE_FORECAST_WORKERS`, off by default)
-- `BE_FORECAST_WORKERS`: `1` (default, serial as before), `auto` (cores - 1, capped by memory: 3 GB for the parent,
-  0.5 GB per worker), or N. Runs under 8 branches stay serial. `engines/forecast/parallel.py`.
+### Parallel branches inside one forecast job (`BE_FORECAST_WORKERS`, on by default)
+- **On by default (Mohamed, 21 Dec 2026):** `BE_FORECAST_WORKERS` defaults to `auto`; `1` turns it back to serial.
+  Tested from a thread-pool thread, as the API runs engines. The test suite pins serial (`tests/conftest.py`).
+- `BE_FORECAST_WORKERS`: `auto` (default: cores - 1, capped by memory: 3 GB for the parent, 0.5 GB per worker),
+  `1` (serial, as before), or N. Runs under 8 branches stay serial. `engines/forecast/parallel.py`.
 - The pooled LightGBM origins are fitted in the workers while the foundation models run once in the parent (loaded
   once per run, never per branch); then the branches run in the workers. Each worker uses one BLAS / OpenMP thread.
 - Output equals the serial run: tests compare every branch, point, interval and score (`tests/test_forecast_parallel.py`);

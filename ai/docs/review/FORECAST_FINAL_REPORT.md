@@ -89,7 +89,7 @@ with the 0.14.0 defaults.
 
 - Serially, branches run one after another. Each step's cost is model work on every backtest origin.
 
-### Parallel branches (`BE_FORECAST_WORKERS`, built 21 Dec 2026, off by default)
+### Parallel branches (`BE_FORECAST_WORKERS`, built 21 Dec 2026, on by default: `auto`)
 
 `python -m eval.runtime_scale --branches N --days 730 --workers W` in the image, `--network none` (Docker VM: 18 CPUs,
 7.7 GiB; `auto` gives 9 workers there). Synthetic data, so these are runtime numbers only, not accuracy.
@@ -202,7 +202,7 @@ Launch blockers:
 2. **The .NET endpoints are not built.** C-002 storage per target, C-005 and C-006 are missing. Until they exist
    only net_sales is published and no live accuracy is measured.
 3. **Runtime for large tenants.** Serially about 1 minute per branch with 2 years of history. The parallel branch
-   loop is built (`BE_FORECAST_WORKERS=auto`, off by default, Mohamed's call to turn on; recommended): 24 branches
+   loop is built (`BE_FORECAST_WORKERS=auto`, on by default since 21 Dec 2026, Mohamed's decision): 24 branches
    in 587 s instead of 1460 s, same output. A 192-branch tenant takes over 90 minutes (stopped at the cap, still in
    the Chronos phase), because Chronos inference runs in one process (section 3). **Accepted for the nightly run
    (Mohamed, 21 Dec 2026)**, so this is no longer a launch blocker; splitting Chronos across processes is a

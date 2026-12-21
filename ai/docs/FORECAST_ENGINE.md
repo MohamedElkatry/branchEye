@@ -305,8 +305,8 @@ closed weekday.
 - **Live accuracy published (C-005, C-006, engine 0.14.0)**: with `BE_FORECAST_ACCURACY=1` the engine reads its
   net_sales forecasts of the last 91 days back with filters (`GET /ai/results/forecasts?target=&issued_from=`) and
   publishes a `ForecastAccuracyResult` to `POST /ai/results/forecast-accuracy`; a failed post is a run warning.
-- **Parallel branches (launch blocker 3, off by default)** (`engines/forecast/parallel.py`,
-  `BE_FORECAST_WORKERS=auto|N`, default 1 = serial): branches are forecast in N spawned worker processes. The pools
+- **Parallel branches (on by default since 21 Dec 2026, Mohamed)** (`engines/forecast/parallel.py`,
+  `BE_FORECAST_WORKERS=auto|N`, default `auto`; `1` = serial): branches are forecast in N spawned worker processes. The pools
   are fitted first, once per origin on the weekly grids behind the branches' cutoffs: pooled LightGBM in the workers,
   the foundation models in the parent, loaded once per run and never in a worker. Each worker then runs the same
   `forecast_branch` with those fits and the run's switches. A foundation origin a worker was not given is redone in

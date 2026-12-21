@@ -19,7 +19,8 @@ pytest.importorskip("lightgbm")
 
 
 def test_worker_setting_and_the_safe_default() -> None:
-    assert parallel.parse_workers({}) == 1  # serial unless switched on
+    assert parallel.parse_workers({}) == parallel.auto_workers()  # on by default (Mohamed, 21 Dec 2026)
+    assert parallel.parse_workers({"BE_FORECAST_WORKERS": "1"}) == 1  # the override back to serial
     assert parallel.parse_workers({"BE_FORECAST_WORKERS": "4"}) == 4
     assert parallel.parse_workers({"BE_FORECAST_WORKERS": "auto"}) >= 1
     for bad in ("0", "-2", "many", "1.5"):
@@ -123,6 +124,20 @@ def runs() -> Iterator[dict[str, object]]:
         mp.setattr(parallel, "origins_for", lambda cutoffs, first: [])
         out["missed"] = run(2)
         out["missed_stats"] = dict(parallel.last_run)
+        mp.undo()  # origins_for back; the rest set again for the threaded run
+        mp.setattr(bias, "ENABLED", True)
+        mp.setattr(foundation, "available", lambda: True)
+        for name in foundation.MODELS:
+            mp.setitem(foundation.LOADERS, name, lambda: _fake_predictor)
+        mp.setattr(parallel, "MIN_BRANCHES", 2)
+        # the API runs engines in a thread-pool thread (sync FastAPI endpoint): the workers start from there too
+        import threading
+
+        box: dict[str, object] = {}
+        t = threading.Thread(target=lambda: box.update(result=run(2)))
+        t.start()
+        t.join()
+        out["threaded"], out["threaded_stats"] = box["result"], dict(parallel.last_run)
     yield out
 
 
@@ -140,6 +155,11 @@ def test_parallel_output_equals_the_serial_run(runs) -> None:
     assert par.warnings == serial.warnings
     stats = runs["stats"]
     assert stats["workers"] == 2 and stats["branches"] == 5 and stats["origins"] > 0 and stats["redone"] == 0
+
+
+def test_parallel_from_a_thread_pool_thread_as_the_api_runs_it(runs) -> None:
+    assert runs["threaded_stats"]["workers"] == 2
+    assert _same(runs["threaded"].result) == _same(runs["serial"].result)
 
 
 def test_foundation_origins_missed_in_workers_are_redone_in_the_parent(runs) -> None:
