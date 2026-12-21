@@ -171,3 +171,35 @@ def test_the_switch_turns_the_engine_off(monkeypatch, multi_snapshot) -> None:
     monkeypatch.setattr(anomaly, "ENABLED", False)
     out = _run(multi_snapshot)
     assert out.status == "skipped" and "BE_INSIGHTS_ANOMALY" in out.warnings[0]
+
+
+def test_a_spike_on_eid_is_a_calendar_day_not_an_unusual_day() -> None:
+    """Eid al-Adha 1445 (eve 15 Jun 2024, day 1 on 16 Jun): a planted Eid spike is expected trade, not news.
+    Point in time: the calendar is built with the overrides known at the snapshot's end."""
+    out = _run(_snapshot(planted=[("fdx:JED-02", "2024-06-16", 2, 2.5), ("sq:DXB-07", "2024-06-15", 1, 2.5)]))
+    on_eid = [s for s in out.signals if s.period.start <= date(2024, 6, 22) and s.period.end >= date(2024, 6, 15)]
+    assert on_eid == [], [(s.scope.branch_id, s.period) for s in on_eid]
+    assert out.result is None
+
+
+@pytest.mark.parametrize(
+    ("country", "day", "skipped"),
+    [
+        ("SA", date(2024, 9, 23), True),  # National Day
+        ("SA", date(2024, 2, 22), True),  # Founding Day
+        ("AE", date(2024, 9, 23), False),  # not the UAE's national day
+        ("SA", date(2024, 3, 11), True),  # 1 Ramadan 1445
+        ("SA", date(2024, 4, 9), True),  # the eve of Eid al-Fitr
+        ("SA", date(2024, 4, 16), True),  # Eid al-Fitr day 7
+        ("SA", date(2024, 4, 18), False),  # after the Eid window
+        ("SA", date(2024, 3, 20), False),  # an ordinary Ramadan day: reported as usual
+    ],
+)
+def test_calendar_days_are_left_out(country, day, skipped) -> None:
+    days = anomaly.calendar_days(date(2024, 1, 1), date(2024, 12, 31), country, (), date(2024, 12, 31))
+    assert (pd.Timestamp(day) in days) is skipped
+
+
+def test_a_declared_public_holiday_is_left_out() -> None:
+    days = anomaly.calendar_days(date(2024, 1, 1), date(2024, 1, 31), None, (date(2024, 1, 7),), date(2024, 1, 31))
+    assert pd.Timestamp("2024-01-07") in days
