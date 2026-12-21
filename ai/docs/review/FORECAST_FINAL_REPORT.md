@@ -87,13 +87,36 @@ with the 0.14.0 defaults.
   | Chronos inference, every backtest origin | about 12 |
   | conformal calibration | about 10 |
 
-- Branches run one after another. Each step's cost is model work on every backtest origin, so no cheap fix leaves
-  the outputs unchanged.
-- The fix is to run branches in parallel processes inside a run. The pooled and foundation fits are shared per
-  origin, so the work splits by branch once those are cached. This is an **open item**, not built tonight. It
-  would change only wall time; it would be checked by an identical `output_hash`.
-- Meanwhile: a nightly run fits tenants up to about 100 branches in a few hours. Larger tenants need the
-  parallel branch loop, or the run split across several workers.
+- Serially, branches run one after another. Each step's cost is model work on every backtest origin.
+
+### Parallel branches (`BE_FORECAST_WORKERS`, built 21 Dec 2026, off by default)
+
+`python -m eval.runtime_scale --branches N --days 730 --workers W` in the image, `--network none` (Docker VM: 18 CPUs,
+7.7 GiB; `auto` gives 9 workers there). Synthetic data, so these are runtime numbers only, not accuracy.
+
+| branches | workers | wall time | per branch | container memory peak | output_hash |
+|---|---|---|---|---|---|
+| 4 | 1 (under 8 branches always serial) | 248 s | 62 s | 1.5 GB | |
+| 24 | 1 | 1460 s | 60.8 s | 1.8 GB | `3c90e0c6…` |
+| 24 | auto (9) | **587 s** | 24.5 s | 3.5 GB | `3c90e0c6…` (identical) |
+| 192 | auto (9) | **not finished at the 90-minute cap**; stopped | | 4.7 GB, below the 7.7 GiB limit | |
+
+- 24 branches: 2.5 times faster, identical output. Of the 587 s, 462 s were the foundation models in the parent; the
+  branches in the workers took 120 s.
+- **What limits 192:** Chronos inference. It runs in one process (the parent, 8 torch threads) at about 0.1 s per
+  branch per origin, over about 205 weekly origins. For 192 branches that is over an hour before any branch is
+  forecast, and more workers do not shorten it. The run was still in that phase at 70 minutes; the branch phase
+  (192 branches on 9 workers, about 15-20 minutes from the 24-branch rate) comes after it.
+- **Decision (Mohamed, 21 Dec 2026): accepted.** Over 90 minutes for 192 branches is acceptable for the nightly
+  run; the 192 timing is not rerun. Speeding up Chronos is a **post-launch item**: split the foundation origins
+  across processes. That moves torch into the workers
+  (more memory per worker) and must keep Chronos's output identical when it runs with fewer threads, which is not
+  yet checked. Other options are fewer foundation origins (a product change: it changes the backtest) or a GPU.
+- A bug found while measuring, fixed with a test: the workers' one-thread limit was set before scipy and LightGBM
+  loaded, so on Linux each worker still ran 18 BLAS threads and 24 branches did not finish in 90 minutes. On the
+  Mac host the same run took 370 s with 12 workers, because scipy uses Apple's own maths library there.
+- Today: with `BE_FORECAST_WORKERS=auto`, 24 branches take under 10 minutes and 192 branches take over 90 minutes,
+  which Mohamed accepted for the nightly run.
 
 ## 4. Intervals with the final served model
 
@@ -150,6 +173,7 @@ so that stays a product gap (section 8).
 | lint, format | `ruff check .`, `ruff format --check .` | pass |
 | types | `mypy` | no issues in 105 files |
 | image, offline | `docker build`; `docker run --network none ... scripts.container_smoke --in-container` | 17 / 17 checks pass; both foundation models load and serve offline (`eval.runtime_scale` in the image); image 3.81 GB |
+| after the parallel branches (21 Dec 2026, image `par3`) | the same commands | 688 passed, 0 failed, 0 skipped; coverage 94.95%; ruff and mypy (106 files) clean; offline smoke test: all checks pass |
 | reproducibility | Sandwich dev at commit 9dfb961 (fresh worktree) vs `0.14.0-5ee897b8-d300e6ce` | identical rows (3,360) |
 
 ## 7. .NET: what to build (".NET adapts", Mohamed, 19 Dec 2026)
@@ -177,9 +201,12 @@ Launch blockers:
    reports anything. Until then the product must keep the demo / benchmark label (repo rule 8).
 2. **The .NET endpoints are not built.** C-002 storage per target, C-005 and C-006 are missing. Until they exist
    only net_sales is published and no live accuracy is measured.
-3. **Runtime for large tenants.** About 1 minute per branch with 2 years of history, run one branch after another.
-   A 192-branch tenant takes more than 3 hours on one machine. This needs the parallel branch loop (section 3) or
-   several workers before onboarding chains of that size.
+3. **Runtime for large tenants.** Serially about 1 minute per branch with 2 years of history. The parallel branch
+   loop is built (`BE_FORECAST_WORKERS=auto`, off by default, Mohamed's call to turn on; recommended): 24 branches
+   in 587 s instead of 1460 s, same output. A 192-branch tenant takes over 90 minutes (stopped at the cap, still in
+   the Chronos phase), because Chronos inference runs in one process (section 3). **Accepted for the nightly run
+   (Mohamed, 21 Dec 2026)**, so this is no longer a launch blocker; splitting Chronos across processes is a
+   post-launch speed item.
 4. **New branches get nothing for 14 days, and only a baseline with no interval until day 56.** This is a product
    decision for Mohamed. Cold start for days 7-13 is built but did not pass the bar.
 

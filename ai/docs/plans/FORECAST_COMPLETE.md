@@ -550,4 +550,8 @@ Split in two, because only the second half changes what .NET receives:
     item); /code-review high (10 fixed), /simplify, security review (no findings); Sandwich dev reproduced exactly at
     the final commit; tests, coverage, lint, mypy and the offline image smoke pass. Verdict and launch blockers:
     `docs/review/FORECAST_FINAL_REPORT.md` section 8.
+15. 21 Dec 2026, parallel branches (`BE_FORECAST_WORKERS`, off by default): same output as the serial run (tests;
+    identical `output_hash` in the image), a failing branch no longer stops the run. In the image 24 branches take
+    587 s instead of 1460 s; 192 branches did not finish within 90 minutes, held up by Chronos in one process
+    (`docs/review/FORECAST_FINAL_REPORT.md` section 3).
 

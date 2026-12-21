@@ -4,17 +4,32 @@ Changes to `.NET`-facing contracts are recorded separately in `docs/dotnet/CONTR
 
 ## Unreleased (branch `ai/main`)
 
+### Parallel branches inside one forecast job (`BE_FORECAST_WORKERS`, off by default)
+- `BE_FORECAST_WORKERS`: `1` (default, serial as before), `auto` (cores - 1, capped by memory: 3 GB for the parent,
+  0.5 GB per worker), or N. Runs under 8 branches stay serial. `engines/forecast/parallel.py`.
+- The pooled LightGBM origins are fitted in the workers while the foundation models run once in the parent (loaded
+  once per run, never per branch); then the branches run in the workers. Each worker uses one BLAS / OpenMP thread.
+- Output equals the serial run: tests compare every branch, point, interval and score (`tests/test_forecast_parallel.py`);
+  in the image, 24 branches give the same `output_hash` serial and parallel.
+- One branch failing with an unexpected error is excluded with the reason `forecast failed: ...` and a warning; the
+  others finish. Every branch failing fails the engine.
+- Timings in the image (`python -m eval.runtime_scale --branches N --days 730 --workers W`, synthetic data): 24
+  branches 1460 s serial, 587 s with 9 workers; 192 branches take over 90 minutes, held up by Chronos inference,
+  which runs in one process. Accepted for the nightly run (Mohamed, 21 Dec 2026); splitting Chronos across
+  processes is a post-launch item (report section 3).
+
 ### Production readiness and final review (`docs/review/FORECAST_FINAL_REPORT.md`)
 - Failure modes (`tests/test_forecast_failure_modes.py`): a foundation model that cannot load or fails mid-run is a
   failed candidate, never retried, and no branch serves it; `business_date` with a time or offset is rejected; the
   day-one ladder is 0-13 days excluded, 14-55 days a baseline with no interval, 56+ the full pipeline.
 - Runtime (`python -m eval.runtime_scale`): about 1 minute per branch with 2 years of history, memory flat at about
-  1.9 GB; branches run one after another, so 192 branches take over 3 hours. A parallel branch loop is an open item.
+  1.9 GB; branches run one after another, so 192 branches take over 3 hours (parallel branches: above).
 - Final review: /code-review high (10 findings, each fixed with a test first), /simplify (no behaviour change; the
   Sandwich dev rows at the final commit are identical to `0.14.0-5ee897b8-d300e6ce`), security review (no findings;
   C-006 user-token scoping note). Release gate: tests, coverage gate, ruff, mypy, offline image smoke test pass.
-- Verdict: the AI side is built and reproducible; client accuracy, the .NET endpoints (C-002 / C-005 / C-006),
-  runtime for large tenants and the first 14 days of a new branch are the launch blockers (report section 8).
+- Verdict: the AI side is built and reproducible; client accuracy, the .NET endpoints (C-002 / C-005 / C-006)
+  and the first 14 days of a new branch are the launch blockers (report section 8). Runtime for large tenants was
+  one too, until the 192-branch time was accepted for the nightly run (21 Dec 2026, above).
 
 ### Accuracy round 2: nothing new passes; every switch stays off
 Baseline: engine 0.14.0 (foundation mean point + bias correction, round 1's B). Dev windows only, one benchmark at a
