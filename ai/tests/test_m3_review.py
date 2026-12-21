@@ -14,6 +14,15 @@ from data.marts import Marts
 from data.quality import run_quality
 
 
+@pytest.fixture(scope="module")
+def snapshot():
+    """The in-repo synthetic tenant with all 13 tables (tests/synthetic_tenant.py), so CI runs these tests: the
+    coffee_chain demo data is git-ignored."""
+    from tests.synthetic_tenant import snapshot as synthetic
+
+    return synthetic()
+
+
 def _with(snapshot, **tables):
     later = copy.copy(snapshot)
     later.tables = {**snapshot.tables, **tables}
@@ -29,7 +38,7 @@ def test_only_sales_sources_decide_when_the_data_is_complete(snapshot) -> None:
             "sources": [
                 DataSource(source_id="pos", branch_ids=branches, capabilities=list(snapshot.capabilities.available)),
                 DataSource(source_id="erp", kind="erp", branch_ids=branches, capabilities=["expenses"],
-                           data_until=date(2023, 3, 10)),
+                           data_until=date(2024, 2, 10)),
             ]
         }
     )  # fmt: skip
@@ -86,14 +95,14 @@ def test_under_budget_reports_only_the_latest_final_month(snapshot, monkeypatch)
 def test_a_branch_month_that_started_mid_month_is_not_compared_with_a_full_budget(snapshot, monkeypatch) -> None:
     s = snapshot.tables["sales-lines"]
     b = str(s["branch_id"].iloc[0])
-    late = s[~((s["branch_id"].astype(str) == b) & (pd.to_datetime(s["business_date"]) < "2023-01-20"))]
-    budgets = pd.DataFrame({"month": ["2023-01"], "branch_id": [b], "net_sales_budget": [10**9]})
+    late = s[~((s["branch_id"].astype(str) == b) & (pd.to_datetime(s["business_date"]) < "2024-01-20"))]
+    budgets = pd.DataFrame({"month": ["2024-01"], "branch_id": [b], "net_sales_budget": [10**9]})
     snap = _with(snapshot, **{"sales-lines": late, "budgets": budgets})
     monkeypatch.setattr(ib, "BUDGET_ENABLED", True)
     from engines.base import RunContext
 
     month = Marts(snap).branch_month
-    assert not month[(month["branch_id"].astype(str) == b) & (month["month"] == "2023-01")]["is_complete_month"].any()
+    assert not month[(month["branch_id"].astype(str) == b) & (month["month"] == "2024-01")]["is_complete_month"].any()
     assert ib.budget_insights(RunContext(run_id="r", snapshot=snap, outputs={})) == []
 
 

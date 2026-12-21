@@ -10,6 +10,15 @@ import pytest
 from data.quality import run_quality
 
 
+@pytest.fixture(scope="module")
+def snapshot():
+    """The in-repo synthetic tenant with all 13 tables (tests/synthetic_tenant.py), so CI runs these tests: the
+    coffee_chain demo data is git-ignored."""
+    from tests.synthetic_tenant import snapshot as synthetic
+
+    return synthetic()
+
+
 def _tables(snapshot) -> dict[str, pd.DataFrame]:
     return {k: v.copy() for k, v in snapshot.tables.items()}
 
@@ -161,9 +170,9 @@ def test_a_month_still_in_progress_is_not_final(snapshot) -> None:
     from data.marts import Marts
 
     s = snapshot.tables["sales-lines"]
-    m = Marts(_snapshot_with(snapshot, **{"sales-lines": s[pd.to_datetime(s["business_date"]) < "2023-06-15"]}))
+    m = Marts(_snapshot_with(snapshot, **{"sales-lines": s[pd.to_datetime(s["business_date"]) < "2024-03-15"]}))
     month = m.branch_month.set_index("month")["is_final"]
-    assert not month.loc["2023-06"].any() and month.loc["2023-05"].all()
+    assert not month.loc["2024-03"].any() and month.loc["2024-02"].all()
     assert m.branch_daily["is_final"].all()  # every day up to the last observed sale
 
 
@@ -183,17 +192,17 @@ def test_days_after_the_sources_data_until_are_not_final(snapshot) -> None:
                     source_id="pos",
                     branch_ids=branches,
                     capabilities=list(snapshot.capabilities.available),
-                    data_until=date(2023, 3, 10),
+                    data_until=date(2024, 2, 10),
                 )
             ]
         }
     )
     m = Marts(later)
     d = m.branch_daily
-    assert d.loc[d["business_date"] <= "2023-03-10", "is_final"].all()
-    assert not d.loc[d["business_date"] > "2023-03-10", "is_final"].any()
+    assert d.loc[d["business_date"] <= "2024-02-10", "is_final"].all()
+    assert not d.loc[d["business_date"] > "2024-02-10", "is_final"].any()
     month = m.branch_month.set_index("month")["is_final"]
-    assert month.loc["2023-02"].all() and not month.loc["2023-03"].any()
+    assert month.loc["2024-01"].all() and not month.loc["2024-02"].any()
 
 
 def test_a_month_with_no_expense_rows_has_unknown_opex_not_zero(snapshot) -> None:

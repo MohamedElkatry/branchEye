@@ -16,6 +16,15 @@ from contracts.common import Period, Scope
 from contracts.signals import Signal
 
 
+@pytest.fixture(scope="module")
+def snapshot():
+    """The in-repo synthetic tenant with all 13 tables (tests/synthetic_tenant.py), so CI runs these tests: the
+    coffee_chain demo data is git-ignored."""
+    from tests.synthetic_tenant import snapshot as synthetic
+
+    return synthetic()
+
+
 def _sig(kind: str, **kw) -> Signal:
     base = dict(
         type=kind,
@@ -134,7 +143,7 @@ def _budget_ctx(snapshot, budgets: pd.DataFrame | None):
 
 def test_under_budget_is_off_by_default(snapshot) -> None:
     assert ib.BUDGET_ENABLED is False
-    budgets = pd.DataFrame({"month": ["2023-03"], "branch_id": ["8"], "net_sales_budget": [10**9]})
+    budgets = pd.DataFrame({"month": ["2024-02"], "branch_id": ["B1"], "net_sales_budget": [10**9]})
     assert ib.budget_insights(_budget_ctx(snapshot, budgets)) == []
 
 
