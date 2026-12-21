@@ -4,6 +4,20 @@ Changes to `.NET`-facing contracts are recorded separately in `docs/dotnet/CONTR
 
 ## Unreleased (branch `ai/main`)
 
+### Insights (M3) review of 0e7b6f3: labels, branch-relative declines, calendar days, CI coverage
+- **Arabic texts:** the menu class codes no longer appear in English inside Arabic sentences: `menu_class.<code>`
+  labels in Arabic and English, rendered in place of the code (params keep the codes). DOTNET_INTEGRATION.md §4:
+  `branch_id` and `product_id` in params are shown as names, class codes as their labels.
+- **Product decline relative to its branch:** a product must also fall at least 15 points more than its branch over
+  the same windows (its share of the branch's units fell), so a branch-wide fall (Ramadan, summer) is not a product
+  decline. Details add `branch_pct_change`, `share_now`, `share_before`.
+- **Unusual days skip calendar days:** declared public holidays, both Eids from the eve to day 7 and 1 Ramadan
+  (Hijri countries), Founding Day and National Day (Saudi branches), from `data/calendar.py` with the overrides known
+  at the snapshot's end. A planted Eid spike gives no signal. Forecast calendar features unchanged (off).
+- **CI runs the Phase 1 and M3 tests:** 22 tests needed the git-ignored coffee_chain data and skipped in CI; an
+  in-repo synthetic tenant with all 13 tables (`tests/synthetic_tenant.py`) replaces it in those files.
+- Unchanged on purpose: COGS between 95% and 100% cost coverage (D-P1) and the C-001 scope.
+
 ### Insights (M3): unusual days, products declining, menu class, under budget
 Rule-based insights calculated from data. Synthetic demo data in tests only, never as accuracy. No contract change:
 the engines write Signals; insights reach .NET as `Insight` items in the existing `insights` result.
