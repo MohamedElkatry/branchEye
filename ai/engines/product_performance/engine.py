@@ -1,22 +1,133 @@
-"""ProductPerformance engine. Stars / Puzzles / Plowhorses / Dogs from margin x popularity (menu engineering for F&B). Feeds: Menu / Products.
+"""Product performance (M3 insights): products declining and the menu class. Feeds the insight builder (signals).
 
-Status: planned (skipped by the orchestrator until implemented).
+    BE_INSIGHTS_PRODUCTS   "1" (default): on. "0": skipped.
 
-Plan:
-  1. Per product and month: qty, sales mix %, unit contribution margin = price - unit cost.
-  2. Popularity threshold: 70% of the average mix share (Kasavana-Smith). Margin threshold: weighted average margin.
-  3. Emit type='product_class_change' when a product moves class (e.g. after an ingredient price rise).
+Per branch, over its last WINDOW_DAYS complete days (up to the day its data is final) and the WINDOW_DAYS before:
+- product_decline: units per trading day fell by DECLINE_PCT% or more, for a product that sold at least
+  MIN_PRIOR_QTY units in the earlier window and was on sale for the whole of it (a product launched inside it is
+  not compared). observed = units in the last window; expected = the earlier rate x the last window's trading days.
+- menu class (Kasavana-Smith) in each window: popularity is high when the product's share of units is at least 70%
+  of an equal share (0.7 / number of products sold); margin is high when its unit contribution margin (net sales -
+  cost, per unit) is at least the unit-weighted average of the products with a known cost. Classes: star (high,
+  high), plowhorse (popular, low margin), puzzle (unpopular, high margin), dog (low, low). An unknown cost gives no
+  class (unknown is never zero). product_class_change when a product's class differs between the two windows.
+Signals only: the `products` result shape is not in the .NET contract yet, so nothing is published from here.
 """
 
 from __future__ import annotations
 
-from engines.base import PlannedEngine
+import os
+
+import pandas as pd
+
+from contracts.common import Period, Scope
+from contracts.signals import Signal
+from engines.base import Engine, EngineOutput, RunContext
+
+ENABLED = os.environ.get("BE_INSIGHTS_PRODUCTS", "1").strip() != "0"
+WINDOW_DAYS = 28
+MIN_PRIOR_QTY = 20.0
+DECLINE_PCT = 30.0
+POPULARITY_FACTOR = 0.7  # Kasavana & Smith (1982)
 
 
-class ProductPerformanceEngine(PlannedEngine):
+def menu_classes(frame: pd.DataFrame) -> pd.Series:
+    """product_id -> star | plowhorse | puzzle | dog, or None when its cost is unknown. `frame`: one row per product
+    with qty, net_sales and cost over the period (cost NaN = unknown)."""
+    f = frame[frame["qty"] > 0].set_index("product_id")
+    if f.empty:
+        return pd.Series(dtype=object)
+    popular = f["qty"] / f["qty"].sum() >= POPULARITY_FACTOR / len(f)
+    unit_margin = (f["net_sales"] - f["cost"]) / f["qty"]
+    known = f["cost"].notna()
+    average = (f.loc[known, "net_sales"] - f.loc[known, "cost"]).sum() / f.loc[known, "qty"].sum() if known.any() else 0
+    high = unit_margin >= average
+    names = {(True, True): "star", (True, False): "plowhorse", (False, True): "puzzle", (False, False): "dog"}
+    return pd.Series(
+        [names[(bool(p), bool(h))] if k else None for p, h, k in zip(popular, high, known, strict=True)],
+        index=f.index,
+        dtype=object,
+    )
+
+
+class ProductPerformanceEngine(Engine):
     name = "product_performance"
-    version = "0.0.1"
+    version = "0.1.0"
     depends_on = ("metrics",)
     optional_deps = ("supplier_prices",)
     requires = ("sales",)
     result_kind = "products"
+
+    def run(self, ctx: RunContext) -> EngineOutput:
+        if not ENABLED:
+            return EngineOutput(status="skipped", warnings=["product_performance: off (BE_INSIGHTS_PRODUCTS=0)"])
+        m = ctx.marts
+        products, daily = m.product_daily, m.branch_daily
+        signals: list[Signal] = []
+        for branch, until in m.complete_until.items():
+            end = pd.Timestamp(until)
+            last = (end - pd.Timedelta(days=WINDOW_DAYS - 1), end)
+            prior = (last[0] - pd.Timedelta(days=WINDOW_DAYS), last[0] - pd.Timedelta(days=1))
+            b_days = daily[daily["branch_id"].astype(str) == branch]
+            trading = {w: self._trading_days(b_days, w) for w in (last, prior)}
+            if min(trading.values()) == 0:
+                continue
+            p = products[products["branch_id"].astype(str) == branch]
+            first = p.groupby("product_id")["business_date"].min()
+            windows = {w: self._window(p, w) for w in (last, prior)}
+            classes = {w: menu_classes(windows[w].reset_index()) for w in (last, prior)}
+            for product in windows[last].index.union(windows[prior].index):
+                if first.get(product, end) > prior[0]:  # launched inside the earlier window: nothing to compare
+                    continue
+                now = windows[last].loc[product] if product in windows[last].index else None
+                before = windows[prior].loc[product] if product in windows[prior].index else None
+                if before is None or before["qty"] < MIN_PRIOR_QTY:
+                    continue
+                now_qty = float(now["qty"]) if now is not None else 0.0
+                expected = float(before["qty"]) / trading[prior] * trading[last]
+                change = (now_qty - expected) / expected * 100
+                cls_now, cls_before = classes[last].get(product), classes[prior].get(product)
+                scope = Scope(branch_id=branch, product_id=str(product))
+                if change <= -DECLINE_PCT:
+                    signals.append(
+                        self._signal(ctx, "product_decline", scope, last, now_qty, expected,
+                                     {"pct_change": round(change, 1), "menu_class": cls_now,
+                                      "menu_class_before": cls_before, "window_days": WINDOW_DAYS})
+                    )  # fmt: skip
+                if cls_now and cls_before and cls_now != cls_before:
+                    signals.append(
+                        self._signal(ctx, "product_class_change", scope, last, now_qty, expected,
+                                     {"from": cls_before, "to": cls_now, "window_days": WINDOW_DAYS})
+                    )  # fmt: skip
+        return EngineOutput(signals=signals)
+
+    @staticmethod
+    def _trading_days(daily: pd.DataFrame, w: tuple[pd.Timestamp, pd.Timestamp]) -> int:
+        d = daily[daily["business_date"].between(*w)]
+        return int((~d["is_missing_day"]).sum())
+
+    @staticmethod
+    def _window(p: pd.DataFrame, w: tuple[pd.Timestamp, pd.Timestamp]) -> pd.DataFrame:
+        part = p[p["business_date"].between(*w)]
+        # sum() would turn an unknown day cost into 0: a product with any unknown cost day has an unknown cost
+        agg = part.groupby("product_id").agg(qty=("qty", "sum"), net_sales=("net_sales", "sum"))
+        unknown = part.groupby("product_id")["cost"].apply(lambda c: c.isna().any())
+        agg["cost"] = part.groupby("product_id")["cost"].sum().where(~unknown)
+        return agg
+
+    def _signal(self, ctx: RunContext, kind: str, scope: Scope, w: tuple[pd.Timestamp, pd.Timestamp],
+                observed: float, expected: float, details: dict) -> Signal:  # fmt: skip
+        return Signal(
+            type=kind,
+            engine=self.name,
+            engine_version=self.version,
+            tenant_id=ctx.snapshot.tenant_id,
+            scope=scope,
+            period=Period(start=w[0].date(), end=w[1].date()),
+            metric="qty",
+            observed=round(observed, 2),
+            expected=round(expected, 2),
+            severity="medium" if kind == "product_decline" else "info",
+            details=details,
+            input_snapshot_id=ctx.snapshot.snapshot_id,
+        )
