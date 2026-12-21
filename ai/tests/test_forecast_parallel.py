@@ -47,6 +47,24 @@ def test_origins_are_the_weekly_grids_behind_each_cutoff() -> None:
     assert out == sorted(set(out)) and min(out) >= pd.Timestamp("2024-01-01")
 
 
+def _worker_threads() -> list[tuple[str, int]]:
+    from threadpoolctl import threadpool_info
+
+    return [(i["filepath"], i["num_threads"]) for i in threadpool_info()]
+
+
+def test_a_worker_runs_every_thread_pool_with_one_thread() -> None:
+    """Including the BLAS / OpenMP libraries loaded after the limit was first set (unpickling the state imports
+    scipy, statsmodels and LightGBM; on Linux scipy brings its own OpenBLAS). Without it 9 workers each ran 18
+    BLAS threads in the image and 24 branches did not finish in 90 minutes (21 Dec 2026)."""
+    import pickle
+
+    blob = pickle.dumps({"switches": {}})
+    with parallel._spawn(1, parallel._init, blob) as executor:
+        pools = executor.submit(_worker_threads).result()
+    assert pools and all(n == 1 for _, n in pools), pools
+
+
 def _fake_predictor(contexts: list[np.ndarray], horizon: int) -> list[np.ndarray]:
     """Deterministic: the mean of each same weekday over the last 4 weeks (NaN-safe)."""
     out = []

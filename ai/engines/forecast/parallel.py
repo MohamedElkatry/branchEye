@@ -26,6 +26,7 @@ import multiprocessing
 import os
 import pickle
 import sys
+import time
 from collections.abc import Iterable, Mapping, Sequence
 from concurrent.futures import Future, ProcessPoolExecutor
 from dataclasses import is_dataclass
@@ -36,7 +37,7 @@ import pandas as pd
 
 MIN_BRANCHES = 8
 PARENT_GB = 3.0  # the parent: both foundation models, the snapshot and every branch's frame
-WORKER_GB = 0.75  # one worker: pandas, statsmodels, LightGBM, the run's frames and pool fits (measured, CHANGELOG)
+WORKER_GB = 0.5  # one worker: pandas, statsmodels, LightGBM, the run's frames and pool fits (about 0.3 GB measured)
 
 
 def _cpus() -> int:
@@ -134,6 +135,7 @@ def _apply_switches(switches: Mapping[str, Mapping[str, Any]]) -> None:
 
 
 _STATE: dict[str, Any] = {}
+_STATE_LIMITS: list[Any] = []  # the worker's thread limit, kept alive for the worker's life
 last_run: dict[str, int] = {}  # the last parallel run in this process: workers, origins, branches, redone (eval)
 
 
@@ -143,7 +145,17 @@ def _spawn(workers: int, initializer: Any, *initargs: Any) -> ProcessPoolExecuto
 
 
 def _init(blob: bytes) -> None:
+    # one BLAS / OpenMP thread per worker: N workers already fill the cores; without this every worker started a
+    # thread per core and they fought for them (24 branches ran slower in parallel than serially, 20 Dec 2026).
+    # The limit only reaches libraries already loaded, so the numeric packages are imported first: on Linux scipy
+    # brings its own OpenBLAS and LightGBM its own OpenMP (21 Dec 2026: 9 workers x 18 threads in the image).
+    import lightgbm  # noqa: F401
+    import scipy.linalg  # noqa: F401
+    import statsmodels.tsa.statespace.sarimax  # noqa: F401
+    from threadpoolctl import threadpool_limits
+
     state = pickle.loads(blob)  # noqa: S301 (built by this process's parent from its own objects)
+    _STATE_LIMITS.append(threadpool_limits(limits=1))
     _apply_switches(state.pop("switches"))
     if "engine" in state:  # the engine class, with the parent's candidates by name (they hold closures)
         from engines.forecast.models import CANDIDATES
@@ -204,8 +216,9 @@ def _objectives(pool: Any) -> tuple[str, ...]:
     return objectives[1:] if pool.options.tweedie and len(objectives) > 1 else objectives
 
 
-def prefit(pools: Sequence[Any], origins: list[pd.Timestamp], workers: int) -> None:
-    """Step 1 (module doc): pooled origins in the workers while the foundation models run here."""
+def prefit(pools: Sequence[Any], origins: list[pd.Timestamp], workers: int) -> dict[str, int]:
+    """Step 1 (module doc): pooled origins in the workers while the foundation models run here. Returns seconds:
+    the foundation fits, and the wait for the pooled fits after them."""
     import warnings
 
     from engines.forecast.baselines import ModelError
@@ -219,6 +232,7 @@ def prefit(pools: Sequence[Any], origins: list[pd.Timestamp], workers: int) -> N
         blob = pickle.dumps({"pooled": pooled, "objectives": objectives, "switches": _switches()})
         executor = _spawn(workers, _init, blob)
         futures = [executor.submit(_fit_pooled, (i, o)) for o in origins for i in range(len(pooled))]
+    t0 = time.perf_counter()
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
@@ -228,12 +242,14 @@ def prefit(pools: Sequence[Any], origins: list[pd.Timestamp], workers: int) -> N
                         m.fit_origin(o)
                     except ModelError:  # recorded on the member: a failed candidate for every branch
                         break
+        t1 = time.perf_counter()
         for f in futures:
             i, fits = f.result()
             pooled[i].preload(fits)
     finally:
         if executor is not None:
             executor.shutdown(cancel_futures=True)
+    return {"foundation_s": round(t1 - t0), "pooled_wait_s": round(time.perf_counter() - t1)}
 
 
 def forecast_branches(
@@ -262,7 +278,9 @@ def forecast_branches(
         return [engine.forecast_branch(ctx, b, metas.get(b, BranchMeta()), pools, cold=cold, target=target,
                                        frame=frames[b]) for b in ids]  # fmt: skip
     origins = origins_for(cutoffs, min(firsts))
-    prefit(pools, origins, workers)
+    t0 = time.perf_counter()
+    phases = prefit(pools, origins, workers)
+    t1 = time.perf_counter()
 
     members = _members(pools)
     light = SimpleNamespace(marts=None, snapshot=SimpleNamespace(window=ctx.snapshot.window))
@@ -289,8 +307,10 @@ def forecast_branches(
     for b in redo:  # a foundation origin the grid did not cover: forecast here, loading the model like the serial run
         results[b] = engine.forecast_branch(ctx, b, metas.get(b, BranchMeta()), pools, cold=cold, target=target,
                                             frame=frames[b])  # fmt: skip
+    t2 = time.perf_counter()
     last_run.clear()
-    last_run.update(workers=workers, origins=len(origins), branches=len(ids), redone=len(redo))
+    last_run.update(workers=workers, origins=len(origins), branches=len(ids), redone=len(redo),
+                    prefit_s=round(t1 - t0), **phases, branches_s=round(t2 - t1))  # fmt: skip
     return [results[b] for b in ids]
 
 

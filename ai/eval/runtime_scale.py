@@ -96,7 +96,7 @@ def main() -> None:
     served = Counter(b.get("model") for b in res.get("branches", []) if b.get("status") != "excluded")
     with_intervals = sum(bool((b.get("intervals") or {}).get("accepted")) for b in res.get("branches", []))
     print(f"status {out.status}; wall time {wall:.0f} s ({wall / a.branches:.2f} s per branch); {peak_memory()}")
-    print(f"output_hash {res.get('output_hash')}")
+    print(f"output_hash {res.get('output_hash')}; parallel {parallel.last_run or 'not used'}")
     print(f"points {len(res.get('points', []))}; branches with intervals {with_intervals}; served {dict(served)}")
     for w in out.warnings[:5]:
         print("warning:", w[:160])

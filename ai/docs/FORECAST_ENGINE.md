@@ -311,7 +311,7 @@ closed weekday.
   the foundation models in the parent, loaded once per run and never in a worker. Each worker then runs the same
   `forecast_branch` with those fits and the run's switches. A foundation origin a worker was not given is redone in
   the parent. The published result is the serial run's, field for field (test); not in the config hash. Runs with
-  fewer than 8 branches stay serial. `auto`: one core left to the parent, 3 GB for the parent, 0.75 GB per worker,
+  fewer than 8 branches stay serial. `auto`: one core left to the parent, 3 GB for the parent, 0.5 GB per worker (about 0.3 GB measured),
   within the container's memory limit.
 - **A failing branch** (any run): an unexpected error in one branch excludes it with the reason `forecast failed: ...`
   and a warning; the other branches finish. Every branch failing fails the engine.
