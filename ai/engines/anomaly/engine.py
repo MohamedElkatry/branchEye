@@ -39,7 +39,7 @@ from contracts.common import Period, Scope
 from contracts.signals import Signal
 from data import calendar as cal
 from engines.base import Engine, EngineOutput, RunContext
-from engines.forecast.calendar_features import HIJRI_COUNTRIES
+from engines.forecast.calendar_features import EID_GROUPS
 from engines.forecast.closures import branch_meta
 
 ENABLED = os.environ.get("BE_INSIGHTS_ANOMALY", "1").strip() != "0"
@@ -73,10 +73,9 @@ def served_forecasts(published: Iterable[Mapping[str, Any]]) -> dict[tuple[str, 
     return out
 
 
-EID_DAYS = range(0, 8)  # the eve (0) and days 1 to 7
-# Hijri calendars for the anomaly calendar days: the forecast's countries plus the other Gulf states and Jordan
-# (Umm al-Qura dates; a country's own moon sightings are not in data/calendar.py, only Saudi Arabia's)
-HIJRI = HIJRI_COUNTRIES | {"KW", "QA", "BH", "OM", "JO"}
+# the eve (0) and days 1 to 7: the forecast's Eid groups, from one definition
+EID_DAYS = range(min(r.start for r in EID_GROUPS.values()), max(r.stop for r in EID_GROUPS.values()))
+HIJRI = cal.HIJRI_HOLIDAY_COUNTRIES
 OUTAGE_SHARE = 0.2  # a calendar day below this share of the usual level is still reported (a POS outage on Eid)
 MIN_RAMADAN_WEEKDAYS = 2  # Ramadan days are compared with earlier Ramadan days of the same weekday, at least this many
 
@@ -86,31 +85,30 @@ def calendar_info(
 ) -> tuple[set[pd.Timestamp], set[pd.Timestamp]]:
     """(calendar days, Ramadan days) for a branch in `country`, as known at `as_of` (module doc). Built only for
     Saudi Arabia and Hijri countries; Saudi moon-sighting overrides apply to Saudi branches only."""
-    if country != "SA" and country not in HIJRI:
+    if country not in HIJRI:  # Saudi Arabia is one of them
         return set(), set()
     c = cal.build_calendar(start, end, country, as_of=as_of, overrides=cal.OVERRIDES if country == "SA" else None)
     skip = pd.Series(False, index=c.index)
-    ramadan = pd.Series(False, index=c.index)
     if country == "SA":
         skip |= c["founding_day"].astype(bool) | c["national_day"].astype(bool)
-    if country in HIJRI:
-        eid = c["eid_fitr_day"].fillna(c["eid_adha_day"])
-        skip |= eid.isin(list(EID_DAYS)).fillna(False).astype(bool)
-        skip |= (c["ramadan_day"] == 1).fillna(False).astype(bool)
-        ramadan = c["ramadan_day"].notna()
+    eid = c["eid_fitr_day"].fillna(c["eid_adha_day"])
+    skip |= eid.isin(list(EID_DAYS)).fillna(False).astype(bool)
+    skip |= (c["ramadan_day"] == 1).fillna(False).astype(bool)
+    ramadan = c["ramadan_day"].notna()
     return set(c.index[skip.to_numpy()]), set(c.index[ramadan.to_numpy()])
+
+
+def with_holidays(days: set[pd.Timestamp], holidays: Iterable[date]) -> set[pd.Timestamp]:
+    """A branch's calendar days: its country's (calendar_info) plus its own declared holidays."""
+    return days | {pd.Timestamp(h) for h in holidays}
 
 
 def calendar_days(
     start: date, end: date, country: str | None, holidays: Iterable[date], as_of: date
 ) -> set[pd.Timestamp]:
-    """The calendar days for a branch: its declared holidays plus calendar_info's."""
-    return {pd.Timestamp(h) for h in holidays if start <= h <= end} | calendar_info(start, end, country, as_of)[0]
-
-
-def _weekday_median(values: pd.Series, need: int) -> pd.Series:
-    past = pd.concat([values.shift(7 * k) for k in range(1, SAME_WEEKDAYS + 1)], axis=1)
-    return past.median(axis=1).where(past.notna().sum(axis=1) >= need)
+    """The calendar days for a branch between start and end, as known at as_of."""
+    inside = [h for h in holidays if start <= h <= end]
+    return with_holidays(calendar_info(start, end, country, as_of)[0], inside)
 
 
 def _rolling_mad(values: pd.Series, centre: pd.Series) -> pd.Series:
@@ -141,9 +139,17 @@ def score_branch(
     actual = d["net_sales"].where(trading)
     cal_day, ram = d.index.isin(list(calendar)), d.index.isin(list(ramadan))
     base = actual.where(~cal_day)
-    median = _weekday_median(base.where(ram), MIN_RAMADAN_WEEKDAYS).where(
-        ram, _weekday_median(base.where(~ram), MIN_SAME_WEEKDAYS)
-    )
+    # the same weekday over the previous weeks, once; each day compares only with days of its own regime
+    shifts = range(1, SAME_WEEKDAYS + 1)
+    past = pd.concat([base.shift(7 * k) for k in shifts], axis=1).to_numpy(dtype=float)
+    past_ram = pd.concat([pd.Series(ram, index=d.index).shift(7 * k, fill_value=False) for k in shifts], axis=1)
+    same = past_ram.to_numpy(dtype=bool) == ram[:, None]
+    own = np.where(same, past, np.nan)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)  # no value of its regime yet: NaN, as wanted
+        med = np.nanmedian(own, axis=1)
+    need = np.where(ram, MIN_RAMADAN_WEEKDAYS, MIN_SAME_WEEKDAYS)
+    median = pd.Series(np.where(np.isfinite(own).sum(axis=1) >= need, med, np.nan), index=d.index)
     forecast = pd.Series(served, dtype=float).reindex(d.index)
     expected = forecast.where(forecast.notna(), median)
     resid = actual - expected
@@ -151,7 +157,7 @@ def score_branch(
     centre = prior.rolling(SCALE_DAYS, min_periods=MIN_HISTORY_DAYS).median()
     scale = _rolling_mad(prior, centre)
     z = MAD_TO_SIGMA * (resid - centre) / scale.where(scale > 0)
-    outage = pd.Series(cal_day, index=d.index) & (actual < OUTAGE_SHARE * expected)
+    outage = cal_day & (actual < OUTAGE_SHARE * expected).to_numpy()
     z = z.where(~cal_day | outage)
     return pd.DataFrame(
         {
@@ -224,8 +230,8 @@ class AnomalyEngine(Engine):
                                     "days are scored like other days")  # fmt: skip
                     by_country[country] = (set(), set())
             skip, ramadan = by_country[country]
-            holidays = {pd.Timestamp(h) for h in (meta.holidays if meta is not None else ())}
-            scored = score_branch(g, closed, served.get(branch, {}), calendar=skip | holidays, ramadan=ramadan)
+            calendar = with_holidays(skip, meta.holidays if meta is not None else ())
+            scored = score_branch(g, closed, served.get(branch, {}), calendar=calendar, ramadan=ramadan)
             for e in events(scored, since):
                 signals.append(self._signal(ctx, branch, e))
         return EngineOutput(signals=signals, warnings=warnings)

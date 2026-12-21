@@ -16,13 +16,7 @@ from contracts.common import Period, Scope
 from contracts.signals import Signal
 
 
-@pytest.fixture(scope="module")
-def snapshot():
-    """The in-repo synthetic tenant with all 13 tables (tests/synthetic_tenant.py), so CI runs these tests: the
-    coffee_chain demo data is git-ignored."""
-    from tests.synthetic_tenant import snapshot as synthetic
-
-    return synthetic()
+from tests.synthetic_tenant import synthetic_snapshot  # noqa: E402, F401 (the `snapshot` fixture: in-repo data)
 
 
 def _sig(kind: str, **kw) -> Signal:

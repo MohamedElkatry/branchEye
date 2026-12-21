@@ -123,8 +123,9 @@ LABELLED = {
 def render(key: str, params: dict[str, Any], lang: str = "en") -> str:
     """The text for `key` in `lang`, with the insight's params filled in as given (never recomputed); a coded param
     (LABELLED) is shown as its label in that language."""
-    shown = {
-        k: MESSAGES[f"{LABELLED[k]}.{v}"][lang] if k in LABELLED and f"{LABELLED[k]}.{v}" in MESSAGES else v
-        for k, v in params.items()
-    }
-    return MESSAGES[key][lang].format(**shown)
+
+    def shown(k: str, v: Any) -> Any:
+        label = MESSAGES.get(f"{LABELLED[k]}.{v}") if k in LABELLED else None
+        return label[lang] if label else v
+
+    return MESSAGES[key][lang].format(**{k: shown(k, v) for k, v in params.items()})

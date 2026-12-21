@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 from datetime import date
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -14,13 +15,7 @@ from data.marts import Marts
 from data.quality import run_quality
 
 
-@pytest.fixture(scope="module")
-def snapshot():
-    """The in-repo synthetic tenant with all 13 tables (tests/synthetic_tenant.py), so CI runs these tests: the
-    coffee_chain demo data is git-ignored."""
-    from tests.synthetic_tenant import snapshot as synthetic
-
-    return synthetic()
+from tests.synthetic_tenant import synthetic_snapshot  # noqa: E402, F401 (the `snapshot` fixture: in-repo data)
 
 
 def _with(snapshot, **tables):
@@ -144,8 +139,6 @@ def test_no_unusual_day_without_a_positive_expected_value() -> None:
 
 # ---------------------------------------------------------------- code review (high) of 0e7b6f3..7ac939d
 def test_a_product_dominating_its_branch_is_compared_with_the_rest_of_the_branch() -> None:
-    from engines.base import RunContext
-    from engines.product_performance import engine as pp
     from tests.test_product_performance import DAYS, _run
 
     from contracts.data import Capabilities
@@ -154,8 +147,6 @@ def test_a_product_dominating_its_branch_is_compared_with_the_rest_of_the_branch
 
     tables = {k: (v.copy() if v is not None else v) for k, v in multi_pos.load_tables(DAYS).items()}
     s = tables["sales-lines"]
-    import numpy as np
-
     rng = np.random.default_rng(9)
     ruh = s["branch_id"] == "fdx:RUH-01"
     s = s[~(ruh & s["product_id"].isin(["fdx:P2", "fdx:P3"]) & (rng.random(len(s)) > 0.15))]  # P1 ~ 80% of units
@@ -170,7 +161,6 @@ def test_a_product_dominating_its_branch_is_compared_with_the_rest_of_the_branch
     assert [(d.scope.branch_id, d.scope.product_id) for d in out.signals if d.type == "product_decline"] == [
         ("fdx:RUH-01", "fdx:P1")
     ]
-    assert RunContext and pp
 
 
 def test_a_broken_calendar_table_is_a_warning_not_a_failed_engine(monkeypatch) -> None:
@@ -189,8 +179,6 @@ def test_a_broken_calendar_table_is_a_warning_not_a_failed_engine(monkeypatch) -
 
 def test_ramadan_is_its_own_regime_not_a_month_of_drops() -> None:
     """Sales 35% lower all Ramadan (11 Mar to 9 Apr 2024): no day of it is reported as unusual."""
-    import numpy as np
-
     from engines.anomaly.engine import calendar_info, events, score_branch
 
     days = pd.date_range("2023-11-01", "2024-05-31")

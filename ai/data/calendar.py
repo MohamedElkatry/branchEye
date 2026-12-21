@@ -36,7 +36,10 @@ from hijridate import Gregorian, Hijri
 
 TABLES = Path(__file__).resolve().parent / "calendars"
 MONTH_STARTS = TABLES / "sa_month_starts.csv"
-OVERRIDES = TABLES / "sa_overrides.csv"
+OVERRIDES = TABLES / "sa_overrides.csv"  # Saudi moon sightings: apply to Saudi branches only
+# Countries whose Islamic holidays follow the Hijri calendar closely enough to use Umm al-Qura dates here (their own
+# moon sightings are not in this module; only Saudi Arabia's are, in OVERRIDES)
+HIJRI_HOLIDAY_COUNTRIES = frozenset({"SA", "AE", "EG", "KW", "QA", "BH", "OM", "JO"})
 SCHOOL_HOLIDAYS = TABLES / "sa_school_holidays.csv"
 RIYADH_SEASON = TABLES / "sa_riyadh_season.csv"
 

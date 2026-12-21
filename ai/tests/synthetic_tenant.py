@@ -14,6 +14,7 @@ from functools import lru_cache
 
 import numpy as np
 import pandas as pd
+import pytest
 
 START = pd.Timestamp("2024-01-01")
 DAYS = 120
@@ -146,6 +147,13 @@ def tables() -> dict[str, pd.DataFrame]:
         "waste": pd.DataFrame(waste),
         "bom": pd.DataFrame([{"product_id": p, "item_id": i, "qty_per_unit": q, "unit": u} for p, i, q, u in BOM]),
     }
+
+
+@pytest.fixture(scope="module", name="snapshot")
+def synthetic_snapshot():
+    """Overrides conftest's `snapshot` (the git-ignored coffee_chain demo) in the module that imports it, so CI runs
+    that module's tests: `from tests.synthetic_tenant import synthetic_snapshot  # noqa: F401`."""
+    return snapshot()
 
 
 def snapshot():

@@ -6,9 +6,9 @@ Per branch, over its last WINDOW_DAYS complete days (up to the day its data is f
 - product_decline: units per trading day fell by DECLINE_PCT% or more AND at least RELATIVE_POINTS points more than
   the rest of the branch's units per trading day did over the same windows (the product itself left out, so a
   product that dominates its branch is still compared fairly; a branch selling only that product falls back to the
-  DECLINE_PCT rule), for a
-  product that sold at least MIN_PRIOR_QTY units in the earlier window and was on sale for the whole of it (a
-  product launched inside it is not compared). A branch-wide fall (Ramadan, summer) is not a product decline. observed = units in the last window; expected = the earlier rate x the last window's trading days.
+  DECLINE_PCT rule), for a product that sold at least MIN_PRIOR_QTY units in the earlier window and was on sale for
+  the whole of it (a product launched inside it is not compared). A branch-wide fall (Ramadan, summer) is not a
+  product decline. observed = units in the last window; expected = the earlier rate x the last window's trading days.
 - menu class (Kasavana-Smith) in each window: popularity is high when the product's share of units is at least 70%
   of an equal share (0.7 / number of products sold); margin is high when its unit contribution margin (net sales -
   cost, per unit) is at least the unit-weighted average of the products with a known cost. Classes: star (high,
@@ -34,6 +34,11 @@ MIN_PRIOR_QTY = 20.0
 DECLINE_PCT = 30.0
 RELATIVE_POINTS = 15.0  # the product must fall this many points more than its branch
 POPULARITY_FACTOR = 0.7  # Kasavana & Smith (1982)
+
+
+def rate_change(now: float, before: float, days_now: int, days_before: int) -> float | None:
+    """% change in units per trading day between two windows; None when nothing sold in the earlier one."""
+    return (now / days_now / (before / days_before) - 1) * 100 if before > 0 else None
 
 
 def menu_classes(frame: pd.DataFrame) -> pd.Series:
@@ -87,33 +92,35 @@ class ProductPerformanceEngine(Engine):
             units = {w: float(windows[w]["qty"].sum()) for w in (last, prior)}
             if units[prior] <= 0:
                 continue
-            branch_change = (units[last] / trading[last] / (units[prior] / trading[prior]) - 1) * 100
+
+            days = (trading[last], trading[prior])
+            branch_change = rate_change(units[last], units[prior], *days) or 0.0  # units[prior] > 0: never None
             for product in windows[prior].index:  # only a product sold earlier can decline or change class
                 if first.get(product, end) > prior[0]:  # launched inside the earlier window: nothing to compare
                     continue
-                before = windows[prior].loc[product]
-                if before["qty"] < MIN_PRIOR_QTY:
+                before_qty = float(windows[prior].loc[product, "qty"])
+                if before_qty < MIN_PRIOR_QTY:
                     continue
                 now_qty = float(windows[last]["qty"].get(product, 0.0))
-                expected = float(before["qty"]) / trading[prior] * trading[last]
+                expected = before_qty / trading[prior] * trading[last]
                 change = (now_qty - expected) / expected * 100
                 cls_now, cls_before = classes[last].get(product), classes[prior].get(product)
                 # no sales at all now: no class can be set from the last window, so the earlier one stands
                 cls_shown = cls_now if now_qty > 0 else cls_before
                 scope = Scope(branch_id=branch, product_id=str(product))
-                rest_before, rest_now = units[prior] - float(before["qty"]), units[last] - now_qty
-                rest_change = (
-                    (rest_now / trading[last] / (rest_before / trading[prior]) - 1) * 100 if rest_before > 0 else None
+                rest_change = (  # the rest of the branch, the product left out; only needed past the bar
+                    rate_change(units[last] - now_qty, units[prior] - before_qty, *days)
+                    if change <= -DECLINE_PCT
+                    else None
                 )
-                relative_ok = rest_change is None or change - rest_change <= -RELATIVE_POINTS
-                if change <= -DECLINE_PCT and relative_ok:
+                if change <= -DECLINE_PCT and (rest_change is None or change - rest_change <= -RELATIVE_POINTS):
                     signals.append(
                         self._signal(ctx, "product_decline", scope, last, now_qty, expected,
                                      {"pct_change": round(change, 1), "branch_pct_change": round(branch_change, 1),
                                       "rest_of_branch_pct_change": None if rest_change is None
                                       else round(rest_change, 1),
                                       "share_now": round(now_qty / units[last], 4) if units[last] else 0.0,
-                                      "share_before": round(float(before["qty"]) / units[prior], 4),
+                                      "share_before": round(before_qty / units[prior], 4),
                                       "menu_class": cls_shown,
                                       "menu_class_before": cls_before, "window_days": WINDOW_DAYS})
                     )  # fmt: skip
