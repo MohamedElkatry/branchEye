@@ -29,6 +29,18 @@ KEYS = {
     "orders": ["order_id"],
     "items": ["item_id"],
     "suppliers": ["supplier_id"],
+    # natural keys (Phase 1 item 6): one row per key, or totals are counted twice
+    "labour-hours": ["business_date", "branch_id", "hour"],
+    "purchases": ["po_number", "item_id"],
+    "stock-counts": ["count_date", "branch_id", "item_id"],
+    "item-prices": ["item_id", "supplier_id", "effective_from"],
+    "bom": ["product_id", "item_id"],
+}
+# Tables where two real rows can share the natural key (split invoices; two waste entries for the same item, reason
+# and day): a duplicate is a warning, since the rows are summed, not a block.
+WARN_KEYS = {
+    "expenses": ["month", "branch_id", "account_code"],
+    "waste": ["waste_date", "branch_id", "item_id", "reason"],
 }
 
 
@@ -115,14 +127,16 @@ def check_table(name: str, df: pd.DataFrame, report: QualityReport, sample: int 
         except ValidationError as e:
             report.errors.append(f"{name}: row fails contract: {e.errors()[0]['msg']} ({e.errors()[0]['loc']})")
             break
-    for key in [KEYS.get(name)] if KEYS.get(name) else []:
-        dups = int(df.duplicated(subset=key).sum())
-        if dups:
-            report.errors.append(
-                f"{name}: {dups} duplicate keys on {key}. IDs must be unique across the whole "
-                f"tenant; with several POS systems, prefix them with the source "
-                f"(e.g. 'foodics:1001')"
-            )
+    if (key := KEYS.get(name)) and (dups := int(df.duplicated(subset=key).sum())):
+        hint = (
+            "IDs must be unique across the whole tenant; with several POS systems, prefix them with the source "
+            "(e.g. 'foodics:1001')"
+            if len(key) == 1
+            else "one row per key, or its totals are counted twice"
+        )
+        report.errors.append(f"{name}: {dups} duplicate keys on {key}. {hint}")
+    if (key := WARN_KEYS.get(name)) and (dups := int(df.duplicated(subset=key).sum())):
+        report.warnings.append(f"{name}: {dups} duplicate keys on {key}: summed as separate rows; check they are real")
 
 
 def check_sales_coverage(sales: pd.DataFrame, report: QualityReport) -> None:
@@ -208,7 +222,11 @@ def check_business_rules(t: dict[str, pd.DataFrame], report: QualityReport) -> N
         h = sales[["branch_id", "time"]].merge(branches[["branch_id", "opens", "closes"]].dropna(), on="branch_id")
         if not h.empty:
             hhmm = h["time"].astype(str).str[:5]
-            n = int(((hhmm < h["opens"].astype(str).str[:5]) | (hhmm > h["closes"].astype(str).str[:5])).sum())
+            opens, closes = h["opens"].astype(str).str[:5], h["closes"].astype(str).str[:5]
+            # a branch open past midnight (closes before it opens) is open from `opens` OR up to `closes`
+            overnight = closes < opens
+            outside = (~overnight & ((hhmm < opens) | (hhmm > closes))) | (overnight & (hhmm < opens) & (hhmm > closes))
+            n = int(outside.sum())
             report.record("sales inside opening hours", n == 0, f"{n} lines outside opening hours")
     negatives = {
         name: int((df[col] < 0).sum())
