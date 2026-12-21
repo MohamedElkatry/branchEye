@@ -293,6 +293,11 @@ Storage rules:
   same id for the same finding. **Upsert by id**; do not create duplicates.
 - Insight text is not stored. An insight has a `title_key` (an i18n key) and `params` (numbers). The frontend renders
   Arabic or English from the key, so numbers are never re-typed by hand or by the LLM.
+  - **Ids in params are shown as names:** `branch_id` and `product_id` in `params` are ids; the screen shows the
+    branch's and the product's name in their place (from your branch and product lists), never the raw id.
+  - **Codes in params are shown as labels:** a menu class (`menu_class`, `from_class`, `to_class`: `star`,
+    `plowhorse`, `puzzle`, `dog`) is shown with the label key `menu_class.<code>` in the user's language. The Arabic
+    and English texts of every key are in `ai/connect/i18n.py`.
 - `GET` must support `branch_id` and period filters, and **must only return branches the caller may see**.
 - Users will be able to *apply* or *dismiss* an insight. Please store that feedback (`insight_id, user_id, action,
   reason, timestamp`) and expose it at `GET /ai/data/insight-feedback` (we will add it to the contract in Phase 3).

@@ -194,3 +194,27 @@ def test_planted_events_become_published_insights(tmp_path) -> None:
     keys = [i["title_key"] for i in doc["items"]]
     assert keys.count("insight.unusual_day.drop") + keys.count("insight.unusual_day.spike") >= 7
     assert "alerts" not in spy.posted and "products" not in spy.posted
+
+
+# ---------------------------------------------------------------- menu class labels, not codes (review of 0e7b6f3)
+@pytest.mark.parametrize("code", ["star", "plowhorse", "puzzle", "dog"])
+def test_every_menu_class_has_an_arabic_and_english_label(code) -> None:
+    label = i18n.MESSAGES[f"menu_class.{code}"]
+    assert any("؀" <= ch <= "ۿ" for ch in label["ar"]) and label["en"].strip()
+
+
+def test_a_class_change_renders_the_class_labels_not_the_codes() -> None:
+    sig = _sig(
+        "product_class_change",
+        scope=Scope(branch_id="b1", product_id="p1"),
+        metric="qty",
+        observed=30.0,
+        expected=100.0,
+        details={"from": "star", "to": "plowhorse", "window_days": 28},
+    )
+    (ins,) = ib.build_insights([sig])
+    assert ins.params["from_class"] == "star"  # params keep the code; the text shows the label
+    ar, en = i18n.render(ins.title_key, ins.params, "ar"), i18n.render(ins.title_key, ins.params, "en")
+    assert i18n.MESSAGES["menu_class.star"]["ar"] in ar and i18n.MESSAGES["menu_class.plowhorse"]["ar"] in ar
+    assert not any(code in ar for code in ("star", "plowhorse", "puzzle", "dog"))
+    assert "Star" in en and "Plowhorse" in en

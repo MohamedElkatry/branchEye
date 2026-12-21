@@ -4,6 +4,10 @@ An insight carries a `title_key` and `params` (every number from an engine); rec
 params["recommendation_key"]. The frontend renders the text from these keys (DOTNET_INTEGRATION.md §4: insight text
 is not stored), so this catalog is the reference copy for the frontend and the assistant. `render` fills a text for
 tests and the agent; numbers are never retyped. Placeholders must be params of the insight (tests/test_insights_m3.py).
+
+Params that are codes are shown as labels, never as the code: a menu class (params in LABELLED, values star /
+plowhorse / puzzle / dog) is rendered from the key `menu_class.<code>`. `branch_id` and `product_id` are ids: the
+screens show the branch and product names in their place (DOTNET_INTEGRATION.md §4).
 """
 
 from __future__ import annotations
@@ -11,6 +15,11 @@ from __future__ import annotations
 from typing import Any
 
 MESSAGES: dict[str, dict[str, str]] = {
+    # menu class labels (Kasavana-Smith), shown in place of the codes
+    "menu_class.star": {"en": "Star", "ar": "نجم"},
+    "menu_class.plowhorse": {"en": "Plowhorse", "ar": "حصان عمل"},
+    "menu_class.puzzle": {"en": "Puzzle", "ar": "لغز"},
+    "menu_class.dog": {"en": "Dog", "ar": "منتج ضعيف"},
     # unusual days (anomaly engine)
     "insight.unusual_day.drop": {
         "en": "Sales at branch {branch_id} were unusually low from {start} to {end}: {observed} against an expected "
@@ -104,6 +113,18 @@ MESSAGES: dict[str, dict[str, str]] = {
 }
 
 
+LABELLED = {
+    "menu_class": "menu_class",
+    "from_class": "menu_class",
+    "to_class": "menu_class",
+}  # param -> label key prefix
+
+
 def render(key: str, params: dict[str, Any], lang: str = "en") -> str:
-    """The text for `key` in `lang`, with the insight's params filled in as given (never recomputed)."""
-    return MESSAGES[key][lang].format(**params)
+    """The text for `key` in `lang`, with the insight's params filled in as given (never recomputed); a coded param
+    (LABELLED) is shown as its label in that language."""
+    shown = {
+        k: MESSAGES[f"{LABELLED[k]}.{v}"][lang] if k in LABELLED and f"{LABELLED[k]}.{v}" in MESSAGES else v
+        for k, v in params.items()
+    }
+    return MESSAGES[key][lang].format(**shown)
