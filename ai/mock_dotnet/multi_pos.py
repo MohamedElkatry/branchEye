@@ -129,9 +129,10 @@ ITEMS = [
 ]
 
 
-def capabilities() -> dict:
-    until = (START + pd.Timedelta(days=DAYS - 1)).date().isoformat()
-    dxb_until = (START + pd.Timedelta(days=DAYS - 1 - DUBAI_LAG)).date().isoformat()
+def capabilities(days: int = DAYS) -> dict:
+    """`days`: the length of the generated history (load_tables); tests use a longer one (the insights' history)."""
+    until = (START + pd.Timedelta(days=days - 1)).date().isoformat()
+    dxb_until = (START + pd.Timedelta(days=days - 1 - DUBAI_LAG)).date().isoformat()
     return {
         "tenant_id": TENANT_ID,
         "data_origin": "demo",
@@ -173,8 +174,9 @@ def capabilities() -> dict:
     }
 
 
-@lru_cache(maxsize=1)
-def load_tables() -> dict[str, pd.DataFrame]:
+@lru_cache(maxsize=2)
+def load_tables(n_days: int = DAYS) -> dict[str, pd.DataFrame]:
+    """The tenant's tables over `n_days` days from START (the mock serves DAYS; tests may ask for more)."""
     rng = np.random.default_rng(11)
     menu = {"fdx": ["fdx:P1", "fdx:P2", "fdx:P3"], "sq": ["sq:9001", "sq:9002"]}
     price = {p["product_id"]: p["list_price"] for p in PRODUCTS}
@@ -182,7 +184,7 @@ def load_tables() -> dict[str, pd.DataFrame]:
     n = 0
     for b in BRANCHES:
         prefix = b["branch_id"].split(":")[0]
-        days = DAYS - (DUBAI_LAG if prefix == "sq" else 0)
+        days = n_days - (DUBAI_LAG if prefix == "sq" else 0)
         base = {"fdx:RUH-01": 55, "fdx:JED-02": 40, "sq:DXB-07": 35}[b["branch_id"]]
         for d in range(days):
             day = START + pd.Timedelta(days=d)
