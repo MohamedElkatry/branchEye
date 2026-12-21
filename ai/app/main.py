@@ -102,7 +102,7 @@ def run_engines(body: RunRequest, settings: Settings = Depends(get_settings)) ->
         "snapshot_id": report.snapshot_id,
         "order": report.order,
         "status": report.status,
-        "outcome": report.outcome,
+        "outcome": "nothing_to_do" if settings.outcome_nothing_to_do and report.nothing_to_do else report.outcome,
         "quality_errors": snap.quality.errors,
         "quality_warnings": snap.quality.warnings,
         "quality_checks": snap.quality.checks,

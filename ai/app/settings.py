@@ -35,6 +35,9 @@ class Settings(BaseSettings):
     # POST /internal/runs answers 503 when an engine that would run lacks its packages (see app/readiness.py).
     # Off until the .NET developer confirms the new status code (ai/docs/dotnet/CONTRACTS_CHANGELOG.md, C-001).
     refuse_runs_when_not_ready: bool = False
+    # Run outcome "nothing_to_do" when every engine skipped (today that reads "completed"). Off until the .NET
+    # developer confirms the new value (CONTRACTS_CHANGELOG.md, C-010; Phase 1 item 11, D-P4).
+    outcome_nothing_to_do: bool = False
 
     @model_validator(mode="after")
     def _no_default_secrets_in_prod(self) -> "Settings":

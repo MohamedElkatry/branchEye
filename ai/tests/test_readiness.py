@@ -235,3 +235,17 @@ def test_any_import_failure_is_a_missing_dependency_not_a_silent_fallback():
     with pytest.raises(MissingDependencyError, match="installed but cannot load: ValueError: numpy.dtype size changed"):
         with requires_package("statsmodels"):
             raise ValueError("numpy.dtype size changed, may indicate binary incompatibility")
+
+
+# ---------------------------------------------------------------- C-010: every engine skipped (Phase 1 item 11)
+def test_every_engine_skipped_is_nothing_to_do_on_the_report(snapshot):
+    report = Orchestrator([_engine("e0", "skipped"), _engine("e1", "skipped")]).run(snapshot)
+    assert report.nothing_to_do and report.outcome == "completed"  # the published value waits for .NET (C-010)
+    assert not Orchestrator([_engine("e0", "completed"), _engine("e1", "skipped")]).run(snapshot).nothing_to_do
+
+
+@pytest.mark.parametrize(("flag", "outcome"), [(False, "completed"), (True, "nothing_to_do")])
+def test_run_outcome_nothing_to_do_only_behind_its_flag(api, monkeypatch, flag, outcome):
+    monkeypatch.setattr(service, "all_engines", lambda: [_engine("e0", "skipped")])
+    r = api(outcome_nothing_to_do=flag).post("/internal/runs", headers=KEY, json={"tenant_id": "demo-coffee-chain"})
+    assert r.status_code == 200 and r.json()["outcome"] == outcome

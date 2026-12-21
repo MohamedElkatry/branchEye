@@ -71,7 +71,9 @@ def test_an_overnight_branch_does_not_flag_every_late_line() -> None:
 def test_an_item_price_before_its_first_row_is_unknown_not_back_filled() -> None:
     from data.marts import item_price_wide
 
-    prices = pd.DataFrame({"item_id": ["i"], "supplier_id": ["s"], "effective_from": ["2026-01-03"], "unit_cost": [2.0]})
+    prices = pd.DataFrame(
+        {"item_id": ["i"], "supplier_id": ["s"], "effective_from": ["2026-01-03"], "unit_cost": [2.0]}
+    )
     wide = item_price_wide(prices, pd.date_range("2026-01-01", "2026-01-04"))
     assert wide["i"].isna().tolist() == [True, True, False, False]
 
@@ -82,7 +84,11 @@ def test_a_product_cost_is_unknown_when_its_recipe_or_its_own_cost_is() -> None:
     days = pd.date_range("2026-01-01", "2026-01-02")
     products = pd.DataFrame({"product_id": ["latte", "tea", "cake"], "unit_cost": [None, None, None]})
     bom = pd.DataFrame(
-        {"product_id": ["latte", "latte", "tea"], "item_id": ["milk", "beans", "leaves"], "qty_per_unit": [0.2, 0.02, 0.01]}
+        {
+            "product_id": ["latte", "latte", "tea"],
+            "item_id": ["milk", "beans", "leaves"],
+            "qty_per_unit": [0.2, 0.02, 0.01],
+        }
     )
     prices = pd.DataFrame({"milk": [1.0, 1.0], "beans": [20.0, 20.0], "leaves": [None, 50.0]}, index=days)
     cost = product_cost_wide(products, days, bom, prices)

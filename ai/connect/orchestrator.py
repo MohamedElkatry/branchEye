@@ -44,6 +44,13 @@ class RunReport:
             return "completed"
         return "partial" if "completed" in statuses else "failed"
 
+    @property
+    def nothing_to_do(self) -> bool:
+        """No engine failed and none completed (every one skipped, e.g. no sales capability). Published as the
+        outcome `nothing_to_do` only with BE_OUTCOME_NOTHING_TO_DO, until .NET confirms it (C-010, D-P4)."""
+        statuses = set(self.status.values())
+        return not self.quality_blocked and bool(statuses) and not statuses & {"failed", "completed"}
+
 
 class UnknownEngine(ValueError):
     pass

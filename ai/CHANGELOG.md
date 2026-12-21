@@ -4,6 +4,20 @@ Changes to `.NET`-facing contracts are recorded separately in `docs/dotnet/CONTR
 
 ## Unreleased (branch `ai/main`)
 
+### Phase 1 correctness (docs/plans/PHASE_1.md items 5, 6, 7, 11), before the insights that read the marts
+- **Item 5, unknown is never zero (F-04):** item prices are forward-filled only; a product with no cost and no
+  recipe, or a recipe with an unpriced ingredient, has an unknown cost (NaN), never 0. `cost_coverage` and
+  `price_coverage` (share of net sales) on `branch_daily` and `branch_month`; below 95% known cost (D-P1) COGS and
+  every margin are hidden. Metrics drop NaN, so nothing unknown is published; demo tenants are unchanged.
+- **Item 6, duplicate keys (F-09):** natural keys checked on the 7 unchecked tables. Labour-hours, purchases,
+  stock-counts, item-prices and bom block the run; expenses and waste warn (two real rows can share the key).
+  A branch open past midnight no longer flags its late lines. Negative quantities stay a warning (D-P2).
+- **Item 7, is_final (F-10):** `is_final` on every day and month, from the source's `data_until`, else the branch's
+  last sale. A month with no expense rows has unknown opex, labour cost and operating profit, not 0.
+- **Item 11, C-010:** the run outcome `nothing_to_do` (every engine skipped) behind `BE_OUTCOME_NOTHING_TO_DO`,
+  off until .NET confirms. The refuse-runs scoping in item 11 changes C-001's promise (no .NET call before a
+  refusal), so it waits for that decision.
+
 ### Parallel branches inside one forecast job (`BE_FORECAST_WORKERS`, on by default)
 - **On by default (Mohamed, 21 Dec 2026):** `BE_FORECAST_WORKERS` defaults to `auto`; `1` turns it back to serial.
   Tested from a thread-pool thread, as the API runs engines. The test suite pins serial (`tests/conftest.py`).
