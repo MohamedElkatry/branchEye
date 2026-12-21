@@ -133,7 +133,8 @@ def _coverage_sums(sales: pd.DataFrame) -> pd.DataFrame:
     """Per sales line: its net amount where the cost is known / the list price is known, and the line counts,
     for cost_coverage and price_coverage (summed per day or month by the marts)."""
     known, priced = sales["line_cost"].notna(), sales["price_vs_list"].notna()
-    return sales.assign(
+    keep = ["business_date", "branch_id", "order_id", "line_id", "qty", "net_amount", "line_cost"]
+    return sales[keep].assign(  # only what the marts aggregate: not a copy of every sales column
         _known_sales=sales["net_amount"].where(known, 0.0),
         _priced_sales=sales["net_amount"].where(priced, 0.0),
         _known_lines=known.astype(int),
@@ -160,11 +161,14 @@ def _apply_coverage(d: pd.DataFrame, hide: list[str]) -> pd.DataFrame:
 
     d["cost_coverage"] = share("_known_sales", "_known_lines")
     d["price_coverage"] = share("_priced_sales", "_priced_lines")
-    low = d["cost_coverage"] < COST_COVERAGE_MIN
-    cols = [c for c in hide if c in d.columns]
-    if low.any() and cols:
-        d.loc[low, cols] = np.nan
+    d.loc[d["cost_coverage"] < COST_COVERAGE_MIN, [c for c in hide if c in d.columns]] = np.nan
     return d.drop(columns=list(COVERAGE_AGG))
+
+
+def sum_or_unknown(df: pd.DataFrame, by: str | list[str], col: str) -> pd.Series:
+    """The sum of `col` per group, NaN where any part is NaN: a total with an unknown part is unknown (rule 6)."""
+    g = df.groupby(by)[col]
+    return g.sum().where(~df[col].isna().groupby([df[k] for k in ([by] if isinstance(by, str) else by)]).any())
 
 
 # ---------------------------------------------------------------- the per-run view
@@ -254,8 +258,7 @@ class Marts:
     def complete_until(self) -> dict[str, pd.Timestamp]:
         """branch_id -> last business day its data is complete: the data_until its source reports, else the branch's
         last sale (observed, as the forecast does). Periods ending later are not final (Phase 1 item 7)."""
-        last = self.sales.groupby(self.sales["branch_id"].astype(str))["business_date"].max()
-        out = {str(b): pd.Timestamp(d) for b, d in last.items()}
+        out = {b: pd.Timestamp(d) for b, d in self.sale_span["last"].items()}
         for src in self.snap.capabilities.sources:
             # only a source that sends sales says when the sales are complete (an ERP's expenses lag on their own)
             if src.data_until is not None and (src.kind == "pos" or "sales" in src.capabilities):
@@ -263,6 +266,13 @@ class Marts:
                     if b in out:
                         out[b] = min(out[b], pd.Timestamp(src.data_until))
         return out
+
+    @cached_property
+    def sale_span(self) -> pd.DataFrame:
+        """branch_id (str) -> first and last day with sales."""
+        span = self.sales.groupby("branch_id")["business_date"].agg(first="min", last="max")
+        span.index = span.index.astype(str)
+        return span
 
     # ---- calendar and prices
     @cached_property
@@ -408,12 +418,9 @@ class Marts:
     @cached_property
     def product_daily(self) -> pd.DataFrame:
         key = ["business_date", "branch_id", "product_id"]
-        s = self.sales.assign(_unknown=self.sales["line_cost"].isna())
-        agg = s.groupby(key).agg(
-            qty=("qty", "sum"), net_sales=("net_amount", "sum"), cost=("line_cost", "sum"), _unknown=("_unknown", "max")
-        )
-        agg.loc[agg["_unknown"], "cost"] = np.nan  # one line with an unknown cost: the day's cost is unknown
-        agg = agg.drop(columns="_unknown")
+        s = self.sales[[*key, "qty", "net_amount", "line_cost"]]
+        agg = s.groupby(key).agg(qty=("qty", "sum"), net_sales=("net_amount", "sum"))
+        agg["cost"] = sum_or_unknown(s, key, "line_cost")  # one line with an unknown cost: the day's cost is unknown
         grid = self._activity_grid(self.sales[["branch_id", "product_id", "business_date"]], "product_id")
         out = grid.merge(agg.reset_index(), on=key, how="left")
         sold = out["qty"].notna()  # a grid day with no sales: a real zero cost; a sold day keeps its NaN
@@ -493,7 +500,7 @@ class Marts:
             self.complete_until
         )
         # a branch that started trading after the 1st has a partial first month: final, but not a whole month
-        first = self.sales.groupby(self.sales["branch_id"].astype(str))["business_date"].min()
+        first = self.sale_span["first"]
         m["is_complete_month"] = m["is_final"] & (months.to_timestamp() >= m["branch_id"].astype(str).map(first))
         # Untracked waste: waste_cost is unknown (NaN), while cost % and profit count it as 0, like the
         # client's own books would. Missing expenses make profit unknown: it cannot be computed without them.

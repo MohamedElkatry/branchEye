@@ -18,6 +18,8 @@ Signals only: the `alerts` result shape is not in the .NET contract yet, so noth
 from __future__ import annotations
 
 import os
+import warnings
+from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from typing import Any
 
@@ -60,9 +62,15 @@ def served_forecasts(published: Iterable[Mapping[str, Any]]) -> dict[tuple[str, 
     return out
 
 
-def _mad(x: np.ndarray) -> float:
-    x = x[np.isfinite(x)]
-    return float(np.median(np.abs(x - np.median(x)))) if len(x) else np.nan
+def _rolling_mad(values: pd.Series, centre: pd.Series) -> pd.Series:
+    """MAD of each trailing SCALE_DAYS window of `values` (NaN ignored) around that window's median `centre`, NaN
+    where the window holds fewer than MIN_HISTORY_DAYS values: rolling(...).apply(mad) without a Python call a day."""
+    x = np.concatenate([np.full(SCALE_DAYS - 1, np.nan), values.to_numpy(dtype=float)])
+    w = np.lib.stride_tricks.sliding_window_view(x, SCALE_DAYS)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)  # an all-NaN window: NaN, as wanted
+        mad = np.nanmedian(np.abs(w - centre.to_numpy(dtype=float)[:, None]), axis=1)
+    return pd.Series(np.where(np.isfinite(w).sum(axis=1) >= MIN_HISTORY_DAYS, mad, np.nan), index=values.index)
 
 
 def score_branch(daily: pd.DataFrame, closed: set[pd.Timestamp], served: Mapping[pd.Timestamp, float]) -> pd.DataFrame:
@@ -76,9 +84,9 @@ def score_branch(daily: pd.DataFrame, closed: set[pd.Timestamp], served: Mapping
     forecast = pd.Series(served, dtype=float).reindex(d.index)
     expected = forecast.where(forecast.notna(), median)
     resid = actual - expected
-    prior = resid.shift(1).rolling(SCALE_DAYS, min_periods=MIN_HISTORY_DAYS)
-    centre = prior.median()
-    scale = prior.apply(_mad, raw=True)
+    prior = resid.shift(1)
+    centre = prior.rolling(SCALE_DAYS, min_periods=MIN_HISTORY_DAYS).median()
+    scale = _rolling_mad(prior, centre)
     z = MAD_TO_SIGMA * (resid - centre) / scale.where(scale > 0)
     return pd.DataFrame(
         {
@@ -94,15 +102,9 @@ def score_branch(daily: pd.DataFrame, closed: set[pd.Timestamp], served: Mapping
 def events(scored: pd.DataFrame, since: pd.Timestamp) -> list[pd.DataFrame]:
     """Runs of consecutive flagged days with the same direction, ending on or after `since`."""
     flag = scored[(scored["z"].abs() >= Z_FLAG) & scored["final"]]
-    out: list[pd.DataFrame] = []
-    run: list[pd.Timestamp] = []
-    for day, row in flag.iterrows():
-        if run and ((day - run[-1]).days != 1 or np.sign(row["z"]) != np.sign(flag.loc[run[-1], "z"])):
-            out.append(flag.loc[run])
-            run = []
-        run.append(day)
-    if run:
-        out.append(flag.loc[run])
+    sign = np.sign(flag["z"])
+    new = (flag.index.to_series().diff() != pd.Timedelta(days=1)) | (sign != sign.shift())
+    out = [g for _, g in flag.groupby(new.cumsum().to_numpy())]
     # no positive expected value: no percentage can be stated, and a zero baseline is not a usual level to depart from
     return [e for e in out if e.index.max() >= since and e["expected"].sum() > 0]
 
@@ -120,7 +122,7 @@ class AnomalyEngine(Engine):
             return EngineOutput(status="skipped", warnings=["anomaly: off (BE_INSIGHTS_ANOMALY=0)"])
         daily = ctx.marts.branch_daily
         metas = branch_meta(ctx.snapshot)
-        served: dict[tuple[str, pd.Timestamp], float] = {}
+        served: defaultdict[str, dict[pd.Timestamp, float]] = defaultdict(dict)  # branch -> day -> point
         warnings: list[str] = []
         window_end = pd.Timestamp(ctx.snapshot.window[1])
         if ctx.results_reader is not None:
@@ -129,7 +131,8 @@ class AnomalyEngine(Engine):
                 published = ctx.results_reader.published_results(
                     "forecasts", target="net_sales", issued_from=since_issued.date().isoformat()
                 )
-                served = served_forecasts(published)
+                for (b, day), v in served_forecasts(published).items():
+                    served[b][day] = v
             except Exception as exc:  # noqa: BLE001 (no published forecasts yet: the weekday median is used)
                 warnings.append(f"anomaly: published forecasts not read ({type(exc).__name__}); weekday medians used")
         since = window_end - pd.Timedelta(days=LOOKBACK_DAYS - 1)
@@ -137,9 +140,13 @@ class AnomalyEngine(Engine):
         for branch, g in daily.groupby(daily["branch_id"].astype(str)):
             meta = metas.get(branch)
             days = pd.DatetimeIndex(g["business_date"])
-            closed = {d for d in days if meta is not None and meta.is_declared_closed(d.date())}
-            mine = {day: v for (b, day), v in served.items() if b == branch}
-            scored = score_branch(g, closed, mine)
+            closed: set[pd.Timestamp] = set()
+            if meta is not None:  # declared weekly closed days and closure dates, once per branch
+                shut = days.weekday.isin(list(meta.closed_weekdays)) | days.normalize().isin(
+                    [pd.Timestamp(d) for d in meta.closed_dates()]
+                )
+                closed = set(days[shut])
+            scored = score_branch(g, closed, served.get(branch, {}))
             for e in events(scored, since):
                 signals.append(self._signal(ctx, branch, e))
         return EngineOutput(signals=signals, warnings=warnings)
@@ -162,7 +169,7 @@ class AnomalyEngine(Engine):
                 "direction": "spike" if peak > 0 else "drop",
                 "days": len(e),
                 "peak_z": round(peak, 2),
-                "pct_vs_expected": round((observed - expected) / expected * 100, 1) if expected else None,
+                "pct_vs_expected": round((observed - expected) / expected * 100, 1),  # events() keeps expected > 0
                 "basis": "forecast" if (e["basis"] == "forecast").any() else "same_weekday_median",
             },
             input_snapshot_id=ctx.snapshot.snapshot_id,

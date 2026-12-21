@@ -220,10 +220,12 @@ def check_business_rules(t: dict[str, pd.DataFrame], report: QualityReport) -> N
         n = _orphans(sales["order_id"], orders["order_id"])
         report.record("sales-lines.order_id exists in orders", n == 0, f"{n} orphan lines")
     if branches is not None and {"opens", "closes"} <= set(branches.columns) and "time" in sales.columns:
-        h = sales[["branch_id", "time"]].merge(branches[["branch_id", "opens", "closes"]].dropna(), on="branch_id")
+        hours = branches[["branch_id", "opens", "closes"]].dropna()
+        hours = hours.assign(opens=hours["opens"].astype(str).str[:5], closes=hours["closes"].astype(str).str[:5])
+        h = sales[["branch_id", "time"]].merge(hours, on="branch_id")  # hours as text once per branch, not per line
         if not h.empty:
             hhmm = h["time"].astype(str).str[:5]
-            opens, closes = h["opens"].astype(str).str[:5], h["closes"].astype(str).str[:5]
+            opens, closes = h["opens"], h["closes"]
             # a branch open past midnight (closes before it opens) is open from `opens` OR up to `closes`
             overnight = closes < opens
             outside = (~overnight & ((hhmm < opens) | (hhmm > closes))) | (overnight & (hhmm < opens) & (hhmm > closes))

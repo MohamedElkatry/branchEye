@@ -127,95 +127,77 @@ for _c in MENU_CLASSES:
 EMITTED_KEYS["insight.branch_under_budget"] = EMITTED_KEYS["recommendation.branch_under_budget"] = _BUDGET_PARAMS
 
 
+def _from_signal(s: Signal, kind: str, title_key: str, rec_key: str, params: dict, scope: Scope,
+                 expected_impact: float | None = None) -> Insight:  # fmt: skip
+    """One insight from one signal: its period, id and confidence; the recommendation key travels in params."""
+    return Insight(
+        kind=kind,  # type: ignore[arg-type]
+        title_key=title_key,
+        params={**params, "recommendation_key": rec_key},
+        scope=scope,
+        period=s.period,
+        expected_impact=expected_impact,
+        signal_ids=[s.signal_id],
+        confidence=s.confidence,
+    )
+
+
 def rule_unusual_day(signals: list[Signal]) -> list[Insight]:
     """unusual_day (anomaly engine) -> a risk for a drop, an observation for a spike. Numbers from the signal."""
     out: list[Insight] = []
-    for s in signals:
-        if s.type != "unusual_day":
-            continue
+    for s in (s for s in signals if s.type == "unusual_day"):
         direction = s.details.get("direction", "drop")
-        out.append(
-            Insight(
-                kind="risk" if direction == "drop" else "observation",
-                title_key=f"insight.unusual_day.{direction}",
-                params={
-                    "branch_id": s.scope.branch_id,
-                    "start": s.period.start.isoformat(),
-                    "end": s.period.end.isoformat(),
-                    "days": s.details.get("days"),
-                    "observed": s.observed,
-                    "expected": s.expected,
-                    "pct_vs_expected": s.details.get("pct_vs_expected"),
-                    "basis": s.details.get("basis"),
-                    "recommendation_key": f"recommendation.unusual_day.{direction}",
-                },
-                scope=Scope(branch_id=s.scope.branch_id),
-                period=s.period,
-                expected_impact=round(s.observed - s.expected, 2)
-                if s.observed is not None and s.expected is not None
-                else None,
-                signal_ids=[s.signal_id],
-                confidence=s.confidence,
-            )
-        )
+        params = {
+            "branch_id": s.scope.branch_id,
+            "start": s.period.start.isoformat(),
+            "end": s.period.end.isoformat(),
+            "days": s.details.get("days"),
+            "observed": s.observed,
+            "expected": s.expected,
+            "pct_vs_expected": s.details.get("pct_vs_expected"),
+            "basis": s.details.get("basis"),
+        }
+        impact = round(s.observed - s.expected, 2) if s.observed is not None and s.expected is not None else None
+        out.append(_from_signal(s, "risk" if direction == "drop" else "observation",
+                                f"insight.unusual_day.{direction}", f"recommendation.unusual_day.{direction}",
+                                params, Scope(branch_id=s.scope.branch_id), impact))  # fmt: skip
     return out
 
 
 def rule_product_declining(signals: list[Signal]) -> list[Insight]:
     """product_decline (product performance) -> a risk, with the recommendation of the product's menu class."""
     out: list[Insight] = []
-    for s in signals:
-        if s.type != "product_decline":
-            continue
+    for s in (s for s in signals if s.type == "product_decline"):
         cls = s.details.get("menu_class")
-        out.append(
-            Insight(
-                kind="risk",
-                title_key="insight.product_declining",
-                params={
-                    "branch_id": s.scope.branch_id,
-                    "product_id": s.scope.product_id,
-                    "units_now": s.observed,
-                    "units_before": s.expected,
-                    "pct_change": s.details.get("pct_change"),
-                    "window_days": s.details.get("window_days"),
-                    "menu_class": cls,
-                    "recommendation_key": f"recommendation.product_declining.{cls or 'unknown'}",
-                },
-                scope=Scope(branch_id=s.scope.branch_id, product_id=s.scope.product_id),
-                period=s.period,
-                signal_ids=[s.signal_id],
-                confidence=s.confidence,
-            )
-        )
+        params = {
+            "branch_id": s.scope.branch_id,
+            "product_id": s.scope.product_id,
+            "units_now": s.observed,
+            "units_before": s.expected,
+            "pct_change": s.details.get("pct_change"),
+            "window_days": s.details.get("window_days"),
+            "menu_class": cls,
+        }
+        out.append(_from_signal(s, "risk", "insight.product_declining",
+                                f"recommendation.product_declining.{cls or 'unknown'}", params,
+                                Scope(branch_id=s.scope.branch_id, product_id=s.scope.product_id)))  # fmt: skip
     return out
 
 
 def rule_menu_class_change(signals: list[Signal]) -> list[Insight]:
     """product_class_change -> an observation, with the recommendation of the new class."""
     out: list[Insight] = []
-    for s in signals:
-        if s.type != "product_class_change":
-            continue
+    for s in (s for s in signals if s.type == "product_class_change"):
         to = s.details.get("to")
-        out.append(
-            Insight(
-                kind="observation",
-                title_key="insight.menu_class_change",
-                params={
-                    "branch_id": s.scope.branch_id,
-                    "product_id": s.scope.product_id,
-                    "from_class": s.details.get("from"),
-                    "to_class": to,
-                    "window_days": s.details.get("window_days"),
-                    "recommendation_key": f"recommendation.menu_class.{to}",
-                },
-                scope=Scope(branch_id=s.scope.branch_id, product_id=s.scope.product_id),
-                period=s.period,
-                signal_ids=[s.signal_id],
-                confidence=s.confidence,
-            )
-        )
+        params = {
+            "branch_id": s.scope.branch_id,
+            "product_id": s.scope.product_id,
+            "from_class": s.details.get("from"),
+            "to_class": to,
+            "window_days": s.details.get("window_days"),
+        }
+        out.append(_from_signal(s, "observation", "insight.menu_class_change", f"recommendation.menu_class.{to}",
+                                params, Scope(branch_id=s.scope.branch_id, product_id=s.scope.product_id)))  # fmt: skip
     return out
 
 

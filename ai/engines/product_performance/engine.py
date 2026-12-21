@@ -22,6 +22,7 @@ import pandas as pd
 
 from contracts.common import Period, Scope
 from contracts.signals import Signal
+from data.marts import sum_or_unknown
 from engines.base import Engine, EngineOutput, RunContext
 
 ENABLED = os.environ.get("BE_INSIGHTS_PRODUCTS", "1").strip() != "0"
@@ -62,28 +63,30 @@ class ProductPerformanceEngine(Engine):
         if not ENABLED:
             return EngineOutput(status="skipped", warnings=["product_performance: off (BE_INSIGHTS_PRODUCTS=0)"])
         m = ctx.marts
-        products, daily = m.product_daily, m.branch_daily
+        # split once by branch: filtering the whole product grid per branch is quadratic in branches
+        products = dict(tuple(m.product_daily.groupby(m.product_daily["branch_id"].astype(str))))
+        daily = dict(tuple(m.branch_daily.groupby(m.branch_daily["branch_id"].astype(str))))
         signals: list[Signal] = []
         for branch, until in m.complete_until.items():
+            if branch not in products or branch not in daily:
+                continue
             end = pd.Timestamp(until)
             last = (end - pd.Timedelta(days=WINDOW_DAYS - 1), end)
             prior = (last[0] - pd.Timedelta(days=WINDOW_DAYS), last[0] - pd.Timedelta(days=1))
-            b_days = daily[daily["branch_id"].astype(str) == branch]
-            trading = {w: self._trading_days(b_days, w) for w in (last, prior)}
+            trading = {w: self._trading_days(daily[branch], w) for w in (last, prior)}
             if min(trading.values()) == 0:
                 continue
-            p = products[products["branch_id"].astype(str) == branch]
+            p = products[branch]
             first = p.groupby("product_id")["business_date"].min()
             windows = {w: self._window(p, w) for w in (last, prior)}
             classes = {w: menu_classes(windows[w].reset_index()) for w in (last, prior)}
-            for product in windows[last].index.union(windows[prior].index):
+            for product in windows[prior].index:  # only a product sold earlier can decline or change class
                 if first.get(product, end) > prior[0]:  # launched inside the earlier window: nothing to compare
                     continue
-                now = windows[last].loc[product] if product in windows[last].index else None
-                before = windows[prior].loc[product] if product in windows[prior].index else None
-                if before is None or before["qty"] < MIN_PRIOR_QTY:
+                before = windows[prior].loc[product]
+                if before["qty"] < MIN_PRIOR_QTY:
                     continue
-                now_qty = float(now["qty"]) if now is not None else 0.0
+                now_qty = float(windows[last]["qty"].get(product, 0.0))
                 expected = float(before["qty"]) / trading[prior] * trading[last]
                 change = (now_qty - expected) / expected * 100
                 cls_now, cls_before = classes[last].get(product), classes[prior].get(product)
@@ -111,10 +114,8 @@ class ProductPerformanceEngine(Engine):
     @staticmethod
     def _window(p: pd.DataFrame, w: tuple[pd.Timestamp, pd.Timestamp]) -> pd.DataFrame:
         part = p[p["business_date"].between(*w)]
-        # sum() would turn an unknown day cost into 0: a product with any unknown cost day has an unknown cost
         agg = part.groupby("product_id").agg(qty=("qty", "sum"), net_sales=("net_sales", "sum"))
-        unknown = part.groupby("product_id")["cost"].apply(lambda c: c.isna().any())
-        agg["cost"] = part.groupby("product_id")["cost"].sum().where(~unknown)
+        agg["cost"] = sum_or_unknown(part, "product_id", "cost")  # one unknown day cost: the product's is unknown
         return agg
 
     def _signal(self, ctx: RunContext, kind: str, scope: Scope, w: tuple[pd.Timestamp, pd.Timestamp],
