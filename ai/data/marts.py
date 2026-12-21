@@ -36,15 +36,20 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 
+# Below this share of net sales with a known cost, COGS and every margin are hidden (NaN), never computed on a
+# partial cost (D-P1, Mohamed 16 Dec 2026; Phase 1 item 5). The coverage itself is kept on the marts.
+COST_COVERAGE_MIN = 0.95
+
 
 # ---------------------------------------------------------------- pure building blocks (also used by quality)
 def item_price_wide(prices: pd.DataFrame, dates: pd.DatetimeIndex) -> pd.DataFrame:
-    """dates x item_id: the price list in force each day. Before an item's first price row, its earliest price."""
+    """dates x item_id: the price list in force each day. Before an item's first price row the price is unknown
+    (NaN): forward-fill only, never back-fill (repo rule 6)."""
     p = prices.assign(
         effective_from=pd.to_datetime(prices["effective_from"]), unit_cost=pd.to_numeric(prices["unit_cost"])
     )
     wide = p.pivot_table(index="effective_from", columns="item_id", values="unit_cost", aggfunc="last")
-    return wide.reindex(dates.union(wide.index)).ffill().bfill().reindex(dates)
+    return wide.reindex(dates.union(wide.index)).ffill().reindex(dates)
 
 
 def product_cost_wide(
@@ -56,17 +61,22 @@ def product_cost_wide(
     """dates x product_id unit cost.
 
     With a BOM: recipe qty x item price in force that day. Products without a recipe (or clients without
-    the BOM module) use product.unit_cost.
+    the BOM module) use product.unit_cost. Unknown stays unknown (NaN): a product with no cost and no recipe, or a
+    recipe with an item whose price is not known that day.
     """
-    fallback = pd.to_numeric(products.set_index("product_id")["unit_cost"], errors="coerce").fillna(0.0)
+    fallback = pd.to_numeric(products.set_index("product_id")["unit_cost"], errors="coerce")
     base = pd.DataFrame(np.tile(fallback.to_numpy(), (len(dates), 1)), index=dates, columns=fallback.index)
     if bom is None or bom.empty or price_wide is None:
         return base
     recipe = bom.pivot_table(
         index="product_id", columns="item_id", values="qty_per_unit", aggfunc="sum", fill_value=0.0
     )
-    cost = price_wide.reindex(columns=recipe.columns).fillna(0.0) @ recipe.T
-    base.update(cost)
+    price = price_wide.reindex(columns=recipe.columns)
+    cost = price.fillna(0.0) @ recipe.T
+    used = (recipe.T > 0).astype(float)
+    cost = cost.mask((price.isna().astype(float) @ used) > 0)  # an ingredient with no known price: cost unknown
+    shared = cost.columns.intersection(base.columns)
+    base[shared] = cost[shared]  # the recipe is the cost, even when unknown (not the product's own unit_cost)
     extra = cost.columns.difference(base.columns)  # recipes for products missing from the product list
     return pd.concat([base, cost[extra]], axis=1) if len(extra) else base
 
@@ -117,6 +127,44 @@ def inventory_balance(
     flow = bal[["purchased", "used"]].max(axis=1).clip(lower=1.0)
     bal["gap_pct_of_flow"] = bal[["gap_vs_book", "gap_vs_counted"]].abs().min(axis=1) / flow * 100
     return bal.reset_index()
+
+
+def _coverage_sums(sales: pd.DataFrame) -> pd.DataFrame:
+    """Per sales line: its net amount where the cost is known / the list price is known, and the line counts,
+    for cost_coverage and price_coverage (summed per day or month by the marts)."""
+    known, priced = sales["line_cost"].notna(), sales["price_vs_list"].notna()
+    return sales.assign(
+        _known_sales=sales["net_amount"].where(known, 0.0),
+        _priced_sales=sales["net_amount"].where(priced, 0.0),
+        _known_lines=known.astype(int),
+        _priced_lines=priced.astype(int),
+    )
+
+
+COVERAGE_AGG = {
+    "_known_sales": ("_known_sales", "sum"),
+    "_priced_sales": ("_priced_sales", "sum"),
+    "_known_lines": ("_known_lines", "sum"),
+    "_priced_lines": ("_priced_lines", "sum"),
+    "_lines": ("line_id", "size"),
+}
+
+
+def _apply_coverage(d: pd.DataFrame, hide: list[str]) -> pd.DataFrame:
+    """cost_coverage and price_coverage (share of net sales, or of lines where net sales are 0), then the columns in
+    `hide` set to NaN where cost_coverage < COST_COVERAGE_MIN (D-P1): no COGS or margin on a partial cost."""
+
+    def share(amount: str, lines: str) -> pd.Series:
+        by_lines = d[lines] / d["_lines"]
+        return (d[amount] / d["net_sales"]).where(d["net_sales"] != 0, by_lines).clip(0.0, 1.0)
+
+    d["cost_coverage"] = share("_known_sales", "_known_lines")
+    d["price_coverage"] = share("_priced_sales", "_priced_lines")
+    low = d["cost_coverage"] < COST_COVERAGE_MIN
+    cols = [c for c in hide if c in d.columns]
+    if low.any() and cols:
+        d.loc[low, cols] = np.nan
+    return d.drop(columns=list(COVERAGE_AGG))
 
 
 # ---------------------------------------------------------------- the per-run view
@@ -202,6 +250,19 @@ class Marts:
             master.where(master.notna(), p["product_id"]).astype(str).to_numpy(), index=p["product_id"].astype(str)
         )
 
+    @cached_property
+    def complete_until(self) -> dict[str, pd.Timestamp]:
+        """branch_id -> last business day its data is complete: the data_until its source reports, else the branch's
+        last sale (observed, as the forecast does). Periods ending later are not final (Phase 1 item 7)."""
+        last = self.sales.groupby(self.sales["branch_id"].astype(str))["business_date"].max()
+        out = {str(b): pd.Timestamp(d) for b, d in last.items()}
+        for src in self.snap.capabilities.sources:
+            if src.data_until is not None:
+                for b in src.branch_ids:
+                    if b in out:
+                        out[b] = min(out[b], pd.Timestamp(src.data_until))
+        return out
+
     # ---- calendar and prices
     @cached_property
     def dates(self) -> pd.DatetimeIndex:
@@ -242,7 +303,7 @@ class Marts:
         s["hour"] = pd.to_numeric(s["time"].astype(str).str[:2], errors="coerce").astype("Int64")
         cost = self.product_cost_wide.stack()
         idx = pd.MultiIndex.from_arrays([s["business_date"], s["product_id"].astype(str)])
-        s["unit_cost"] = cost.reindex(idx).fillna(0.0).to_numpy()
+        s["unit_cost"] = cost.reindex(idx).to_numpy()  # unknown stays NaN (item 5); see cost_coverage
         s["master_product_id"] = s["product_id"].astype(str).map(self.master_product).fillna(s["product_id"])
         s["line_cost"] = s["qty"] * s["unit_cost"]
         s["line_margin"] = s["net_amount"] - s["line_cost"]
@@ -264,13 +325,14 @@ class Marts:
     def branch_daily(self) -> pd.DataFrame:
         """Full branch x day grid. A day with no sales is kept with is_missing_day=True and NaN, never 0."""
         key = ["business_date", "branch_id"]
-        s = self.sales
+        s = _coverage_sums(self.sales)
         d = s.groupby(key).agg(
             net_sales=("net_amount", "sum"),
             orders=("order_id", "nunique"),
             items_sold=("qty", "sum"),
             lines=("line_id", "size"),
-            cogs=("line_cost", "sum"),
+            cogs=("line_cost", "sum"),  # the known costs; hidden below COST_COVERAGE_MIN (_apply_coverage)
+            **COVERAGE_AGG,
         )
         waste = self._get("waste")
         if waste is not None:
@@ -294,10 +356,13 @@ class Marts:
         )
         d = d.reindex(grid)
         d["is_missing_day"] = d["net_sales"].isna()
+        until = d.index.get_level_values("branch_id").astype(str).map(self.complete_until)
+        d["is_final"] = d.index.get_level_values("business_date") <= until
         d["aov"] = d["net_sales"] / d["orders"]
         waste_cost = d["waste_cost"].fillna(0.0) if "waste_cost" in d else 0.0  # unknown waste counts as 0 here;
         d["gross_profit"] = d["net_sales"] - d["cogs"] - waste_cost  # see waste_tracked
         d["gross_margin_pct"] = d["gross_profit"] / d["net_sales"] * 100
+        d = _apply_coverage(d, ["cogs", "gross_profit", "gross_margin_pct"])
         if "labour_hours" in d:
             d["sales_per_labour_hour"] = d["net_sales"] / d["labour_hours"]
         d = d.reset_index()
@@ -333,11 +398,17 @@ class Marts:
     @cached_property
     def product_daily(self) -> pd.DataFrame:
         key = ["business_date", "branch_id", "product_id"]
-        agg = self.sales.groupby(key).agg(
-            qty=("qty", "sum"), net_sales=("net_amount", "sum"), cost=("line_cost", "sum")
+        s = self.sales.assign(_unknown=self.sales["line_cost"].isna())
+        agg = s.groupby(key).agg(
+            qty=("qty", "sum"), net_sales=("net_amount", "sum"), cost=("line_cost", "sum"), _unknown=("_unknown", "max")
         )
+        agg.loc[agg["_unknown"], "cost"] = np.nan  # one line with an unknown cost: the day's cost is unknown
+        agg = agg.drop(columns="_unknown")
         grid = self._activity_grid(self.sales[["branch_id", "product_id", "business_date"]], "product_id")
-        out = grid.merge(agg.reset_index(), on=key, how="left").fillna({"qty": 0.0, "net_sales": 0.0, "cost": 0.0})
+        out = grid.merge(agg.reset_index(), on=key, how="left")
+        sold = out["qty"].notna()  # a grid day with no sales: a real zero cost; a sold day keeps its NaN
+        out = out.fillna({"qty": 0.0, "net_sales": 0.0})
+        out.loc[~sold, "cost"] = 0.0
         out["margin"] = out["net_sales"] - out["cost"]
         out["master_product_id"] = out["product_id"].astype(str).map(self.master_product).fillna(out["product_id"])
         return out.sort_values(key).reset_index(drop=True)
@@ -378,12 +449,13 @@ class Marts:
     @cached_property
     def branch_month(self) -> pd.DataFrame:
         """Month x branch P&L, same definitions as the metrics registry."""
-        s = self.sales.assign(month=self.sales["business_date"].dt.strftime("%Y-%m"))
+        s = _coverage_sums(self.sales).assign(month=self.sales["business_date"].dt.strftime("%Y-%m"))
         m = s.groupby(["branch_id", "month"]).agg(
             net_sales=("net_amount", "sum"),
             orders=("order_id", "nunique"),
             items_sold=("qty", "sum"),
-            cogs=("line_cost", "sum"),
+            cogs=("line_cost", "sum"),  # the known costs; hidden below COST_COVERAGE_MIN (_apply_coverage)
+            **COVERAGE_AGG,
         )
         waste = self._get("waste")
         m["waste_cost"] = 0.0
@@ -393,14 +465,21 @@ class Marts:
         expenses = self._get("expenses")
         if expenses is not None:
             e = expenses.assign(account_code=expenses["account_code"].astype(str))
-            m["opex"] = e.groupby(["branch_id", "month"])["amount"].sum().reindex(m.index).fillna(0.0)
+            # a month with no expense rows has unknown opex, not 0 (Phase 1 item 7)
+            booked = e.groupby(["branch_id", "month"])["amount"].sum().reindex(m.index)
+            m["opex"] = booked
             lab = e[e["account_code"].isin(self.labour_account_codes)]
-            m["labour_cost"] = lab.groupby(["branch_id", "month"])["amount"].sum().reindex(m.index).fillna(0.0)
+            labour = lab.groupby(["branch_id", "month"])["amount"].sum().reindex(m.index)
+            m["labour_cost"] = labour.fillna(0.0).where(booked.notna())
             m["operating_profit"] = m["net_sales"] - m["cogs"] - m["waste_cost"] - m["opex"]
             m["labour_pct"] = m["labour_cost"] / m["net_sales"] * 100
             m["operating_margin_pct"] = m["operating_profit"] / m["net_sales"] * 100
         m["cost_of_sales_pct"] = (m["cogs"] + m["waste_cost"]) / m["net_sales"] * 100
+        m = _apply_coverage(m, ["cogs", "cost_of_sales_pct", "operating_profit", "operating_margin_pct"])
         m = m.reset_index()
+        # final once the month's last day is complete; an open month's figures are partial (labelled by is_final)
+        month_end = pd.PeriodIndex(m["month"], freq="M").to_timestamp(how="end").normalize()
+        m["is_final"] = month_end <= m["branch_id"].astype(str).map(self.complete_until)
         # Untracked waste: waste_cost is unknown (NaN), while cost % and profit count it as 0, like the
         # client's own books would. Missing expenses make profit unknown: it cannot be computed without them.
         m["waste_tracked"] = m["branch_id"].isin(self.branches_with("waste"))
