@@ -1,8 +1,10 @@
 # gitleaks config for the AI service (CI: .github/workflows/ai.yml). Keeps every default rule and allows only the
-# documented placeholders of the local mock .NET backend (mock_dotnet), which are not secrets.
+# documented placeholders of the local mock .NET backend (mock_dotnet) and the forecast engine's run keys
+# (<engine version>-<8 hex>-<8 hex>, e.g. in docs/review: a version and two config hashes), which are not secrets.
 [extend]
 useDefault = true
 
 [allowlist]
-description = "local mock .NET dev placeholders"
-regexes = ['''dev-internal-key''', '''dev-service-token''', '''multi-pos-token''', '''rossmann-token''']
+description = "local mock .NET dev placeholders; forecast engine run keys"
+regexes = ['''dev-internal-key''', '''dev-service-token''', '''multi-pos-token''', '''rossmann-token''',
+           '''^\d+\.\d+\.\d+-[0-9a-f]{8}-[0-9a-f]{8}$''']

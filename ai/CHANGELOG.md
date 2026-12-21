@@ -11,6 +11,10 @@ Changes to `.NET`-facing contracts are recorded separately in `docs/dotnet/CONTR
   once per run, never per branch); then the branches run in the workers. Each worker uses one BLAS / OpenMP thread.
 - Output equals the serial run: tests compare every branch, point, interval and score (`tests/test_forecast_parallel.py`);
   in the image, 24 branches give the same `output_hash` serial and parallel.
+- CI security job (21 Dec 2026): the worker state now reaches the spawned workers as the pool's initializer
+  argument (multiprocessing carries it), so the code has no `pickle.loads` (bandit B301); same output (tests).
+  `.gitleaks.toml` allows the forecast engine's run keys (`<version>-<8 hex>-<8 hex>`, in the final report),
+  which the generic-api-key rule took for secrets.
 - One branch failing with an unexpected error is excluded with the reason `forecast failed: ...` and a warning; the
   others finish. Every branch failing fails the engine.
 - Timings in the image (`python -m eval.runtime_scale --branches N --days 730 --workers W`, synthetic data): 24

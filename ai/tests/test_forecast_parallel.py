@@ -47,6 +47,25 @@ def test_origins_are_the_weekly_grids_behind_each_cutoff() -> None:
     assert out == sorted(set(out)) and min(out) >= pd.Timestamp("2024-01-01")
 
 
+def test_no_explicit_unpickling_in_the_parallel_module() -> None:
+    """The worker state reaches the spawned workers as pool initializer arguments (multiprocessing carries them),
+    so no pickle.load / loads is in our code (bandit B301 in CI's security job, 21 Dec 2026)."""
+    import ast
+    import inspect
+
+    tree = ast.parse(inspect.getsource(parallel))
+    calls = [
+        n.func.attr
+        for n in ast.walk(tree)
+        if isinstance(n, ast.Call)
+        and isinstance(n.func, ast.Attribute)
+        and n.func.attr in {"load", "loads"}
+        and isinstance(n.func.value, ast.Name)
+        and n.func.value.id == "pickle"
+    ]
+    assert calls == []
+
+
 def _worker_threads() -> list[tuple[str, int]]:
     from threadpoolctl import threadpool_info
 
@@ -57,10 +76,7 @@ def test_a_worker_runs_every_thread_pool_with_one_thread() -> None:
     """Including the BLAS / OpenMP libraries loaded after the limit was first set (unpickling the state imports
     scipy, statsmodels and LightGBM; on Linux scipy brings its own OpenBLAS). Without it 9 workers each ran 18
     BLAS threads in the image and 24 branches did not finish in 90 minutes (21 Dec 2026)."""
-    import pickle
-
-    blob = pickle.dumps({"switches": {}})
-    with parallel._spawn(1, parallel._init, blob) as executor:
+    with parallel._spawn(1, parallel._init, {"switches": {}}) as executor:
         pools = executor.submit(_worker_threads).result()
     assert pools and all(n == 1 for _, n in pools), pools
 

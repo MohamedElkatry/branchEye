@@ -144,7 +144,8 @@ def _spawn(workers: int, initializer: Any, *initargs: Any) -> ProcessPoolExecuto
     return ProcessPoolExecutor(max_workers=workers, mp_context=ctx, initializer=initializer, initargs=initargs)
 
 
-def _init(blob: bytes) -> None:
+def _init(state: dict[str, Any]) -> None:
+    """`state` arrives as the pool's initializer argument: multiprocessing carries it to the spawned worker."""
     # one BLAS / OpenMP thread per worker: N workers already fill the cores; without this every worker started a
     # thread per core and they fought for them (24 branches ran slower in parallel than serially, 20 Dec 2026).
     # The limit only reaches libraries already loaded, so the numeric packages are imported first: on Linux scipy
@@ -154,7 +155,6 @@ def _init(blob: bytes) -> None:
     import statsmodels.tsa.statespace.sarimax  # noqa: F401
     from threadpoolctl import threadpool_limits
 
-    state = pickle.loads(blob)  # noqa: S301 (built by this process's parent from its own objects)
     _STATE_LIMITS.append(threadpool_limits(limits=1))
     _apply_switches(state.pop("switches"))
     if "engine" in state:  # the engine class, with the parent's candidates by name (they hold closures)
@@ -229,8 +229,7 @@ def prefit(pools: Sequence[Any], origins: list[pd.Timestamp], workers: int) -> d
     executor = None
     if pooled and origins:
         objectives = [_objectives(p) for p in pooled]
-        blob = pickle.dumps({"pooled": pooled, "objectives": objectives, "switches": _switches()})
-        executor = _spawn(workers, _init, blob)
+        executor = _spawn(workers, _init, {"pooled": pooled, "objectives": objectives, "switches": _switches()})
         futures = [executor.submit(_fit_pooled, (i, o)) for o in origins for i in range(len(pooled))]
     t0 = time.perf_counter()
     try:
@@ -296,10 +295,9 @@ def forecast_branches(
         "frames": dict(frames),
         "switches": _switches(),
     }
-    blob = pickle.dumps(state)
     results: dict[str, Any] = {}
     redo: list[str] = []
-    with _spawn(workers, _init, blob) as executor:
+    with _spawn(workers, _init, state) as executor:
         for branch_id, out, missed in executor.map(_branch, ids, chunksize=1):
             results[branch_id] = out
             if missed:
