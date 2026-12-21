@@ -17,7 +17,11 @@ from mock_dotnet import multi_pos
 DAYS = 26 * 7
 
 
-def _snapshot(decline: tuple[str, str, float] | None = None, launch: str | None = None) -> Snapshot:
+def _snapshot(
+    decline: tuple[str, str, float] | None = None,
+    launch: str | None = None,
+    branch_drop: tuple[str, float] | None = None,
+) -> Snapshot:
     tables = {k: (v.copy() if v is not None else v) for k, v in multi_pos.load_tables(DAYS).items()}
     s = tables["sales-lines"]
     end = pd.to_datetime(s["business_date"]).max()
@@ -26,6 +30,11 @@ def _snapshot(decline: tuple[str, str, float] | None = None, launch: str | None 
         recent = (s["branch_id"] == branch) & (s["product_id"] == product)
         recent &= pd.to_datetime(s["business_date"]) > end - pd.Timedelta(days=28)
         rng = np.random.default_rng(3)
+        s = s[~(recent & (rng.random(len(s)) > share))]
+    if branch_drop:  # keep only `share` of EVERY line at one branch in the last 4 weeks (Ramadan, summer)
+        branch, share = branch_drop
+        recent = (s["branch_id"] == branch) & (pd.to_datetime(s["business_date"]) > end - pd.Timedelta(days=28))
+        rng = np.random.default_rng(5)
         s = s[~(recent & (rng.random(len(s)) > share))]
     if launch:  # a product that only started selling 3 weeks ago: too new to compare
         s = s[~((s["product_id"] == launch) & (pd.to_datetime(s["business_date"]) < end - pd.Timedelta(days=20)))]
@@ -86,3 +95,17 @@ def test_the_switch_turns_the_engine_off(monkeypatch, flag) -> None:
     monkeypatch.setattr(pp, "ENABLED", flag)
     out = _run(_snapshot())
     assert out.status == "skipped" and "BE_INSIGHTS_PRODUCTS" in out.warnings[0]
+
+
+def test_a_branch_wide_drop_is_not_a_product_decline() -> None:
+    """Every product at the branch falls with it (about -38%, past the -30% bar): the branch fell, not a product."""
+    out = _run(_snapshot(branch_drop=("fdx:RUH-01", 0.62)))
+    assert [s for s in out.signals if s.type == "product_decline"] == []
+
+
+def test_one_product_down_40_pct_in_a_flat_branch_is_a_decline() -> None:
+    out = _run(_snapshot(decline=("fdx:RUH-01", "fdx:P2", 0.6)))
+    (d,) = [s for s in out.signals if s.type == "product_decline"]
+    assert d.scope.product_id == "fdx:P2" and d.details["pct_change"] <= -pp.DECLINE_PCT
+    assert d.details["pct_change"] - d.details["branch_pct_change"] <= -pp.RELATIVE_POINTS
+    assert d.details["share_now"] < d.details["share_before"]

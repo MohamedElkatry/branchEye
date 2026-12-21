@@ -3,9 +3,10 @@
     BE_INSIGHTS_PRODUCTS   "1" (default): on. "0": skipped.
 
 Per branch, over its last WINDOW_DAYS complete days (up to the day its data is final) and the WINDOW_DAYS before:
-- product_decline: units per trading day fell by DECLINE_PCT% or more, for a product that sold at least
-  MIN_PRIOR_QTY units in the earlier window and was on sale for the whole of it (a product launched inside it is
-  not compared). observed = units in the last window; expected = the earlier rate x the last window's trading days.
+- product_decline: units per trading day fell by DECLINE_PCT% or more AND at least RELATIVE_POINTS points more than
+  the branch's own units per trading day did over the same windows (its share of the branch's units fell), for a
+  product that sold at least MIN_PRIOR_QTY units in the earlier window and was on sale for the whole of it (a
+  product launched inside it is not compared). A branch-wide fall (Ramadan, summer) is not a product decline. observed = units in the last window; expected = the earlier rate x the last window's trading days.
 - menu class (Kasavana-Smith) in each window: popularity is high when the product's share of units is at least 70%
   of an equal share (0.7 / number of products sold); margin is high when its unit contribution margin (net sales -
   cost, per unit) is at least the unit-weighted average of the products with a known cost. Classes: star (high,
@@ -29,6 +30,7 @@ ENABLED = os.environ.get("BE_INSIGHTS_PRODUCTS", "1").strip() != "0"
 WINDOW_DAYS = 28
 MIN_PRIOR_QTY = 20.0
 DECLINE_PCT = 30.0
+RELATIVE_POINTS = 15.0  # the product must fall this many points more than its branch
 POPULARITY_FACTOR = 0.7  # Kasavana & Smith (1982)
 
 
@@ -80,6 +82,10 @@ class ProductPerformanceEngine(Engine):
             first = p.groupby("product_id")["business_date"].min()
             windows = {w: self._window(p, w) for w in (last, prior)}
             classes = {w: menu_classes(windows[w].reset_index()) for w in (last, prior)}
+            units = {w: float(windows[w]["qty"].sum()) for w in (last, prior)}
+            if units[prior] <= 0:
+                continue
+            branch_change = (units[last] / trading[last] / (units[prior] / trading[prior]) - 1) * 100
             for product in windows[prior].index:  # only a product sold earlier can decline or change class
                 if first.get(product, end) > prior[0]:  # launched inside the earlier window: nothing to compare
                     continue
@@ -93,10 +99,13 @@ class ProductPerformanceEngine(Engine):
                 # no sales at all now: no class can be set from the last window, so the earlier one stands
                 cls_shown = cls_now if now_qty > 0 else cls_before
                 scope = Scope(branch_id=branch, product_id=str(product))
-                if change <= -DECLINE_PCT:
+                if change <= -DECLINE_PCT and change - branch_change <= -RELATIVE_POINTS:
                     signals.append(
                         self._signal(ctx, "product_decline", scope, last, now_qty, expected,
-                                     {"pct_change": round(change, 1), "menu_class": cls_shown,
+                                     {"pct_change": round(change, 1), "branch_pct_change": round(branch_change, 1),
+                                      "share_now": round(now_qty / units[last], 4) if units[last] else 0.0,
+                                      "share_before": round(float(before["qty"]) / units[prior], 4),
+                                      "menu_class": cls_shown,
                                       "menu_class_before": cls_before, "window_days": WINDOW_DAYS})
                     )  # fmt: skip
                 if cls_now and cls_before and cls_now != cls_before:
