@@ -19,7 +19,7 @@ def _config(tmp_path: Path, key: str | None = "0.15.0-aaaa-bbbb") -> dict:
     return {"folder": "hold", "files": {"a.csv": ho.sha256(data / "a.csv")}, "engine_key": key}
 
 
-def test_the_committed_freeze_names_the_approved_dataset_and_no_key_yet():
+def test_the_committed_freeze_names_the_approved_dataset():
     config = ho.freeze()
     assert (
         config["folder"] == "indonesia_fnb" and "kcgf45y24m" in config["dataset"] and "CC BY 4.0" in config["licence"]
@@ -61,4 +61,5 @@ def test_no_other_code_names_the_holdout_folder():
         and "indonesia_fnb" in p.read_text(encoding="utf-8", errors="ignore")
     ]
     assert hits == []
-    assert json.loads(ho.FREEZE.read_text())["engine_key"] is None  # set only at the final gate
+    key = json.loads(ho.FREEZE.read_text())["engine_key"]
+    assert key is None or key.startswith("0.15.0-")  # set once, at the final gate (23 Dec 2026)

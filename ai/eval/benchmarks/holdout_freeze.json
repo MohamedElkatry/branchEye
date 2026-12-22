@@ -8,6 +8,7 @@
     "Transactions.csv": "36f2412969f8241e72b5f3eb395e5af13a7ba042de1e6ecdbe32bee23723ef90",
     "Products.csv": "09e3d91530797fb0c2c5a214f5660a6e2235521b1cf332382343c75e7708d047"
   },
-  "engine_key": null,
-  "runs_allowed": 1
+  "engine_key": "0.15.0-aad028fd-89e1c05e",
+  "runs_allowed": 1,
+  "frozen": "23 Dec 2026, at the final gate: fix/pre-launch-hardening 54c1c61 engine code (full suite 867 passed, 0 failed, 95.65%), production defaults (no BE_ overrides). One run; nothing changes because of it."
 }

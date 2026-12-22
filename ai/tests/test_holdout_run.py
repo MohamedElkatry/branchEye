@@ -50,6 +50,18 @@ def test_a_synthetic_file_loads_into_daily_outlet_totals(tmp_path):
     assert bench.split.test_start == pd.Timestamp("2025-03-01").date() + pd.Timedelta(days=56).to_pytimedelta()
 
 
-def test_the_final_run_refuses_while_no_key_is_frozen():
+def test_the_final_run_refuses_outside_its_frozen_conditions(tmp_path, monkeypatch):
+    """Never the real external folder here: a test must not be able to use the holdout's single run."""
+    import json
+
+    from eval.benchmarks import common
+
+    monkeypatch.setattr(common, "EXTERNAL", tmp_path)  # an empty folder, whatever BE_EXTERNAL_DIR says
+    frozen = json.loads(ho.FREEZE.read_text())
+    monkeypatch.setattr(ho, "freeze", lambda: {**frozen, "engine_key": None})
     with pytest.raises(ho.HoldoutRefused, match="no engine key"):
         hr.final_run()
+    monkeypatch.setattr(ho, "freeze", lambda: frozen)  # the frozen key, but no files in this folder
+    with pytest.raises(ho.HoldoutRefused, match="is not in|is not the frozen"):
+        hr.final_run()  # and the test configuration (pooled model and bias off, conftest) has another key anyway
+    assert not any(tmp_path.rglob("*"))  # nothing was written: the slot is untouched
