@@ -14,8 +14,17 @@ Fields may be **added** within `calendar_context.v1`; none is renamed or removed
    (source + publication time) and, once announced, a separate `confirmed` record. The expected record is never
    overwritten. Before the announcement's `published_at`, a query sees only the expected one.
 4. **Per-country authority.** Saudi Arabia: Umm al-Qura + Saudi announcements. Egypt: Dar al-Ifta. Other countries:
-   their own authority. One country's Hijri date is never used for another. A country with no records gets
-   `coverage.status = "none"`, never an empty "nothing happens" answer.
+   their own authority. One country's announcement is never used for another (Saudi moon sightings move Saudi
+   branches only: review finding F9). A country with no records gets `coverage.status = "none"`, never an empty
+   "nothing happens" answer.
+   **Temporary fallback (Egypt, the UAE, Kuwait, Qatar, Bahrain, Oman, Jordan):** until each country's own
+   authority's records are entered, its Hijri dates, Ramadan and Eids come from the Umm al-Qura table as an
+   **unverified estimate**: `status: "expected"` always (never `confirmed`), `authority: "umm_al_qura_fallback"`,
+   and `coverage.status: "partial"` with `coverage.missing` holding `hijri_authority:<CC>`. These are the countries
+   `data/calendar.py` already treats as Hijri-holiday countries (M3 insights use it). The forecast's calendar inputs
+   (`engines/forecast/calendar_features.py`, `HIJRI_COUNTRIES`) cover only Egypt and the UAE among them today:
+   the other five get no Ramadan or Eid there (finding F8), which moving the forecast onto this service will fix
+   (a numeric change, to be approved). The fallback ends per country when its authority's records exist.
 5. **Three separate flags.** `is_weekend` = the official weekly rest days of the jurisdiction (effective-dated); it
    does not mean the branch is closed. `is_open` / `is_closed` come only from the branch's declared schedule or a
    declared closure; **missing POS data never sets `is_closed`**. Unknown is `null`, never `false`.
@@ -97,7 +106,7 @@ def calendar_context(
 |---|---|
 | `calendar_version` | content hash of every calendar table used; changes whenever a row changes (goes into forecast provenance) |
 | `local_now`, `business_date_now` | `as_of` in the branch's timezone, and its business date after the cutoff; null without a timezone |
-| `coverage.status` | `full` (country, timezone and events known), `partial` (some missing, listed in `missing`), `none` |
+| `coverage.status` | `full` (country, timezone, weekend rule and an authority's Hijri events known), `partial` (some of those missing, listed in `missing`), `none` (no country). A missing `schedule` or `business_day_cutoff` is listed in `missing` but does not lower the status |
 | `coverage.missing` | e.g. `["timezone", "events:KW", "schedule"]` |
 | `coverage.warnings` | e.g. an expected event whose date has passed without confirmation, no expected date in the next 18 months |
 | `days[].date` | the business date |
@@ -143,10 +152,19 @@ tool with the branches whose `city` is Jeddah and next week's dates, then explai
 Saudi Arabia: Hijri dates (Umm al-Qura + announced overrides), weekend (Fri-Sat since 29 Jun 2013), Ramadan, last ten
 nights, Eid al-Fitr, Eid al-Adha, Arafah, Hajj season (Makkah/Madinah), Islamic New Year, National Day (23 Sep),
 Founding Day (22 Feb, from 2022), payday (27th, moved off weekends), school holidays and Riyadh Season only where a
-cited source is entered. Other GCC countries and Egypt: weekend rules where verified; Hijri events only once their
-own authority's records are entered, otherwise `coverage.status` lists them as missing.
+cited source is entered. `data/calendars/sa_overrides.csv` holds **no announcement yet** (header only): every Saudi
+Hijri date is `expected` until an operator enters a cited one.
+Egypt, the UAE, Kuwait, Qatar, Bahrain, Oman, Jordan: Hijri events from the temporary Umm al-Qura fallback (rule 4),
+always `expected`, coverage `partial`. Weekend rules exist in the repo for SA, AE (one federal rule) and EG only:
+other countries list `weekend:<CC>` as missing, and Sharjah (`AE-SH`, whose government rest days differ) gets
+`is_weekend: null` with `weekend:AE-SH` missing until its rule is verified from an official source.
 
 ## 6. Compatibility with what exists
 Built on `data/calendar.py` (`build_calendar`) and `data/calendars/*.csv`; the forecast features
-(`engines/forecast/calendar_features.py`) and M3 insights move to this service only after parity tests pass. With
-`BE_FORECAST_CALENDAR=0` forecast numbers do not change.
+(`engines/forecast/calendar_features.py`) and M3 insights move to this service only after parity tests pass.
+**`BE_FORECAST_CALENDAR=0` does not keep the calendar out of the forecast:** the switch only covers the per-branch
+models' calendar features. The pooled LightGBM (on by default) always takes the calendar as inputs
+(`engines/forecast/pooled.py`, `features_for(..., force=True)`), so a new or changed calendar row (for example a
+moon-sighting override) changes default forecasts. That is why `calendar_version` (a hash of every calendar table)
+is in the forecast's config hash and provenance. What Task 16 guarantees is narrower: moving the forecast onto this
+service, with the calendar tables unchanged, changes no forecast number.

@@ -2,7 +2,62 @@
 
 Changes to `.NET`-facing contracts are recorded separately in `docs/dotnet/CONTRACTS_CHANGELOG.md`.
 
-## Unreleased (branch `fix/pre-launch-hardening`, from `ai/main` b14d8d3; not merged)
+## Engine 0.15.0, unreleased (branch `fix/pre-launch-hardening`, from `ai/main` b14d8d3; not merged, not pushed)
+
+**What changes in the output, against 0.14.0** (defaults unchanged: foundation + bias on, weekday intervals on,
+`BE_FORECAST_WORKERS=auto`, calendar and cleaning off; Rule 7 unchanged):
+- **Schema (additive, C-015):** every forecast point carries `day_status`. `model_version` reads `<model>@0.15.0`.
+  The output hash changes on every run because of these two.
+- **`config_hash` changes:** new entries `data_checks.MAX_DAYS_BEHIND`, `calendar_tables` (calendar version, F14),
+  `foundation.cross_learning` and `foundation.chronos_batch_size` (both the values 0.14.0 used implicitly).
+- **Numbers change only in these cases:** a branch whose last learnable day is 14+ days old is excluded instead of
+  forecast into the past (F7); a branch with several sales sources is complete only up to the earliest
+  `data_until` (F10); a day with a sale before the declared opening can now be `partial` (F12); a declared closure
+  date on a model-served branch is labelled `declared_closure` (its point was already 0); in a parallel run, a
+  branch that failed or a dead worker no longer stops the others (F1, F2); an optional target or live accuracy
+  that fails no longer discards net sales (F5, F6); a broken torch install leaves the foundation candidates out
+  instead of failing the run (F3).
+- **No number changes from F9 today:** `data/calendars/sa_overrides.csv` has no announcement (header only), so
+  Egyptian and Emirati branches got no override before or after. What changes is what happens once an operator
+  enters a Saudi announcement: before, it also moved Egyptian and Emirati calendar inputs (the pooled model takes the
+  calendar whatever `BE_FORECAST_CALENDAR` says); now it moves Saudi branches only. That row now also changes the
+  config hash (F14).
+- **Unchanged:** every other branch's points, intervals, selected model and scores on single-source tenants without
+  the cases above (the existing serial = parallel equivalence tests and the full suite pass unchanged).
+
+### Task 2b: review findings F3, F4, F5, F6, F9, F15; Chronos-3 batch isolation measured and made explicit
+- **F3:** a torch that fails to import with something other than `ImportError` (a broken native library) stopped
+  every forecast; `foundation.unavailable_reason()` now reports it and the foundation candidates are left out with
+  the warning `... on but the foundation models cannot be used (<reason>): not used`.
+- **F4:** a foundation model failing while the parent redoes a branch made the whole target run again serially (a
+  large tenant ran twice, the second time on one core); the pass without the failed model now goes through the
+  workers again, repeated while a new failure appears (failures never clear, so it ends). Same output as serial.
+- **F5:** an optional target (orders, AOV) that fails, or whose result cannot be built, no longer discards the
+  finished net-sales forecast: warning `targets orders and aov not published: <error>`.
+- **F6:** a failure while scoring past forecasts (live accuracy) no longer discards the forecast: warning
+  `live accuracy: not scored (<error>)`; half-written accuracy notes are dropped.
+- **F9:** Saudi moon-sighting overrides apply to Saudi branches only, in the calendar features and in the Hijri
+  year-ago lag (`calendar_features.saudi_overrides`); Egypt and the UAE keep the Umm al-Qura table as a temporary,
+  unverified fallback (stated in `docs/contracts/CALENDAR_CONTEXT.md` rule 4). No number changes today (no override
+  rows exist).
+- **F14:** `data.calendar.calendar_version()` (hash of every calendar table and the hijridate release) is in the
+  config hash.
+- **F15:** the worker count respects a container CPU limit (cgroup v2 `cpu.max`, else v1 quota/period), rounded up;
+  before, a container limited to 2 CPUs on a 16-core host started 15 workers.
+- **Chronos-3 batch isolation (`eval/foundation_isolation.py`, synthetic series, real pinned weights):** with
+  `cross_learning` on (the library default 0.14.0 used) one branch's 14-day path moved by up to 1.1% when other
+  branches of the same tenant were added or removed (branch order: 1e-7; repeat: exact); with it off, 1e-7. TiRex-2:
+  identical (1e-7) across batches of 2 or more; a batch of exactly one branch takes another float32 kernel path
+  (1.5e-4 relative). Now stated, not defaulted: `BE_FORECAST_FOUNDATION_CROSS_LEARNING` (default `1`, as 0.14.0) and
+  `CHRONOS_BATCH_SIZE = 128` passed to the library and recorded in the config hash. **Decision for Mohamed:** keep
+  cross-learning (a branch's forecast depends on its tenant's other eligible branches, and above 128 branches on the
+  chunk it falls in) or turn it off (isolated; the review measured about 1% accuracy from it on Sandwich, to be
+  re-measured in Experiment 1).
+- **Deferred:** F8 (Kuwait, Qatar, Bahrain, Oman, Jordan get no Ramadan/Eid) to Task 16: adding them now would use
+  another country's dates. F11 (hourly split ignores Ramadan): hourly is off and never published; it needs the
+  tenant's own Ramadan history (plan decision). F13 (torch/chronos versions in `provenance.libraries`) to Task 9.
+- **Tests:** `tests/test_forecast_review_findings.py` (16 cases, all 16 fail on 6589f21), plus the existing
+  foundation, target, accuracy and calendar tests.
 
 ### Task 2: closure-day states are explicit; F7, F10, F12 fixed (contract C-015, additive)
 - **Forecast day status (`ForecastPoint.day_status`, C-015):** `declared_closed`, `suspected_closure`, `expected_open`,

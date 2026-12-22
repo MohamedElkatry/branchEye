@@ -44,7 +44,16 @@ Code: `engines/forecast/`. Result kind: `forecasts` (`POST /ai/results/forecasts
 - The image also installs the **`foundation` extra** (CPU torch, Chronos-3, TiRex-2) and bakes their weights at the
   pinned revisions (engine 0.11.0); the build loads each model with `HF_HUB_OFFLINE=1` to prove the baked files are
   complete, and the container keeps `HF_HUB_OFFLINE=1`. `BE_FORECAST_FOUNDATION` is on by default since engine 0.14.0
-  (checked with `docker run --network none`).
+  (checked with `docker run --network none`). A broken install (torch failing to load with an error other than
+  `ImportError`) leaves the foundation candidates out with a warning naming the error, never a failed forecast (F3).
+- **Batch isolation (Task 2b, `python -m eval.foundation_isolation`, synthetic series, the pinned weights):** each
+  origin sends every eligible branch of the tenant to the model in one call. Chronos-3 with `cross_learning` on
+  (the library default, what 0.14.0 ran, and still the default: `BE_FORECAST_FOUNDATION_CROSS_LEARNING=1`) lets the
+  batch's series attend to each other: one branch's 14-day path moved by up to 1.1% when other branches of the same
+  tenant were added or removed (order 1e-7, repeat exact). Off, it is isolated (1e-7). The batch never mixes tenants.
+  Above `CHRONOS_BATCH_SIZE` (128) eligible branches the batch is cut in branch id order, so the chunk matters too.
+  TiRex-2 is identical across batches of 2 or more (1e-7); a batch of one branch takes another float32 kernel path
+  (1.5e-4 relative). Both settings are in the config hash. Keeping or dropping cross-learning is Mohamed's decision.
 
 ## Data source of the research numbers (notebook 03)
 
@@ -324,7 +333,10 @@ closed weekday.
   `forecast_branch` with those fits and the run's switches. A foundation origin a worker was not given is redone in
   the parent. The published result is the serial run's, field for field (test); not in the config hash. Runs with
   fewer than 8 branches stay serial. `auto`: one core left to the parent, 3 GB for the parent, 0.5 GB per worker (about 0.3 GB measured),
-  within the container's memory limit.
+  within the container's memory limit and CPU limit (cgroup v2 `cpu.max`, else v1 quota/period, rounded up; F15).
+  A foundation model that fails while the parent redoes a branch sends every branch through the workers again
+  without it (F4; it ran serially before). An optional target (orders, AOV) or the live-accuracy step that fails
+  leaves the finished net-sales forecast published, with a warning (F5, F6).
 - **A failing branch** (serial and parallel; parallel fixed on `fix/pre-launch-hardening`, review finding F1): an
   unexpected error in one branch excludes it with the reason `forecast failed: ...` and a warning; the other branches
   finish. Every branch failing fails the engine. **A dead worker** (killed, out of memory; F2): the branches it had not

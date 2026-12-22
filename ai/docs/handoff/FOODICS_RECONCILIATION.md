@@ -37,7 +37,7 @@ order channel). Starting proposal, to be confirmed against Foodics' report defin
   (`late_transaction`, `refund_date`, `rounding`, `unmapped_branch`, `unknown`).
 - A branch-day with an unexplained discrepancy is marked `reconciliation_status: unreliable` until resolved.
 
-## 5. What the AI needs in the snapshot (additive)
+## 5. What the AI needs in the snapshot (additive, contract request C-019)
 Per branch and business date (or per source and range): `reconciliation_status` ∈ `reconciled`, `pending`,
 `unreliable`, `not_applicable`, plus `reconciled_at`. AI behaviour (to build when the field exists, flag off until
 then): `unreliable` days are not trained on or scored (like `partial`); a branch whose recent days are mostly

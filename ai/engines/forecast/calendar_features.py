@@ -62,6 +62,13 @@ CLASS_PRIORITY = (*EID_GROUPS, "holiday", "pre_holiday", "post_holiday", "last_1
 SEGMENTS = ("eid", "ramadan", "holiday_week", "normal")
 
 
+def saudi_overrides(country: str | None, as_of: date | None) -> dict[tuple[int, int], date]:
+    """F9: the moon-sighting overrides (data/calendars/sa_overrides.csv) are Saudi announcements, so they move Saudi
+    branches only. Egypt and the UAE keep the Umm al-Qura table until their own authorities' records exist (Task 16):
+    one country's Hijri date is never another's."""
+    return cal.announced_overrides(cal.OVERRIDES, as_of) if country == "SA" else {}
+
+
 def features_for(
     meta: BranchMeta, start: pd.Timestamp, end: pd.Timestamp, as_of: date | None, force: bool = False
 ) -> pd.DataFrame | None:
@@ -71,7 +78,7 @@ def features_for(
     country = (meta.country or "").upper() or None
     if not (CALENDAR or force) or (country is None and not meta.holidays):
         return None
-    known = cal.announced_overrides(cal.OVERRIDES, as_of) if country in HIJRI_COUNTRIES else {}
+    known = saudi_overrides(country, as_of)
     return _features(
         country, meta.city, meta.payday_day, meta.holidays, pd.Timestamp(start).date(), pd.Timestamp(end).date(),
         tuple(sorted(known.items())),
@@ -118,9 +125,9 @@ def _features(
 def hijri_year_ago(meta: BranchMeta, days: pd.DatetimeIndex, as_of: date | None) -> np.ndarray:
     """Per date, how many days back the same Hijri date one Hijri year earlier is (354 or 355, 353 to 356 around a
     corrected month start), from the Hijri months as known on as_of. Day 30 of a month that had 29 days a year
-    earlier maps to its day 29. Moon-sighting overrides apply only in HIJRI_COUNTRIES, as for the events."""
+    earlier maps to its day 29. Moon-sighting overrides apply to Saudi branches only (F9), as for the events."""
     country = (meta.country or "").upper() or None
-    known = cal.announced_overrides(cal.OVERRIDES, as_of) if country in HIJRI_COUNTRIES else {}
+    known = saudi_overrides(country, as_of)
     back = _year_ago(days[0].date(), days[-1].date(), tuple(sorted(known.items())))
     return back.copy()
 

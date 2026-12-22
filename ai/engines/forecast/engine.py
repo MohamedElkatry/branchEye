@@ -272,7 +272,7 @@ def hourly_split(ctx: RunContext, served: ServedBranches) -> tuple[pd.DataFrame,
 
 class ForecastEngine(Engine):
     name = "forecast"
-    version = "0.14.0"
+    version = "0.15.0"  # 0.14.0 + pre-launch hardening (CHANGELOG); not merged
     depends_on = ("metrics",)
     optional_deps = ()
     requires = ("sales",)
@@ -453,7 +453,14 @@ class ForecastEngine(Engine):
         ids = sorted(ctx.marts.branch_daily["branch_id"].astype(str).unique())
         frames, branches, points, notes = self._forecast_target(ctx, TARGET, ids, metas)
         warnings += notes
-        live = self.live_accuracy(ctx, frames, metas, warnings) if self.use_accuracy else None
+        live = None
+        if self.use_accuracy:
+            scored: list[str] = []
+            try:  # F6: scoring past forecasts never fails the forecast itself (the read was already guarded)
+                live = self.live_accuracy(ctx, frames, metas, scored)
+                warnings += scored
+            except Exception as exc:  # noqa: BLE001 (reported in the run's warnings; partial notes dropped)
+                warnings.append(f"live accuracy: not scored ({type(exc).__name__}: {exc})")
         if not points:
             return EngineOutput(
                 status="skipped", warnings=["no branch has enough recent history to forecast", *warnings]
@@ -470,11 +477,20 @@ class ForecastEngine(Engine):
         others: list[tuple[str, list[ForecastBranch], list[ForecastPoint], list[str]]] = []
         target_warnings: list[str] = []
         if len(self.targets) > 1:  # step 5b / C-002: one ForecastResult per target
-            others, target_warnings = self._other_targets(ctx, ids, metas, branches, points)
+            try:  # F5: the finished net_sales forecast is published whatever happens to an optional target
+                others, target_warnings = self._other_targets(ctx, ids, metas, branches, points)
+            except Exception as exc:  # noqa: BLE001 (reported in the run's warnings; net_sales stands)
+                names = " and ".join(t for t in self.targets if t != TARGET)
+                target_warnings = [f"targets {names} not published: {type(exc).__name__}: {exc}"]
         origin, label = validation_label(snap.capabilities.data_origin)
+        extra: list[tuple[str, dict[str, Any]]] = []
+        for name, t_branches, t_points, t_notes in others:
+            try:  # F5: one target's result that cannot be built drops that target only
+                extra.append((self.result_kind, self._result(ctx, name, t_branches, t_points, [label, *t_notes])))
+            except Exception as exc:  # noqa: BLE001 (reported in the run's warnings)
+                target_warnings.append(f"target {name} not published: {type(exc).__name__}: {exc}")
         warnings = [label, *warnings, *target_warnings]
         published = self._result(ctx, TARGET, branches, points, warnings)
-        extra = [(self.result_kind, self._result(ctx, t, b, p, [label, *w])) for t, b, p, w in others]
         frame_out = pd.DataFrame([p.model_dump() for p in points])
         data: dict[str, Any] = {"daily": frame_out, "branches": branches}
         if hourly_out is not None:
@@ -511,7 +527,7 @@ class ForecastEngine(Engine):
         frames = {b: branch_frame(m.branch_daily, m.sales, b, target, metas.get(b, BranchMeta())) for b in ids}
         pools: list[Any] = [PooledLightGBM(frames, metas)] if self.use_pool else []
         if self.use_foundation or self.use_blend:
-            if foundation.available():
+            if foundation.available():  # F3: also False on a broken install, with the reason below
                 # one load per model and run: a second target reuses the weights the first one loaded
                 members = [FoundationForecasts(name, frames, metas, cache=self._loaded) for name in foundation.MODELS]
                 pools += members if self.use_foundation else []
@@ -522,7 +538,9 @@ class ForecastEngine(Engine):
             else:
                 on = [n for n, used in (("BE_FORECAST_FOUNDATION", self.use_foundation),
                                         ("BE_FORECAST_BLEND", self.use_blend)) if used]  # fmt: skip
-                warnings.append(f"{' and '.join(on)} on but the foundation extra is not installed: not used")
+                # the reason; the fallback only when a test forces available() off with the extra installed
+                why = foundation.unavailable_reason() or "the foundation extra is not installed"
+                warnings.append(f"{' and '.join(on)} on but the foundation models cannot be used ({why}): not used")
         if self.use_orders_aov and target == TARGET:
             daily = m.branch_daily
             if _has_orders(daily):
@@ -564,8 +582,14 @@ class ForecastEngine(Engine):
         if workers > 1 and parallel.model_names(self) is not None and parallel.picklable(pools, cold, frames, metas):
             # BE_FORECAST_WORKERS: the same branches, points and warnings as the loop below (parallel.py)
             results = parallel.forecast_branches(self, ctx, ids, metas, pools, cold, target, frames, workers)
-            if any(m.error and m.name not in failed_before for m in members):
-                first_failure = len(ids) - 1  # failed while redoing a branch here: every branch again, without it
+            seen = set(failed_before)
+            while new := {m.name for m in members if m.error} - seen:
+                # failed while redoing a branch here: every branch again without it, in the workers again (F4: this
+                # pass ran serially, so a large tenant ran twice, the second time on one core). The failure travels
+                # with the pools (FoundationForecasts.__getstate__ keeps `error`), so it raises at once there. A
+                # failure first seen in this pass gets one more pass; failures never clear, so this ends.
+                seen |= new
+                results = parallel.forecast_branches(self, ctx, ids, metas, pools, cold, target, frames, workers)
         else:
             for i, branch_id in enumerate(ids):
                 results.append(one(branch_id))

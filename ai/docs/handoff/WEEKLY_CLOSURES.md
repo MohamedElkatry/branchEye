@@ -1,6 +1,6 @@
 # Handoff: weekly operating schedule and closures (.NET), Task 11
 
-**Status: HANDOFF_PREPARED · BACKEND_NOT_IMPLEMENTED** (22 Dec 2026). Replaces the proposal in
+**Status: HANDOFF_PREPARED · BACKEND_NOT_IMPLEMENTED** (22 Dec 2026). Contract request **C-017**. Replaces the proposal in
 `docs/dotnet/DOTNET_INTEGRATION.md` §3.6 with exact fields. The AI consumer is behind `BE_FORECAST_WEEKLY_CLOSURES=0`.
 
 ## 1. Problem and scope

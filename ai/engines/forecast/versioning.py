@@ -38,6 +38,7 @@ from engines.forecast import (
     targets,
     thief,
 )
+from data import calendar as cal
 from engines.forecast.models import CANDIDATES
 
 LIBRARIES = ("numpy", "pandas", "statsmodels", "scikit-learn", "lightgbm")
@@ -122,6 +123,9 @@ def config() -> dict[str, Any]:
             )
         },
         "calendar": calendar_features.config(),  # False when off (BE_FORECAST_CALENDAR=0)
+        # F14: always, because the pooled model takes calendar inputs whatever BE_FORECAST_CALENDAR says, so a new
+        # override row or table changes forecasts with the switch off too
+        "calendar_tables": cal.calendar_version(),
         "pooled": pooled.config(),  # False when BE_FORECAST_POOLED_LGBM=0
         "foundation": foundation.config(),  # on by default since 0.14.0; False with BE_FORECAST_FOUNDATION=0
         "ensemble": ensemble.config(),  # False unless BE_FORECAST_ENSEMBLE=1

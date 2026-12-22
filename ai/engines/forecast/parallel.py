@@ -29,6 +29,7 @@ config hash: the output does not depend on it (tests/test_forecast_parallel.py).
 from __future__ import annotations
 
 import importlib
+import math
 import multiprocessing
 import os
 import pickle
@@ -48,10 +49,39 @@ PARENT_GB = 3.0  # the parent: both foundation models, the snapshot and every br
 WORKER_GB = 0.5  # one worker: pandas, statsmodels, LightGBM, the run's frames and pool fits (about 0.3 GB measured)
 
 
-def _cpus() -> int:
+CPU_MAX_FILES = ("/sys/fs/cgroup/cpu.max",)  # cgroup v2: "<quota> <period>" or "max <period>"
+CPU_V1_FILES = ("/sys/fs/cgroup/cpu/cpu.cfs_quota_us", "/sys/fs/cgroup/cpu/cpu.cfs_period_us")
+
+
+def _affinity_cpus() -> int:
     if hasattr(os, "sched_getaffinity"):
         return len(os.sched_getaffinity(0))
     return os.cpu_count() or 1
+
+
+def _cgroup_cpu_limit() -> float | None:
+    """The container's CPU limit in CPUs (docker --cpus, a Kubernetes limit), or None when there is none (F15)."""
+    for path in CPU_MAX_FILES:
+        try:
+            parts = open(path).read().split()  # noqa: SIM115 (one read)
+        except OSError:
+            continue
+        if len(parts) == 2 and parts[0].isdigit() and parts[1].isdigit() and int(parts[1]) > 0:
+            return int(parts[0]) / int(parts[1])
+        return None  # "max": no limit, or a line we do not understand
+    try:
+        quota, period = (int(open(p).read().strip()) for p in CPU_V1_FILES)  # noqa: SIM115
+    except (OSError, ValueError):
+        return None
+    return quota / period if quota > 0 and period > 0 else None
+
+
+def _cpus() -> int:
+    """CPUs this process may use: its affinity, capped by a container CPU limit (rounded up). Before F15 a container
+    limited to 2 CPUs on a 16-core host started 15 workers that fought for 2 CPUs."""
+    cpus = _affinity_cpus()
+    limit = _cgroup_cpu_limit()
+    return max(1, min(cpus, math.ceil(limit))) if limit else cpus
 
 
 def _memory_gb() -> float:

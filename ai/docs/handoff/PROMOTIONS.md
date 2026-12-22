@@ -2,7 +2,7 @@
 
 **Status: HANDOFF_PREPARED · BACKEND_NOT_IMPLEMENTED** (22 Dec 2026). The AI consumer is behind
 `BE_FORECAST_PROMOTIONS=0` and stays off until this endpoint exists, point-in-time validation passes and end-to-end
-evidence is supplied. Logged as a new contract request (next free id in `docs/dotnet/CONTRACTS_CHANGELOG.md`).
+evidence is supplied. Contract request **C-018** in `docs/dotnet/CONTRACTS_CHANGELOG.md`.
 
 ## 1. Problem and scope
 A promotion known in advance changes demand on known future days. The review of 22 Dec 2026

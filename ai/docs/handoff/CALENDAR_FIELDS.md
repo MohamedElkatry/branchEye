@@ -1,13 +1,16 @@
 # Handoff: branch calendar fields for the Calendar Context Service (.NET)
 
-**Status: HANDOFF_PREPARED · BACKEND_NOT_IMPLEMENTED** (22 Dec 2026). Nothing here is built in .NET; the AI side
+**Status: HANDOFF_PREPARED · BACKEND_NOT_IMPLEMENTED** (22 Dec 2026). Contract request **C-016** (extends C-008).
+Nothing here is built in .NET; the AI side
 reads these fields when they arrive and reports them as missing until then.
 AI-side interface: `docs/contracts/CALENDAR_CONTEXT.md` (`calendar_context.v1`).
 
 ## 1. Problem and scope
 The AI needs, per branch, where and when it trades: country, jurisdiction, timezone, business-day cutoff, operating
-schedule and tenant-specific events. Today the branch list carries `country`, `city`, `opens`, `closes`; there is no
-timezone, jurisdiction, cutoff, schedule version, weekly closed day or custom event. Without them the AI cannot give
+schedule and tenant-specific events. Today the branch contract (`contracts/data.py`, `Branch`) carries `country`,
+`city`, `opens`, `closes` and `timezone`, but `timezone` **defaults to `"UTC"`**, so a branch whose timezone was never
+entered cannot be told from a real UTC branch. There is no jurisdiction, cutoff, schedule version, weekly closed day
+or custom event. Without them the AI cannot give
 a correct business date, cannot tell a weekly closing day from missing POS data, and cannot label local events.
 
 ## 2. Ownership
@@ -22,7 +25,7 @@ tables with cited sources); tenant events come from .NET.
 | `country` | ISO 3166-1 alpha-2 | yes (exists) | upper case, known code |
 | `jurisdiction` | ISO 3166-2 | recommended | must start with `country` (e.g. `AE-DU`, `SA-02`) |
 | `city` | string | exists | free text, as shown to the user |
-| `timezone` | IANA tz name | yes | must exist in the tz database (`Asia/Riyadh`, `Asia/Dubai`, `Africa/Cairo`) |
+| `timezone` | IANA tz name or null | yes (exists; change: no default) | must exist in the tz database (`Asia/Riyadh`, `Asia/Dubai`, `Africa/Cairo`); `null` when not entered, never the default `"UTC"` |
 | `business_day_cutoff` | `HH:MM` local | yes | `00:00`..`11:59`; sales before it belong to the previous business date |
 | `schedule` | object (Task 11 handoff `WEEKLY_CLOSURES.md`) | recommended | weekly open days/hours with effective dates |
 | `schedule_version` | string | with `schedule` | changes on every edit |
