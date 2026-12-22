@@ -4,6 +4,13 @@ Changes to `.NET`-facing contracts are recorded separately in `docs/dotnet/CONTR
 
 ## Unreleased (branch `ai/main`)
 
+### CI: temporary pip-audit exception for CVE-2026-92786 (lightgbm 4.7.0), approved by Mohamed, 22 Dec 2026
+- The first pip-audit step in `.github/workflows/ai.yml` ignores **only** CVE-2026-92786 (GHSA-fhjh-xqqj-cjf5): an
+  out-of-bounds write when LightGBM <= 4.7.0 parses a crafted text model file during SHAP prediction. No fixed
+  release exists yet (4.7.0 is the latest). Not reachable here: the forecast trains LightGBM in memory every run and
+  never loads an external model file or computes SHAP contributions. **Remove the ignore as soon as LightGBM ships a
+  fixed release** (upgrade the lock, drop `--ignore-vuln CVE-2026-92786`).
+
 ### Insights (M3) review of 0e7b6f3: labels, branch-relative declines, calendar days, CI coverage
 - **Arabic texts:** the menu class codes no longer appear in English inside Arabic sentences: `menu_class.<code>`
   labels in Arabic and English, rendered in place of the code (params keep the codes). DOTNET_INTEGRATION.md §4:

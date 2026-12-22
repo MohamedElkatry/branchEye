@@ -218,6 +218,11 @@ Known weaknesses to state to clients:
   correction is fit on the past and is not proven on that window, which is spent.
 - Holidays and days around closures carry a large share of Sandwich's big misses (round 2, D).
 
+Known item (CI, 22 Dec 2026): the security job's pip-audit step ignores CVE-2026-92786 (lightgbm 4.7.0, a crafted
+model file during SHAP prediction; no fixed release yet). The engine trains LightGBM in memory and never loads model
+files or computes SHAP, so it is not reachable. Approved by Mohamed as temporary: **remove the ignore when LightGBM
+ships a fix.**
+
 Process notes:
 - `ai/CLAUDE.md` rule 2 says every change lands through a PR. This work was pushed to `ai/main` directly on
   Mohamed's explicit instruction for these sessions (no force push, no merge). A PR review of `ai/main` → `main` is
