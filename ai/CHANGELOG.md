@@ -2,6 +2,25 @@
 
 Changes to `.NET`-facing contracts are recorded separately in `docs/dotnet/CONTRACTS_CHANGELOG.md`.
 
+## Unreleased (branch `fix/pre-launch-hardening`, from `ai/main` b14d8d3; not merged)
+
+### Task 1: one failing branch or a dead worker no longer stops a tenant's forecast (review findings F1, F2)
+- **Bug (confirmed, failing tests first):** from 8 branches up (`parallel.MIN_BRANCHES`), the worker called
+  `forecast_branch`, not `safe_forecast_branch`: one branch's unexpected error escaped `executor.map` and the whole
+  target failed, where the serial loop excludes only that branch. A killed worker (`BrokenProcessPool`) lost the
+  tenant's forecast too. The parent's redo loop and the no-cutoff path had the same gap.
+- **Fix (`engines/forecast/parallel.py`):** every branch, in a worker or in the parent, goes through
+  `safe_forecast_branch`; a dead worker's unreturned branches are forecast in the parent, each with a warning
+  ("a parallel worker stopped"); a pooled origin whose prefit fails is counted (`last_run["prefit_failed"]`) and left
+  to the branch that needs it, which fits it on demand as the serial run does. A failure shared by every branch (a
+  broken install) still fails every branch and so still fails the run ("every branch failed").
+- **Tests:** `tests/test_forecast_parallel_faults.py` (10, fault injection in `tests/forecast_faults.py`): 7, 8 and 9
+  branches with one failure; several failures; all failing; serial = parallel without failures, in sorted branch
+  order, same output hash; a dead worker; workers that cannot start; a dependency broken everywhere; a failed pooled
+  prefit. 8 of the 10 fail on b14d8d3. Output with no failure is unchanged (existing equivalence tests).
+- **Known limit:** a branch that kills its process every time (a native crash on its data) also kills the parent when
+  redone there: the run then fails, visibly, as before.
+
 ## Unreleased (branch `ai/main`)
 
 ### CI: temporary pip-audit exception for CVE-2026-92786 (lightgbm 4.7.0), approved by Mohamed, 22 Dec 2026

@@ -313,8 +313,11 @@ closed weekday.
   the parent. The published result is the serial run's, field for field (test); not in the config hash. Runs with
   fewer than 8 branches stay serial. `auto`: one core left to the parent, 3 GB for the parent, 0.5 GB per worker (about 0.3 GB measured),
   within the container's memory limit.
-- **A failing branch** (any run): an unexpected error in one branch excludes it with the reason `forecast failed: ...`
-  and a warning; the other branches finish. Every branch failing fails the engine.
+- **A failing branch** (serial and parallel; parallel fixed on `fix/pre-launch-hardening`, review finding F1): an
+  unexpected error in one branch excludes it with the reason `forecast failed: ...` and a warning; the other branches
+  finish. Every branch failing fails the engine. **A dead worker** (killed, out of memory; F2): the branches it had not
+  returned are forecast in the parent, each with the warning `a parallel worker stopped`. A pooled origin whose prefit
+  fails is fitted on demand by the branch that needs it, as in the serial run.
 - **Deterministic:** fixed search spaces chosen by AIC; LightGBM with a fixed seed, one thread,
   `deterministic=True`.
 - **Cleaning (step 2b, off by default):** with `BE_FORECAST_CLEANING=1`, three kinds of day are flagged from canonical values and earlier days only, and left out of training:

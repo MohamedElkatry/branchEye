@@ -16,6 +16,12 @@ How the work splits, so every branch gets exactly the serial run's forecasts, in
 3. A foundation model that fails while fitted in step 1 is a failed candidate for every branch (the workers get the
    recorded failure). A failure while redoing a branch here makes the whole target run serially, so no branch serves
    a model the run reports as not used (engine._forecast_branches).
+4. Failures stay where they happen, as in the serial run. Every branch, in a worker or here, goes through
+   engine.safe_forecast_branch: an unexpected error excludes that branch with its reason, and the others go on (every
+   branch failing still fails the engine). A pooled origin whose prefit fails is not preloaded: the branch that needs
+   it fits it on demand, as the serial run does. A worker that dies (BrokenProcessPool: killed, out of memory) loses
+   no branch: the branches it had not returned are forecast here, each with a warning. A failure shared by every
+   branch (a broken install) then fails every branch here too, so it still fails the run, visibly.
 Spawned processes, not forked: torch and OpenMP are not fork-safe, and macOS does not allow it. Not part of the
 config hash: the output does not depend on it (tests/test_forecast_parallel.py).
 """
@@ -30,6 +36,7 @@ import sys
 import time
 from collections.abc import Iterable, Mapping, Sequence
 from concurrent.futures import Future, ProcessPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
 from dataclasses import is_dataclass
 from types import SimpleNamespace
 from typing import Any
@@ -185,14 +192,14 @@ def _branch(branch_id: str) -> tuple[str, Any, set[tuple[str, pd.Timestamp]]]:
     s = _STATE
     for m in s["members"]:
         m.missed.clear()
-    out = s["engine"].forecast_branch(
+    out = s["engine"].safe_forecast_branch(  # as the serial loop: one branch's error excludes only that branch
         s["ctx"],
         branch_id,
         s["metas"].get(branch_id, BranchMeta()),
         s["pools"],
-        cold=s["cold"],
-        target=s["target"],
-        frame=s["frames"].get(branch_id),
+        s["cold"],
+        s["target"],
+        s["frames"][branch_id],
     )
     missed = {(m.name, o) for m in s["members"] for o in m.missed}
     return branch_id, out, missed
@@ -233,6 +240,7 @@ def prefit(pools: Sequence[Any], origins: list[pd.Timestamp], workers: int) -> d
         executor = _spawn(workers, _init, {"pooled": pooled, "objectives": objectives, "switches": _switches()})
         futures = [executor.submit(_fit_pooled, (i, o)) for o in origins for i in range(len(pooled))]
     t0 = time.perf_counter()
+    failed = 0
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
@@ -244,12 +252,16 @@ def prefit(pools: Sequence[Any], origins: list[pd.Timestamp], workers: int) -> d
                         break
         t1 = time.perf_counter()
         for f in futures:
-            i, fits = f.result()
+            try:
+                i, fits = f.result()
+            except Exception:  # noqa: BLE001 (the fit's own error or a dead worker: not preloaded, so the branch that
+                failed += 1  # needs this origin fits it on demand and meets the same error as the serial run; counted)
+                continue
             pooled[i].preload(fits)
     finally:
         if executor is not None:
             executor.shutdown(cancel_futures=True)
-    return {"foundation_s": round(t1 - t0), "pooled_wait_s": round(time.perf_counter() - t1)}
+    return {"foundation_s": round(t1 - t0), "pooled_wait_s": round(time.perf_counter() - t1), "prefit_failed": failed}
 
 
 def forecast_branches(
@@ -274,9 +286,12 @@ def forecast_branches(
         if check.status != "excluded" and not check.day_class.empty:
             cutoffs.append(pd.Timestamp(trained_cutoff(check.day_class, window_end)))
             firsts.append(check.day_class.index.min())
+
+    def here(b: str) -> Any:  # one branch in this process, isolated like the serial loop
+        return engine.safe_forecast_branch(ctx, b, metas.get(b, BranchMeta()), pools, cold, target, frames[b])
+
     if not cutoffs:
-        return [engine.forecast_branch(ctx, b, metas.get(b, BranchMeta()), pools, cold=cold, target=target,
-                                       frame=frames[b]) for b in ids]  # fmt: skip
+        return [here(b) for b in ids]
     origins = origins_for(cutoffs, min(firsts))
     t0 = time.perf_counter()
     phases = prefit(pools, origins, workers)
@@ -298,17 +313,25 @@ def forecast_branches(
     }
     results: dict[str, Any] = {}
     redo: list[str] = []
-    with _spawn(workers, _init, state) as executor:
-        for branch_id, out, missed in executor.map(_branch, ids, chunksize=1):
-            results[branch_id] = out
-            if missed:
-                redo.append(branch_id)
+    stopped: BrokenProcessPool | None = None
+    try:
+        with _spawn(workers, _init, state) as executor:
+            for branch_id, out, missed in executor.map(_branch, ids, chunksize=1):
+                results[branch_id] = out
+                if missed:
+                    redo.append(branch_id)
+    except BrokenProcessPool as exc:  # a worker died (step 4 of the module doc): its branches are forecast here
+        stopped = exc
     for b in redo:  # a foundation origin the grid did not cover: forecast here, loading the model like the serial run
-        results[b] = engine.forecast_branch(ctx, b, metas.get(b, BranchMeta()), pools, cold=cold, target=target,
-                                            frame=frames[b])  # fmt: skip
+        results[b] = here(b)
+    lost = [b for b in ids if b not in results]
+    for b in lost:
+        branch, points, notes = here(b)
+        why = f"branch {b} forecast in the parent: a parallel worker stopped ({type(stopped).__name__}: {stopped})"
+        results[b] = (branch, points, [*notes, why])
     t2 = time.perf_counter()
     last_run.clear()
-    last_run.update(workers=workers, origins=len(origins), branches=len(ids), redone=len(redo),
+    last_run.update(workers=workers, origins=len(origins), branches=len(ids), redone=len(redo), lost=len(lost),
                     prefit_s=round(t1 - t0), **phases, branches_s=round(t2 - t1))  # fmt: skip
     return [results[b] for b in ids]
 
