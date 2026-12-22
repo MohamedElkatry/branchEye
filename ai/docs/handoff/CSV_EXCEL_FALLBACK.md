@@ -31,7 +31,8 @@ proves with fixtures that a CSV-sourced snapshot forecasts like an API-sourced o
 ## 3. Contract the AI receives
 Identical to the API path: `sales-lines` and catalogue datasets in `DATA_CONTRACTS.md`, the file listed in
 `Capabilities.sources` with `kind: "file"`, its `branch_ids` and `data_until`. No CSV-specific fields reach the
-forecast. A branch with both an API source and a file source is complete only up to the earlier `data_until` (F10).
+forecast. A branch with both an API source and a file source is complete only up to the earlier `data_until`
+while both are live, that is within 14 days of each other (F10).
 
 A history import's `data_until` is its last confirmed day; once a live POS source covers the branch, the AI treats a
 file source more than 14 days behind the live one as ended (it owes no later day), so importing history never holds

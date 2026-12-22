@@ -70,3 +70,12 @@ a basis for a decision.
    against the model's training-data note before the run and stated in the report.
 8. **After the run:** the result is recorded and nothing changes because of it.
 
+## Final-run code (written without the files; committed at 23:50, after they arrived)
+Timeline, 22 Dec 2026: protocol, guard and published checksums committed at 23:26:52 (1668224); Mohamed saved the
+files at 23:36:43 and 23:37:51; this code was finished at 23:49:59 and committed at 23:50:16. No process read the
+files in between: the loader was written from the dataset's documentation and refuses any format doubt.
+`eval/holdout_run.py` (`python -m eval.holdout_run`): the guard first; column names from the header line only; one
+date convention inside the documented period or it stops; daily net sales per outlet; the stock harness at the
+production defaults (country ID); Chronos-3's own forecasts beside; the metrics and segments above; results written
+once to the guard's results folder. Tested on synthetic files only (`tests/test_holdout_run.py`).
+
