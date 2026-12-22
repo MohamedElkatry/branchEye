@@ -25,6 +25,26 @@ Changes to `.NET`-facing contracts are recorded separately in `docs/dotnet/CONTR
 - **Unchanged:** every other branch's points, intervals, selected model and scores on single-source tenants without
   the cases above (the existing serial = parallel equivalence tests and the full suite pass unchanged).
 
+### Tasks 10 and 11: planned promotions and weekly schedules, AI side, switches OFF (C-017, C-018)
+- `engines/forecast/schedules.py` (`BE_FORECAST_WEEKLY_CLOSURES=0`): reads the proposed `schedules` and `closures`
+  tables and turns every scheduled closed weekday, and every one-off closure, into a DATED declared closure from
+  its effective date, declared at its publication: the engine's existing point-in-time closure rules then apply
+  (a backtest before the publication never sees it; the forecast day says `declared_closed`). An `open` exception
+  removes that day's closure; a cancelled one-off removes nothing. Invalid rows are dropped with a warning.
+- `engines/forecast/promotions.py` (`BE_FORECAST_PROMOTIONS=0`): validates promotion versions, keeps per promotion the
+  latest version published by the origin (a cancellation removes it), never uses a backfilled promotion for its own
+  days, and gives daily known-future inputs; without the data the answer is unknown, never "no promotion". Even on,
+  **no model uses them yet** (in-process `data["promotions"]` only): that needs promotion data to evaluate.
+- Off: numerically identical output even when the snapshot carries the tables (same output hash and config hash,
+  test). On: the switch enters the config hash.
+- **Reproduction of the review's weekly inflation (SYNTHETIC_TEST_ONLY):** one synthetic branch with no sales on
+  Fridays, undeclared: the served model (`weekday_mean_4w`) forecast a normal Friday (15,471) and the 14-day total was
+  **16.9%** above the same run with the Friday declared closed (point 0, `declared_closed`). The review reported about
+  17% on 32 public retail shops; this reproduces the mechanism, not that figure.
+- The datasets are not in `contracts/data.py` yet (C-017 and C-018 are pending .NET); the consumers read the tables
+  when a snapshot carries them. Tests: `tests/test_forecast_schedules_promotions.py` (11),
+  `tests/test_forecast_schedules_promotions_engine.py` (3).
+
 ### Task 9: forecast provenance and the original-issue rule for accuracy (C-020, additive)
 - `provenance.calendar_version` (C-020): the calendar tables' version, so a forecast says which calendar it used.
 - F13: `provenance.libraries` adds `torch`, `chronos-forecasting`, `tirex-2` when the foundation models are on.

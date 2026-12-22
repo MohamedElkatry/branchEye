@@ -193,8 +193,8 @@ Requests to the .NET developer, each written up as a handoff (problem, fields, s
 | ID | Change | Handoff | AI side |
 |---|---|---|---|
 | C-016 | Branch calendar fields: `timezone` (IANA), `jurisdiction` (ISO 3166-2), `business_day_cutoff`, `schedule_version`; new dataset `custom-events` (versioned, `created_at` for point in time). Extends C-008 | `docs/handoff/CALENDAR_FIELDS.md` | Calendar Context Service (`docs/contracts/CALENDAR_CONTEXT.md`) reports missing fields in `coverage.missing` |
-| C-017 | Weekly operating schedule (versioned, `effective_from`/`effective_to`, `published_at`) and one-off closures/openings (`declared_on`, `status`). Replaces the §3.6 proposal in `DOTNET_INTEGRATION.md` | `docs/handoff/WEEKLY_CLOSURES.md` | consumer behind `BE_FORECAST_WEEKLY_CLOSURES=0` |
-| C-018 | Planned promotions dataset (versioned, `published_at`, scope, discount, business dates). The 22 Dec review called it "C-009", which is taken (metrics coverage) | `docs/handoff/PROMOTIONS.md` | consumer behind `BE_FORECAST_PROMOTIONS=0` |
+| C-017 | Weekly operating schedule (versioned, `effective_from`/`effective_to`, `published_at`) and one-off closures/openings (`declared_on`, `status`). Replaces the §3.6 proposal in `DOTNET_INTEGRATION.md` | `docs/handoff/WEEKLY_CLOSURES.md` | consumer built (`engines/forecast/schedules.py`), behind `BE_FORECAST_WEEKLY_CLOSURES=0` |
+| C-018 | Planned promotions dataset (versioned, `published_at`, scope, discount, business dates). The 22 Dec review called it "C-009", which is taken (metrics coverage) | `docs/handoff/PROMOTIONS.md` | consumer built (`engines/forecast/promotions.py`, inputs only), behind `BE_FORECAST_PROMOTIONS=0` |
 | C-019 | `reconciliation_status` per branch and business date (`reconciled`, `pending`, `unreliable`, `not_applicable`) from the Foodics reconciliation | `docs/handoff/FOODICS_RECONCILIATION.md` | not built; `unreliable` days will be treated like `partial` |
 
 ---

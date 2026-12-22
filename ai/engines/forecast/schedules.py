@@ -1,0 +1,135 @@
+"""Task 11: declared weekly schedules and one-off closures (contract request C-017), behind BE_FORECAST_WEEKLY_CLOSURES.
+
+OFF by default (BE_FORECAST_WEEKLY_CLOSURES=0): nothing is read and the output is unchanged. ON, and only when the
+snapshot carries the C-017 tables (`schedules`, `closures`; docs/handoff/WEEKLY_CLOSURES.md):
+
+    schedules   one row per branch, schedule version and weekday: branch_id, schedule_version, effective_from,
+                effective_to (empty = open-ended), published_at (with UTC offset), weekday (0 = Monday), open (bool)
+    closures    one row per closure version: branch_id, closure_id, version, date, kind ("closed" | "open"),
+                declared_on (with UTC offset; empty = known only from its own date), status ("active" | "cancelled")
+
+Every closed weekday of a schedule version becomes a DATED declared closure (closures.Closure) from its
+effective_from to its effective_to (or the horizon's end), declared on the version's published_at. The engine already
+treats dated closures point in time (Closure.known_by): a backtest origin before the publication never sees them, a
+day before effective_from is never closed, and the forecast day says `declared_closed` (C-015). One-off closures are
+added the same way; an `open` exception removes that date's scheduled closure.
+
+Known limits (documented, not hidden): an `open` exception or a cancellation is applied as known at the snapshot's
+end, so a backtest origin before it already sees it (rare and short-lived); missing POS data never creates a closure.
+Rows that fail validation are dropped and listed in the returned warnings.
+"""
+
+from __future__ import annotations
+
+import os
+from collections.abc import Mapping
+from dataclasses import replace
+from datetime import date, datetime, timedelta
+
+import pandas as pd
+
+from data.snapshot import Snapshot
+from engines.forecast.closures import BranchMeta, Closure
+
+SCHEDULE_COLUMNS = ("branch_id", "schedule_version", "effective_from", "published_at", "weekday", "open")
+CLOSURE_COLUMNS = ("branch_id", "closure_id", "version", "date", "kind", "status")
+
+
+def enabled(env: Mapping[str, str]) -> bool:
+    return env.get("BE_FORECAST_WEEKLY_CLOSURES", "0") == "1"
+
+
+ENABLED = enabled(os.environ)
+
+
+def config() -> dict[str, object] | bool:
+    """For the config hash: off changes nothing, so it is not in the hash."""
+    return {"source": "C-017 schedules + closures", "mode": "dated_closures.v1"} if ENABLED else False
+
+
+def _instant(v: object) -> datetime | None:
+    if v is None or (isinstance(v, float) and pd.isna(v)) or v == "":
+        return None
+    t = pd.Timestamp(v)
+    if t.tzinfo is None:
+        raise ValueError(f"{v!r} has no UTC offset")
+    return t.to_pydatetime()
+
+
+def _day(v: object) -> date | None:
+    if v is None or (isinstance(v, float) and pd.isna(v)) or v == "":
+        return None
+    return pd.Timestamp(v).date()
+
+
+def apply(metas: Mapping[str, BranchMeta], snapshot: Snapshot, horizon_days: int) -> tuple[dict, list[str]]:
+    """The metas with the C-017 closures added (run only when ENABLED), and the run's warnings."""
+    tables = snapshot.tables
+    if "schedules" not in tables and "closures" not in tables:
+        return dict(metas), ["weekly closures switched on but the snapshot has no schedules or closures: not used"]
+    until = snapshot.window[1] + timedelta(days=horizon_days + 14)
+    found, warnings = closures_from_tables(tables.get("schedules"), tables.get("closures"), until)
+    out = dict(metas)
+    for branch_id, extra in found.items():
+        meta = out.get(branch_id, BranchMeta())
+        out[branch_id] = replace(meta, closures=(*meta.closures, *extra))
+    warnings.append(f"weekly closures: {sum(len(v) for v in found.values())} declared closure days read")
+    return out, warnings
+
+
+def closures_from_tables(
+    schedules: pd.DataFrame | None, closures: pd.DataFrame | None, until: date
+) -> tuple[dict[str, tuple[Closure, ...]], list[str]]:
+    """branch id -> dated declared closures up to `until`, and the warnings for rows that were dropped."""
+    warnings: list[str] = []
+    out: dict[str, set[tuple[date, date | None]]] = {}
+    if schedules is not None and len(schedules):
+        if missing := [c for c in SCHEDULE_COLUMNS if c not in schedules.columns]:
+            return {}, [f"schedules ignored: missing columns {missing}"]
+        for (branch, version), g in schedules.groupby(["branch_id", "schedule_version"], sort=True):
+            try:
+                start, end = _day(g["effective_from"].iloc[0]), _day(g.get("effective_to", pd.Series([None])).iloc[0])
+                published = _instant(g["published_at"].iloc[0])
+                days = {int(w): bool(o) for w, o in zip(g["weekday"], g["open"], strict=True)}
+            except (ValueError, TypeError) as exc:
+                warnings.append(f"schedule {branch} {version} ignored: {exc}")
+                continue
+            if start is None or published is None or set(days) != set(range(7)):
+                warnings.append(
+                    f"schedule {branch} {version} ignored: needs effective_from, published_at and 7 weekdays"
+                )
+                continue
+            if not any(days.values()):
+                warnings.append(f"schedule {branch} {version} ignored: every day closed (use closures)")
+                continue
+            closed = {w for w, is_open in days.items() if not is_open}
+            d, last = start, min(end or until, until)
+            while d <= last:
+                if d.weekday() in closed:
+                    out.setdefault(str(branch), set()).add((d, published.date()))
+                d += timedelta(days=1)
+    if closures is not None and len(closures):
+        if missing := [c for c in CLOSURE_COLUMNS if c not in closures.columns]:
+            warnings.append(f"closures ignored: missing columns {missing}")
+        else:
+            latest = closures.sort_values("version").groupby(["branch_id", "closure_id"], sort=True).tail(1)
+            for row in latest.itertuples(index=False):
+                try:
+                    day, declared = _day(row.date), _instant(getattr(row, "declared_on", None))
+                except (ValueError, TypeError) as exc:
+                    warnings.append(f"closure {row.branch_id} {row.closure_id} ignored: {exc}")
+                    continue
+                if day is None or row.kind not in ("closed", "open"):
+                    warnings.append(f"closure {row.branch_id} {row.closure_id} ignored: needs a date and kind")
+                    continue
+                if row.status == "cancelled":
+                    continue  # a cancelled one-off adds nothing (and never removes the weekly schedule's closure)
+                dates = out.setdefault(str(row.branch_id), set())
+                if row.kind == "open":  # a temporary opening on a scheduled closed day
+                    for item in [x for x in dates if x[0] == day]:
+                        dates.discard(item)
+                    continue
+                dates.add((day, declared.date() if declared else None))
+    return {
+        b: tuple(Closure(d, declared_on=k) for d, k in sorted(v, key=lambda x: x[0])) for b, v in out.items()
+    }, warnings

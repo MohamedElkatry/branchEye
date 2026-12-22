@@ -34,6 +34,8 @@ from engines.forecast import (
     hourly,
     intervals,
     pooled,
+    promotions,
+    schedules,
     selection,
     targets,
     thief,
@@ -132,6 +134,8 @@ def config() -> dict[str, Any]:
         **({"blend": blend.config()} if blend.ENABLED and pooled.ENABLED else {}),  # only when it can run
         **({"thief": thief.config()} if thief.ENABLED else {}),  # round 2 (A), likewise
         **({"targets": targets.config()} if len(targets.ENABLED_TARGETS) > 1 else {}),  # step 5b, likewise
+        **({"weekly_closures": schedules.config()} if schedules.ENABLED else {}),  # Task 11, off by default
+        **({"promotions": promotions.config()} if promotions.ENABLED else {}),  # Task 10, off by default
         "bias": bias.config(),  # on by default since 0.14.0; False with BE_FORECAST_BIAS=0
         "orders_aov": decompose.config(),  # False unless BE_FORECAST_ORDERS_AOV=1
         "cold_start": cold_start.config(),  # False unless BE_FORECAST_COLD_START=1

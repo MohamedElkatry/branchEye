@@ -68,6 +68,8 @@ from engines.forecast import (
     hourly,
     parallel,
     pooled,
+    promotions,
+    schedules,
     targets,
     thief,
 )
@@ -450,6 +452,9 @@ class ForecastEngine(Engine):
         snap = ctx.snapshot
         metas = branch_meta(snap)
         warnings: list[str] = []
+        if schedules.ENABLED:  # Task 11 (C-017), off by default: declared schedules become dated closures
+            metas, notes = schedules.apply(metas, snap, HORIZON_DAYS)
+            warnings += notes
         self._loaded: dict[str, Any] = {}  # foundation predictors loaded in this run, shared by its targets
         ids = sorted(ctx.marts.branch_daily["branch_id"].astype(str).unique())
         frames, branches, points, notes = self._forecast_target(ctx, TARGET, ids, metas)
@@ -496,6 +501,11 @@ class ForecastEngine(Engine):
         data: dict[str, Any] = {"daily": frame_out, "branches": branches}
         if hourly_out is not None:
             data["hourly"] = hourly_out
+        if promotions.ENABLED:  # Task 10 (C-018), off by default: inputs only, in-process, nothing published
+            promo, notes = promotions.horizon_inputs(snap, points)
+            warnings += notes
+            if promo is not None:
+                data["promotions"] = promo
         signals: list[Signal] = []
         if live is not None:
             summary, signals, alerts, read = live

@@ -349,6 +349,11 @@ closed weekday.
   fails is fitted on demand by the branch that needs it, as in the serial run.
 - **Deterministic:** fixed search spaces chosen by AIC; LightGBM with a fixed seed, one thread,
   `deterministic=True`.
+- **Weekly schedules and closures (Task 11, C-017, off: `BE_FORECAST_WEEKLY_CLOSURES=0`):** the proposed .NET tables
+  become dated declared closures (from the effective date, known from the publication), so the point-in-time closure
+  rules apply unchanged; on synthetic data an undeclared closing day inflated the 14-day total by 16.9%.
+- **Planned promotions (Task 10, C-018, off: `BE_FORECAST_PROMOTIONS=0`):** validated, point in time, known-future daily
+  inputs; no model uses them yet (in-process only). Missing data is unknown, never "no promotion".
 - **Cleaning (step 2b, off by default):** with `BE_FORECAST_CLEANING=1`, three kinds of day are flagged from canonical values and earlier days only, and left out of training:
   - outliers (robust z beyond 3.5 against the same weekday's previous 8 normal days, spread floored at 5%);
   - days before an abrupt, lasting level shift;
