@@ -108,6 +108,11 @@ def test_without_failures_parallel_equals_serial_in_branch_order(snapshots, faul
     assert _numbers(par) == _numbers(serial) and par.warnings == serial.warnings
     assert [b["branch_id"] for b in par.result["branches"]] == _ids(snap)  # deterministic: sorted branch ids
     assert par.result["output_hash"] == serial.result["output_hash"]
+    # Task 2, mixed day states through both paths: br000 is empty on Fridays (undeclared: suspected closure); no
+    # branch declares hours, so every other day's schedule is unknown
+    fridays = [p for p in par.result["points"] if p["branch_id"] == "br000" and pd.Timestamp(p["date"]).weekday() == 4]
+    assert fridays and {p["day_status"] for p in fridays} == {"suspected_closure"}
+    assert {p["day_status"] for p in par.result["points"]} == {"suspected_closure", "schedule_unknown"}
 
 
 def test_a_dead_worker_loses_no_branch(snapshots, faults) -> None:

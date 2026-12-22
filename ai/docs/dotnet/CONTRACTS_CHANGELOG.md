@@ -157,3 +157,22 @@ insights (`DOTNET_INTEGRATION.md` §4):
   key `menu_class.<code>` in the user's language, never the code.
 - The Arabic and English texts of every insight, recommendation and label key are in `ai/connect/i18n.py`;
   recommendations travel as `params.recommendation_key`.
+
+---
+
+## C-015: forecast `day_status` per point (22 Dec 2026, branch `fix/pre-launch-hardening`, not merged)
+
+**Additive, pending .NET confirmation.** `ForecastPoint` gains an optional open-set string `day_status`
+(`x-known-values`; map to `string`, accept unknown values). Every point the engine publishes carries it; `null` only
+from producers older than C-015.
+
+| `day_status` | Meaning | How to show it |
+|---|---|---|
+| `declared_closed` | a closure .NET declared (weekly closed day or closure date); `point` is 0 | closed, not a forecast |
+| `suspected_closure` | a weekday empty in most recent weeks that nobody declared closed; `point` is the model's number | not a reliable demand figure: show it as doubtful and leave it out of weekly totals until the closing day is declared (or Mohamed decides to publish no number, review decision 5) |
+| `expected_open` | declared opening hours, no closure | a normal forecast day |
+| `schedule_unknown` | no declared opening hours | a forecast day; nothing is known about the schedule |
+
+Also: a declared closure **date** on a model-served branch now has `method: declared_closure` (it said `model`).
+The real fix for `suspected_closure` is the weekly closed day from .NET (DOTNET_INTEGRATION.md §3.6).
+

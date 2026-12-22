@@ -41,6 +41,9 @@ from engines.forecast.closures import BranchMeta, overnight
 MIN_OBSERVED_DAYS = 14  # two of each weekday: the least a weekly-seasonal baseline needs
 MIN_DAYS_FOR_MODELS = 56  # below this, only baselines are used (F2 onwards)
 MAX_OPEN_DAYS_WITHOUT_SALES = 7  # confirmed open + complete days with nothing usable: closed or not syncing
+# F7: a branch whose last known day is this many days (the forecast horizon, backtest.HORIZON_DAYS) or more before
+# the cutoff would forecast only days that are already past: excluded. Shorter lags still forecast from their cutoff.
+MAX_DAYS_BEHIND = 14
 MISSING_WARN_PCT = 20.0
 OUTLIER_Z = 5.0  # robust z-score against the same weekday
 MIN_PER_WEEKDAY_FOR_OUTLIERS = 4
@@ -164,7 +167,11 @@ def branch_frame(
                 assert meta is not None and meta.opens_hour is not None
                 hour = hour.where(hour >= meta.opens_hour, hour + 24)
             hours = hour.groupby(day).agg(["min", "max"])
-            frame["first_hour"] = hours["min"].reindex(frame.index)
+            first = hours["min"]
+            if meta is not None and meta.opens_hour is not None:  # F12: a sale before the declared opening (a test
+                trading = hour[hour >= meta.opens_hour]  # sale, a prep order) does not hide a late start
+                first = trading.groupby(day[trading.index]).min().reindex(first.index).fillna(first)
+            frame["first_hour"] = first.reindex(frame.index)
             frame["last_hour"] = hours["max"].reindex(frame.index)
         if "discount" in b.columns:  # the source carries discounts: per-day total, for the promotion flag
             frame["discount"] = b["discount"].astype(float).groupby(day).sum().reindex(frame.index).fillna(0.0)
@@ -345,6 +352,12 @@ def check_branch(
     usable_n = counts.normal + counts.zero_sales
     if usable_n < MIN_OBSERVED_DAYS:
         reasons.append(f"only {usable_n} usable days; need at least {MIN_OBSERVED_DAYS}")
+    last_known = trained_cutoff(cls, cutoff) if total else cutoff
+    if (behind := (pd.Timestamp(cutoff) - pd.Timestamp(last_known)).days) >= MAX_DAYS_BEHIND:
+        reasons.append(
+            f"the last day the forecast can learn from ({last_known}) is {behind} days before {cutoff}: every "
+            "forecast day would already be past"
+        )
     gap = open_days_without_sales(cls, meta, cutoff)
     stale = gap > MAX_OPEN_DAYS_WITHOUT_SALES
     if stale and meta.completeness_confirmed:

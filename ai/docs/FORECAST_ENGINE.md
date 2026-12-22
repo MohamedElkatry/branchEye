@@ -104,7 +104,18 @@ to train and to score.
   with a negative amount are counted as they are (`negative_line_days`, `negative_line_amount`, sign kept); no
   amount is ever changed.
 - A weekday with no sales in ≥ 80% of its last 8 weeks is only **reported** as `possibly_closed_weekdays`, with
-  a warning. Its days stay `missing` until .NET declares the closure.
+  a warning. Its days stay `missing` until .NET declares the closure. Its **forecast** days carry
+  `day_status: suspected_closure` (C-015): the number is the model's, not a reliable demand figure. Whether to
+  publish no number on those days (review decision 5) waits for Mohamed.
+- **Forecast day status (C-015, `ForecastPoint.day_status`):** `declared_closed` (a declared weekly closed day or
+  closure date, point 0, method `declared_closed_weekday` / `declared_closure`), `suspected_closure` (above),
+  `expected_open` (declared hours, no closure), `schedule_unknown` (no declared hours: nothing is known about the
+  day). A declared closure date on a model-served branch now says `declared_closure`, not `model`.
+- **Several sales sources on one branch** (F10): a day is confirmed complete only when every source that declares
+  `sales` has delivered it (the earliest `data_until`; none when any of them has none). The branch's `data_until` is
+  that date; provenance lists each source with its own `data_until`.
+- **Before opening** (F12): with declared hours, a sale before the opening hour does not count as the start of
+  trading, so a test sale at 07:00 cannot hide a late start for the short-day rule.
 - **Point in time:** each declared closure has a `declared_on` date (if unknown, it counts as known from its own
   date). The backtest uses a closure in a fold only if it was declared by that fold's origin. The actuals use
   every closure. Declared weekly closed days are assumed valid for the whole history (no schedule history yet).
@@ -124,6 +135,7 @@ Per branch, on its classified days up to the snapshot's last day:
 | Usable days | fewer than 14 `normal` + `zero_sales` days | branch **excluded** (`quality_status: excluded`) |
 | Usable days | fewer than 56 | `short_history`: baselines only (F2 will not try models) |
 | Recent sales | more than 7 days after the last **usable** day (a genuine zero is usable and resets the count) that are **open** (declared hours, not declared closed) and **complete**, with completeness **confirmed** by the source's `data_until` (`completeness_basis: source_data_until`) | branch **excluded** (closed, or sync broken) |
+| Days behind (F7) | the last known day (usable or declared closed) is 14 days (the horizon) or more before the snapshot's last day | branch **excluded**: every forecast day would already be past |
 | Recent sales, unconfirmed | the same gap, but completeness only **observed**: other branches of the source have data up to that day (`completeness_basis: observed`), which does not prove this branch's data is complete | `quality_status: stale` + warning; still forecast |
 | Missing days | more than 20% of the branch's days | warning |
 | Possibly closed weekdays, zero-net / negative-net / partial days | any | warning |

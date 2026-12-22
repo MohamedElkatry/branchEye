@@ -59,6 +59,7 @@ def config() -> dict[str, Any]:
                 "MIN_OBSERVED_DAYS",
                 "MIN_DAYS_FOR_MODELS",
                 "MAX_OPEN_DAYS_WITHOUT_SALES",
+                "MAX_DAYS_BEHIND",
                 "MISSING_WARN_PCT",
                 "OUTLIER_Z",
                 "POSSIBLY_CLOSED_SHARE",

@@ -441,6 +441,7 @@ Every result carries an `EngineRun` so any number can be traced to its data and 
 | `lower` | decimal \| null | no | default `null` |
 | `upper` | decimal \| null | no | default `null` |
 | `interval_level` | decimal \| null | no | default `null` |
+| `day_status` | string, open set: `declared_closed` \| `suspected_closure` \| `expected_open` \| `schedule_unknown` \| null | no | default `null` |
 
 ### Insight
 

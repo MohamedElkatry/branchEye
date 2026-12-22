@@ -4,6 +4,28 @@ Changes to `.NET`-facing contracts are recorded separately in `docs/dotnet/CONTR
 
 ## Unreleased (branch `fix/pre-launch-hardening`, from `ai/main` b14d8d3; not merged)
 
+### Task 2: closure-day states are explicit; F7, F10, F12 fixed (contract C-015, additive)
+- **Forecast day status (`ForecastPoint.day_status`, C-015):** `declared_closed`, `suspected_closure`, `expected_open`,
+  `schedule_unknown`. An undeclared weekday that is usually empty was forecast as a normal day with no mark on the
+  point (only a branch warning); it now says `suspected_closure`. The number is still published: publishing none is
+  review decision 5, waiting for Mohamed. A declared closure date on a model-served branch said `method: model`
+  with point 0; it now says `declared_closure`.
+- **F7:** a branch whose last known day is 14+ days (the horizon) before the snapshot end forecast only past dates;
+  it is now excluded with the reason (also when lines keep arriving after a `data_until` that lags 14+ days: those
+  days are partial). A shorter lag still forecasts from its own cutoff, as before. `MAX_DAYS_BEHIND` is in the config
+  hash, so the default `config_hash` changes.
+- **F10:** with two sales sources on one branch, only the first source's `data_until` counted, so the other's
+  half-received days were trusted; now the earliest over the sources that declare `sales` (none when any of them
+  has none; a POS source that sends no sales does not count). Provenance now lists each source with its own
+  `data_until` (it paired the branch's date with its first source).
+- **F12:** with declared hours, a sale before opening no longer hides a late start from the short-day rule.
+- History states were already distinct (`closed` declared only, `zero_sales` needs declared hours and a complete
+  source, `missing` otherwise, `partial`, suspected closures reported with their days left `missing`): kept, and
+  pinned by tests. Unchanged numbers where none of these cases occur; the output hash changes (new field).
+- **Tests:** `tests/test_forecast_day_states.py` (14; 7 of the first 11 fail on b14d8d3, the 3 added in review pin
+  the provenance, a non-sales source and the partial-day lag), and mixed states through the serial and parallel paths
+  in `tests/test_forecast_parallel_faults.py`.
+
 ### Task 1: one failing branch or a dead worker no longer stops a tenant's forecast (review findings F1, F2)
 - **Bug (confirmed, failing tests first):** from 8 branches up (`parallel.MIN_BRANCHES`), the worker called
   `forecast_branch`, not `safe_forecast_branch`: one branch's unexpected error escaped `executor.map` and the whole

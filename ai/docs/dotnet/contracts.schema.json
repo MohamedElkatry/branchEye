@@ -2340,6 +2340,25 @@
               ],
               "default": null,
               "title": "Interval Level"
+            },
+            "day_status": {
+              "anyOf": [
+                {
+                  "description": "forecast day status. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+                  "type": "string",
+                  "x-known-values": [
+                    "declared_closed",
+                    "suspected_closure",
+                    "expected_open",
+                    "schedule_unknown"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Day Status"
             }
           },
           "required": [
@@ -3932,6 +3951,25 @@
           ],
           "default": null,
           "title": "Interval Level"
+        },
+        "day_status": {
+          "anyOf": [
+            {
+              "description": "forecast day status. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "type": "string",
+              "x-known-values": [
+                "declared_closed",
+                "suspected_closure",
+                "expected_open",
+                "schedule_unknown"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Day Status"
         }
       },
       "required": [

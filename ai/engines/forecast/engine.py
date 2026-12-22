@@ -51,7 +51,7 @@ from data.snapshot import Snapshot
 from engines.base import Engine, EngineOutput, RunContext, requires_package
 from engines.forecast.backtest import HORIZON_DAYS, BacktestPlan, plan_origins, run_backtest, summarize
 from engines.forecast.calendar_features import features_for, segment
-from engines.forecast.closures import BranchMeta, apply_declared_closures, branch_meta
+from engines.forecast.closures import BranchMeta, apply_declared_closures, branch_meta, sales_sources
 from engines.forecast.data_checks import branch_frame, check_branch, history_hash, trained_cutoff
 from engines.forecast.baselines import InsufficientHistory, ModelError
 from engines.forecast.models import CANDIDATES, SERVED_MODEL, ForecastModel
@@ -94,10 +94,16 @@ def forecast_points(
     closed_weekdays: frozenset[int],
     quantiles: dict[int, float] | None = None,
     target: str = TARGET,
+    *,
+    closed_dates: frozenset[date] = frozenset(),
+    suspected_weekdays: frozenset[int] = frozenset(),
+    declared_hours: bool = False,
 ) -> list[ForecastPoint]:
     """Contract points (horizon 1 = the first forecast day). Seasonal naive is traced to a history day; any other
     served model's points have method "model" (branch.model names it), or the declared-closure method.
-    lower / upper only with accepted F4 quantiles (one per horizon)."""
+    lower / upper only with accepted F4 quantiles (one per horizon). day_status (C-015): declared_closed, else
+    suspected_closure on an undeclared weekday that is usually empty, else expected_open with declared hours, else
+    schedule_unknown."""
     out = []
     for h, (d, r) in enumerate(forecast.iterrows(), start=1):
         point = round(float(r.point), 2)
@@ -113,7 +119,15 @@ def forecast_points(
             method, src, val = r.method, r.source_date, r.source_value
         else:
             method = "declared_closed_weekday" if d.day_of_week in closed_weekdays else "model"
+            if d.date() in closed_dates:  # set to 0 by apply_declared_closures: say so, never "model"
+                method = "declared_closure"
             src, val = None, None
+        if method in ("declared_closed_weekday", "declared_closure"):
+            status = "declared_closed"
+        elif d.day_of_week in suspected_weekdays:
+            status = "suspected_closure"
+        else:
+            status = "expected_open" if declared_hours else "schedule_unknown"
         out.append(
             ForecastPoint(
                 branch_id=branch_id,
@@ -124,6 +138,7 @@ def forecast_points(
                 method=method,
                 source_date=None if pd.isna(src) else src,
                 source_value=None if pd.isna(val) else round(float(val), 2),
+                day_status=status,
                 **bounds,
             )
         )
@@ -187,8 +202,13 @@ def evaluation_status(served: list[ForecastBranch]) -> EvaluationStatus:
 
 
 def provenance(snap: Snapshot, served: list[ForecastBranch]) -> ForecastProvenance:
-    """Tenant, snapshot, data window and the POS sources (with data_until) the served branches came from."""
-    sources = {(b.source_id, b.data_until) for b in served if b.source_id}
+    """Tenant, snapshot, data window and the POS sources (with data_until) the served branches came from. Each source
+    with its OWN data_until: a branch's data_until is the earliest of its sales sources' (F10), so pairing it with
+    the branch's first source would misstate that source."""
+    by_branch = sales_sources(snap)
+    sources = {(s.source_id, s.data_until) for b in served for s in by_branch.get(b.branch_id, [])} | {
+        (b.source_id, b.data_until) for b in served if b.source_id and b.branch_id not in by_branch
+    }
     vendors = {s.source_id: s.vendor for s in snap.capabilities.sources}
     start, end = snap.window
     return ForecastProvenance(
@@ -378,7 +398,17 @@ class ForecastEngine(Engine):
             intervals=intervals,
             **base,
         )
-        return branch, forecast_points(branch_id, forecast, meta.closed_weekdays, quantiles, target), warnings
+        points = forecast_points(
+            branch_id,
+            forecast,
+            meta.closed_weekdays,
+            quantiles,
+            target,
+            closed_dates=frozenset(meta.closed_dates(None)),
+            suspected_weekdays=frozenset(check.checks.possibly_closed_weekdays),
+            declared_hours=meta.has_declared_hours,
+        )
+        return branch, points, warnings
 
     def safe_forecast_branch(
         self,

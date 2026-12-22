@@ -102,17 +102,32 @@ def _hour(t: object) -> int | None:
         return None
 
 
+def sales_sources(snapshot: Snapshot) -> dict[str, list[DataSource]]:
+    """branch id -> the sources that deliver its sales, in capability order: those declaring `sales`, or, when none of
+    a branch's sources declares it, its POS sources (as before F10)."""
+    matching: dict[str, list[DataSource]] = {}
+    for source in snapshot.capabilities.sources:
+        if source.kind == "pos" or "sales" in source.capabilities:
+            for b in source.branch_ids:
+                matching.setdefault(str(b), []).append(source)
+    return {b: [s for s in found if "sales" in s.capabilities] or found for b, found in matching.items()}
+
+
+def confirmed_until(sources: list[DataSource]) -> date | None:
+    """F10: a day is complete only when EVERY sales source of the branch has delivered it: the earliest data_until,
+    and None (unconfirmed) when any of them has none. With one source this is that source's data_until."""
+    days = [s.data_until for s in sources]
+    return None if not days or any(d is None for d in days) else min(d for d in days if d is not None)
+
+
 def branch_meta(snapshot: Snapshot) -> dict[str, BranchMeta]:
     """What is DECLARED about each branch: opening hours (branch list), its POS source and that source's
     data_until, plus observed_until = the last day the same source has sales for any branch.
 
     Declared closure dates and weekly closed days have no .NET contract yet (DOTNET_INTEGRATION.md §3.6), so
     they are empty here: no closure is ever inferred from empty POS days."""
-    sources: dict[str, DataSource] = {}
-    for source in snapshot.capabilities.sources:
-        if source.kind == "pos" or "sales" in source.capabilities:
-            for b in source.branch_ids:
-                sources.setdefault(str(b), source)
+    covering = sales_sources(snapshot)
+    sources = {b: found[0] for b, found in covering.items()}  # the branch's source id: its first sales source
     sales = snapshot.tables["sales-lines"]
     last_sale = pd.to_datetime(sales["business_date"]).groupby(sales["branch_id"].astype(str)).max()
     branches = snapshot.tables.get("branches")
@@ -130,12 +145,11 @@ def branch_meta(snapshot: Snapshot) -> dict[str, BranchMeta]:
     out = {}
     for r in rows:
         bid = str(r["branch_id"])
-        src = sources.get(bid)
         out[bid] = BranchMeta(
             source_id=source_of[bid],
             opens_hour=_hour(r.get("opens")),
             closes_hour=_hour(r.get("closes")),
-            data_until=src.data_until if src else None,
+            data_until=confirmed_until(covering.get(bid, [])),
             observed_until=observed.get(source_of[bid]),
             country=(country := _text(r.get("country"), upper=True)),
             city=_text(r.get("city")),
