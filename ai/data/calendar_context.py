@@ -40,6 +40,7 @@ OFFICIAL = {"SA": "umm_al_qura"}
 FALLBACK = frozenset(cal.HIJRI_HOLIDAY_COUNTRIES - set(OFFICIAL))
 UNVERIFIED_WEEKEND = frozenset({"AE-SH"})  # Sharjah's rest days differ for government; not verified from a source
 MAINTENANCE_MONTHS = 18
+SAUDI_TIME = ZoneInfo("Asia/Riyadh")  # an announcement written without a UTC offset is Saudi local time
 BRANCH_FIELDS = frozenset({"schedule", "business_day_cutoff"})  # branch facts from .NET, not calendar coverage
 MONTHS = {
     1: ("Muharram", "محرم"),
@@ -140,7 +141,8 @@ class Announcement:
 
 
 def announcements(path: Path | None = None) -> list[Announcement]:
-    """Every row of the Saudi moon-sighting table; `announced_at` must carry its UTC offset."""
+    """Every row of the Saudi moon-sighting table. `announced_at` should carry its UTC offset; one without is read
+    as Riyadh time (the table holds Saudi announcements), so a row typed without an offset never stops a forecast."""
     p = Path(path or cal.OVERRIDES)
     if not p.exists():
         return []
@@ -149,7 +151,7 @@ def announcements(path: Path | None = None) -> list[Announcement]:
         for row in csv.DictReader(f):
             announced = datetime.fromisoformat(row["announced_at"])
             if announced.tzinfo is None:
-                raise ValueError(f"{p}: announced_at {row['announced_at']!r} has no UTC offset")
+                announced = announced.replace(tzinfo=SAUDI_TIME)
             month = cal.EVENT_MONTH[row["event"]]
             out.append(
                 Announcement(

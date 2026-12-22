@@ -27,8 +27,9 @@ turns it on (it failed the accuracy bar on the public development data).
 from __future__ import annotations
 
 import os
-from datetime import date
+from datetime import date, datetime, time, timezone
 from functools import lru_cache
+from zoneinfo import ZoneInfo
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -37,6 +38,7 @@ import pandas as pd
 from hijridate import Gregorian
 
 from data import calendar as cal
+from data import calendar_context as cc
 
 if TYPE_CHECKING:
     from engines.forecast.closures import BranchMeta
@@ -49,7 +51,13 @@ def calendar_enabled(env: dict[str, str] | os._Environ[str]) -> bool:
 # OFF by default (BE_FORECAST_CALENDAR=1 turns it on): on the dev benchmarks it helped Sandwich but worsened Recruit
 # overall and on holiday weeks, so it failed the accuracy bar (plan section 11.2; CHANGELOG, engine 0.8.0)
 CALENDAR = calendar_enabled(os.environ)
-HIJRI_COUNTRIES = frozenset({"SA", "AE", "EG"})
+# Which countries get Ramadan and Eid, and whose announcements count, come from the Calendar Context Service
+# (data/calendar_context.py; Mohamed's decision of 22 Dec 2026): Saudi Arabia official, Egypt, the UAE, Kuwait,
+# Qatar, Bahrain, Oman and Jordan on the unverified Umm al-Qura fallback. Before, only SA, AE and EG had them, so the
+# other five got no Ramadan or Eid in the forecast (review finding F8).
+HIJRI_COUNTRIES = frozenset(cc.OFFICIAL) | cc.FALLBACK
+RIYADH = ZoneInfo("Asia/Riyadh")  # the forecast's origins are business dates; an announcement counts from its day
+ALL_KNOWN = datetime.max.replace(tzinfo=timezone.utc)  # as_of None: every announcement in the table
 SAUDI_PAYDAY_COUNTRIES = frozenset({"SA"})  # government salary day; other countries: only when declared (D11)
 MIN_EVENT_DAYS = 3  # past days a dummy or a day class needs before it is used; else dropped, never guessed
 FACTOR_WEEKS = 8  # a past event day is compared with the same weekday's normal days in the 8 weeks before it
@@ -63,10 +71,13 @@ SEGMENTS = ("eid", "ramadan", "holiday_week", "normal")
 
 
 def saudi_overrides(country: str | None, as_of: date | None) -> dict[tuple[int, int], date]:
-    """F9: the moon-sighting overrides (data/calendars/sa_overrides.csv) are Saudi announcements, so they move Saudi
-    branches only. Egypt and the UAE keep the Umm al-Qura table until their own authorities' records exist (Task 16):
-    one country's Hijri date is never another's."""
-    return cal.announced_overrides(cal.OVERRIDES, as_of) if country == "SA" else {}
+    """The month starts announced by the country's own authority as known at the end of as_of's day (Riyadh time),
+    from the Calendar Context Service: only official countries have announcements (Saudi Arabia: sa_overrides.csv), so
+    a Saudi moon sighting moves Saudi branches only (F9) and fallback countries keep Umm al-Qura. None: all known."""
+    if country not in cc.OFFICIAL:
+        return {}
+    moment = ALL_KNOWN if as_of is None else datetime.combine(as_of, time.max, tzinfo=RIYADH)
+    return {k: a.month_start for k, a in cc.known_overrides(moment).items()}
 
 
 def features_for(

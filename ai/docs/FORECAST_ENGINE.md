@@ -349,6 +349,10 @@ closed weekday.
   fails is fitted on demand by the branch that needs it, as in the serial run.
 - **Deterministic:** fixed search spaces chosen by AIC; LightGBM with a fixed seed, one thread,
   `deterministic=True`.
+- **Calendar inputs follow the Calendar Context Service (decision 2, 22 Dec 2026):** the countries with Ramadan and Eid
+  (Saudi Arabia official; Egypt, the UAE, Kuwait, Qatar, Bahrain, Oman, Jordan on the unverified Umm al-Qura fallback)
+  and the announcements that apply (Saudi only, from their timestamp) come from `data/calendar_context.py`. The pooled
+  model always takes these inputs; the per-branch models only with `BE_FORECAST_CALENDAR=1`.
 - **Weekly schedules and closures (Task 11, C-017, off: `BE_FORECAST_WEEKLY_CLOSURES=0`):** the proposed .NET tables
   become dated declared closures (from the effective date, known from the publication), so the point-in-time closure
   rules apply unchanged; on synthetic data an undeclared closing day inflated the 14-day total by 16.9%.

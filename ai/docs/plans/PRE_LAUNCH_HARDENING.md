@@ -37,7 +37,7 @@ Files in `engines/forecast/`, line numbers at b14d8d3. Each gets a failing test 
 | F5 | engine.py:569 | an optional target can discard a finished forecast | fixed, Task 2b |
 | F6 | engine.py:663 | the live-accuracy step can discard a finished forecast | fixed, Task 2b |
 | F7 | data_checks.py:350 | a branch that stopped selling months ago can publish a forecast for past dates | fixed, Task 2 (6589f21) |
-| F8 | calendar_features.py:52 | Kuwait, Qatar, Bahrain, Oman, Jordan get no Ramadan or Eid | deferred to Task 16 (no other country's dates) |
+| F8 | calendar_features.py:52 | Kuwait, Qatar, Bahrain, Oman, Jordan get no Ramadan or Eid | fixed with decision 2 (forecast on the calendar service, unverified fallback) |
 | F9 | calendar_features.py:74 | a Saudi moon-sighting change also moves Egypt and the UAE | fixed, Task 2b (both call sites) |
 | F10 | closures.py:115 | with two sales systems on one branch, half-received days can be trusted | fixed, Task 2 (6589f21) |
 | F11 | engine.py:245 | the hourly split ignores Ramadan (hourly is gated off) | deferred: off, never published; needs tenant history |

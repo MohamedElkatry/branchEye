@@ -17,6 +17,8 @@ Changes to `.NET`-facing contracts are recorded separately in `docs/dotnet/CONTR
   branch that failed or a dead worker no longer stops the others (F1, F2); an optional target or live accuracy
   that fails no longer discards net sales (F5, F6); a broken torch install leaves the foundation candidates out
   instead of failing the run (F3).
+- **Branches in Kuwait, Qatar, Bahrain, Oman and Jordan** get Ramadan and Eid inputs (decision 2, F8): their
+  forecasts change (per-country numbers in the decision 2 entry below).
 - **No number changes from F9 today:** `data/calendars/sa_overrides.csv` has no announcement (header only), so
   Egyptian and Emirati branches got no override before or after. What changes is what happens once an operator
   enters a Saudi announcement: before, it also moved Egyptian and Emirati calendar inputs (the pooled model takes the
@@ -24,6 +26,18 @@ Changes to `.NET`-facing contracts are recorded separately in `docs/dotnet/CONTR
   config hash (F14).
 - **Unchanged:** every other branch's points, intervals, selected model and scores on single-source tenants without
   the cases above (the existing serial = parallel equivalence tests and the full suite pass unchanged).
+
+### Decision 2 (Mohamed, 22 Dec 2026): the forecast's calendar inputs follow the Calendar Context Service; F8 fixed
+- `calendar_features.HIJRI_COUNTRIES` and the announcements that apply now come from `data/calendar_context.py`:
+  Saudi Arabia official, Egypt, the UAE, **Kuwait, Qatar, Bahrain, Oman and Jordan** on the unverified Umm al-Qura
+  fallback. The last five got no Ramadan or Eid in the forecast before (F8). A parity test shows the forecast's
+  Ramadan and Eid days equal the service's event days for all eight countries over 2025–2027.
+- **Numbers change** for branches in KW, QA, BH, OM and JO: the pooled LightGBM (on by default) gains their Ramadan and
+  Eid inputs, and so do the per-branch models when `BE_FORECAST_CALENDAR=1`. Saudi Arabia, Egypt and the UAE keep the
+  same inputs (same table, same announcements). Per-country before/after: next entry.
+- An announcement written without a UTC offset is read as Riyadh time (it stopped every forecast with an error in
+  the first service version; the date-only reader before accepted it).
+- Tests: `tests/test_calendar_context.py` (+10: the 8-country parity, a country outside the policy, the offset rule).
 
 ### Tasks 10 and 11: planned promotions and weekly schedules, AI side, switches OFF (C-017, C-018)
 - `engines/forecast/schedules.py` (`BE_FORECAST_WEEKLY_CLOSURES=0`): reads the proposed `schedules` and `closures`

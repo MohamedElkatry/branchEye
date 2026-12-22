@@ -7,9 +7,10 @@ unless a test enters one."""
 from __future__ import annotations
 
 import shutil
-from datetime import date, datetime, time, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
+import pandas as pd
 import pytest
 
 from data import calendar as cal
@@ -293,3 +294,53 @@ def test_saudi_days_match_the_existing_calendar_layer():
             row["hijri_day"],
         )
         assert d["is_weekend"] == bool(row["weekend"])
+
+
+def test_an_announcement_without_offset_is_read_as_riyadh_time(monkeypatch, tmp_path):
+    tables = tmp_path / "calendars"
+    shutil.copytree(cal.TABLES, tables)
+    with open(tables / "sa_overrides.csv", "a") as f:
+        f.write("ramadan,1448,2027-02-09,2027-02-07T20:00:00,typed without offset\n")
+    monkeypatch.setattr(cal, "OVERRIDES", tables / "sa_overrides.csv")
+    (a,) = cc.announcements()
+    assert a.announced_at == datetime(2027, 2, 7, 20, 0, tzinfo=RIYADH)
+    assert cc.known_overrides(datetime(2027, 2, 7, 16, 59, tzinfo=timezone.utc)) == {}  # 19:59 in Riyadh
+    assert (1448, 9) in cc.known_overrides(datetime(2027, 2, 7, 17, 0, tzinfo=timezone.utc))
+
+
+# ---------------------------------------------------------------- decision 2: forecast calendar inputs = the service
+def _service_days(country: str, kind: str, start: date, end: date) -> set:
+    profile = cc.BranchCalendarProfile(tenant_id="t", branch_id="b", country=country, timezone="Asia/Riyadh")
+    days, d = set(), start
+    while d <= end:
+        chunk_end = min(end, d + timedelta(days=cc.MAX_RANGE_DAYS))
+        for e in cc.calendar_context([profile], d, chunk_end, NOW)["branches"][0]["events"]:
+            if e["type"] == kind and not e.get("superseded_by"):
+                days |= {x.date() for x in pd.date_range(e["start_date"], e["end_date"])}
+        d = chunk_end + timedelta(days=1)
+    return {x for x in days if start <= x <= end}
+
+
+@pytest.mark.parametrize("country", ["SA", "AE", "EG", "KW", "QA", "BH", "OM", "JO"])
+def test_the_forecast_calendar_inputs_follow_the_service(country):
+    """Mohamed's decision of 22 Dec 2026: the forecast takes Ramadan and Eid from the Calendar Context Service. The
+    last five countries had none before (review finding F8)."""
+    from engines.forecast import calendar_features as cf
+    from engines.forecast.closures import BranchMeta
+
+    start, end = date(2025, 1, 1), date(2027, 12, 31)
+    f = cf.features_for(BranchMeta(country=country), pd.Timestamp(start), pd.Timestamp(end), as_of=None, force=True)
+    ramadan = {d.date() for d in f.index[f["ramadan"] == 1]}
+    assert ramadan == _service_days(country, "ramadan", start, end) and len(ramadan) > 80  # three Ramadans
+    eid_first_days = {d.date() for d in f.index[(f["eid_1_3"] == 1) & (f["eid_1_3"].shift(1, fill_value=0) == 0)]}
+    service_eids = _service_days(country, "eid_al_fitr", start, end) | _service_days(country, "eid_al_adha", start, end)
+    assert eid_first_days == service_eids
+
+
+def test_a_country_outside_the_policy_gets_no_hijri_inputs():
+    from engines.forecast import calendar_features as cf
+    from engines.forecast.closures import BranchMeta
+
+    f = cf.features_for(BranchMeta(country="US"), pd.Timestamp("2027-02-01"), pd.Timestamp("2027-03-31"), None, True)
+    assert f is not None and f["ramadan"].sum() == 0 and f["eid_1_3"].sum() == 0
+    assert cf.HIJRI_COUNTRIES == frozenset(cc.OFFICIAL) | cc.FALLBACK

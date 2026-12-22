@@ -21,10 +21,10 @@ Fields may be **added** within `calendar_context.v1`; none is renamed or removed
    authority's records are entered, its Hijri dates, Ramadan and Eids come from the Umm al-Qura table as an
    **unverified estimate**: `status: "expected"` always (never `confirmed`), `authority: "umm_al_qura_fallback"`,
    and `coverage.status: "partial"` with `coverage.missing` holding `hijri_authority:<CC>`. These are the countries
-   `data/calendar.py` already treats as Hijri-holiday countries (M3 insights use it). The forecast's calendar inputs
-   (`engines/forecast/calendar_features.py`, `HIJRI_COUNTRIES`) cover only Egypt and the UAE among them today:
-   the other five get no Ramadan or Eid there (finding F8), which moving the forecast onto this service will fix
-   (a numeric change, to be approved). The fallback ends per country when its authority's records exist.
+   `data/calendar.py` already treats as Hijri-holiday countries (M3 insights use it), and since Mohamed's decision of
+   22 Dec 2026 the forecast's calendar inputs too (`engines/forecast/calendar_features.py` takes the country list and
+   the announcement rule from this service; F8 fixed, a numeric change for those five countries recorded in the
+   CHANGELOG). The fallback ends per country when its authority's records exist.
 5. **Three separate flags.** `is_weekend` = the official weekly rest days of the jurisdiction (effective-dated); it
    does not mean the branch is closed. `is_open` / `is_closed` come only from the branch's declared schedule or a
    declared closure; **missing POS data never sets `is_closed`**. Unknown is `null`, never `false`.
@@ -161,7 +161,9 @@ other countries list `weekend:<CC>` as missing, and Sharjah (`AE-SH`, whose gove
 
 ## 6. Compatibility with what exists
 Built on `data/calendar.py` (`build_calendar`) and `data/calendars/*.csv`; the forecast features
-(`engines/forecast/calendar_features.py`) and M3 insights move to this service only after parity tests pass.
+(`engines/forecast/calendar_features.py`) follow this service's country policy and announcement rule (parity test:
+the forecast's Ramadan and Eid days equal the service's events in all eight countries); M3 insights use the same
+`data/calendar.py` tables and the same eight countries.
 **`BE_FORECAST_CALENDAR=0` does not keep the calendar out of the forecast:** the switch only covers the per-branch
 models' calendar features. The pooled LightGBM (on by default) always takes the calendar as inputs
 (`engines/forecast/pooled.py`, `features_for(..., force=True)`), so a new or changed calendar row (for example a
