@@ -25,6 +25,25 @@ Changes to `.NET`-facing contracts are recorded separately in `docs/dotnet/CONTR
 - **Unchanged:** every other branch's points, intervals, selected model and scores on single-source tenants without
   the cases above (the existing serial = parallel equivalence tests and the full suite pass unchanged).
 
+### Task 16: Calendar Context Service and the `get_calendar_context` tool (`calendar_context.v1`)
+- `data/calendar_context.py`: one deterministic, point-in-time answer per branch and date (contract
+  `docs/contracts/CALENDAR_CONTEXT.md`): local time and business date after the cutoff, ISO week, Hijri date with its
+  authority and status, `is_weekend` / `is_open` / `is_closed` kept apart (only a declared schedule or closure sets
+  the last two; POS data never does), events with phases, coverage with what is missing, `calendar_version`.
+- Saudi moon-sighting announcements count from their `announced_at` **timestamp** (data/calendar.py counted from the
+  date); an announcement adds a `confirmed` record and keeps the `expected` one (`superseded_by`).
+- Egypt, the UAE, Kuwait, Qatar, Bahrain, Oman, Jordan: Umm al-Qura as an unverified `expected` fallback
+  (`umm_al_qura_fallback`, coverage `partial`), the countries data/calendar.py already treats as Hijri-holiday
+  countries. Sharjah (`AE-SH`): `is_weekend` null until its rule is verified. Other countries: no Hijri date.
+- `maintenance_warnings`: an expected start that passed without a recorded announcement is flagged (today every
+  Saudi movable month of the last 18 months: `sa_overrides.csv` has no rows); a missing expected date is flagged.
+- `run_tool` + `TOOL_SCHEMA`: the assistant's tool, validated arguments, the service output unchanged. The assistant
+  wires it into its Tool Gateway on `feat/assistant-agents`; tenant and allowed branches come from the session.
+- Consumers (forecast features, M3) are **not** moved yet: a parity test shows the service's Hijri dates and weekends
+  equal `build_calendar`'s for Saudi Arabia; the move, and F8 with it, is a separate approved step. No forecast
+  number changes.
+- Tests: `tests/test_calendar_context.py` (21).
+
 ### Phase 8: interval diagnostics (measure only; the interval algorithm is unchanged)
 - `engines/forecast/interval_diagnostics.py`: coverage against 80% with a cluster-bootstrap 95% interval (branches
   resampled, or origin blocks below 10 branches), above-upper and below-lower apart, width, error inside the interval,
