@@ -25,6 +25,16 @@ Changes to `.NET`-facing contracts are recorded separately in `docs/dotnet/CONTR
 - **Unchanged:** every other branch's points, intervals, selected model and scores on single-source tenants without
   the cases above (the existing serial = parallel equivalence tests and the full suite pass unchanged).
 
+### Task 3: POS output parity (contract fixtures; not end-to-end verified)
+- `tests/pos_parity_fixtures.py` (`pos_parity_fixture.v1`): one set of synthetic business events (3 branches, one
+  past midnight, one in Dubai in AED reported in SAR, refunds on their own date, line discounts, voids, late
+  transactions) rendered as a Foodics-like, a Square-like (one line per unit) and a CSV-import source.
+- `tests/test_pos_parity.py` (9): the same canonical facts (exact), the same quality-gate result, the same
+  forecast-ready series and **the same forecasts** (every branch, point, interval, model and score) whatever the
+  source, before and after the late lines arrive. Two non-compliant renderings pin the contract: an order discount
+  sent as its own negative line changes the data checks (same numbers), and a void sent as a zero line turns a
+  genuine zero into unusable activity. The provider normalisers are .NET's (handoffs).
+
 ### Task 2b: review findings F3, F4, F5, F6, F9, F15; Chronos-3 batch isolation measured and made explicit
 - **F3:** a torch that fails to import with something other than `ImportError` (a broken native library) stopped
   every forecast; `foundation.unavailable_reason()` now reports it and the foundation candidates are left out with
