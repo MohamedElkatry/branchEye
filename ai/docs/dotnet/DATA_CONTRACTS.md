@@ -284,6 +284,7 @@ Every result carries an `EngineRun` so any number can be traced to its data and 
 | `sources` | list[ForecastSource] | no | default `[]` |
 | `config_hash` | string \| null | no | default `null` |
 | `libraries` | object | no | default `{}` |
+| `calendar_version` | string \| null | no | default `null` |
 
 ### ForecastSource
 

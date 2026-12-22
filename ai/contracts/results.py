@@ -280,6 +280,7 @@ class ForecastProvenance(Contract):
     sources: list[ForecastSource] = []  # POS sources of the forecast branches
     config_hash: str | None = None  # sha256 of every rule / threshold used (F5)
     libraries: dict[str, str] = {}  # numeric library versions the models ran on
+    calendar_version: str | None = None  # C-020: hash of the calendar tables the run used (data.calendar)
 
 
 FORECAST_CONTRACT_VERSION: Final = "forecast.v1"

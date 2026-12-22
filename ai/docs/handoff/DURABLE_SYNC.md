@@ -46,8 +46,9 @@ canonical line (compare with a provider export), `data_until` never ahead of the
 ## 6. AI-side checks (exist or added in this branch)
 - Days after `data_until` are `partial` or `missing`, never zero (`engines/forecast/data_checks.py`).
 - A branch with two sources: complete only up to the earlier `data_until` (F10, `tests/test_forecast_day_states.py`).
-- A snapshot whose `data_until` moves backwards between two runs is a contract violation: reported, not used (to be
-  added with the snapshot watermark check, Task 9 provenance).
+- `data_until` must never move backwards for a source: **.NET checks this** (it owns the sync state and the run
+  history; the AI sees one snapshot at a time). The AI records every source's `data_until` in each forecast's
+  `provenance.sources`, so the check can be audited from the stored results (Task 9, `FORECAST_PERSISTENCE.md`).
 
 ## 7. Security and isolation
 Checkpoints, raw records and canonical rows are keyed by tenant; a sync worker for tenant A never reads B's

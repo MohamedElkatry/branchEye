@@ -25,6 +25,21 @@ Changes to `.NET`-facing contracts are recorded separately in `docs/dotnet/CONTR
 - **Unchanged:** every other branch's points, intervals, selected model and scores on single-source tenants without
   the cases above (the existing serial = parallel equivalence tests and the full suite pass unchanged).
 
+### Task 9: forecast provenance and the original-issue rule for accuracy (C-020, additive)
+- `provenance.calendar_version` (C-020): the calendar tables' version, so a forecast says which calendar it used.
+- F13: `provenance.libraries` adds `torch`, `chronos-forecasting`, `tirex-2` when the foundation models are on.
+- **Live accuracy scored a replacement:** two results for the same branch and cutoff (a retry, a calendar re-run):
+  the last one in the store's list was scored. Now the forecast **originally issued** (earliest `run.created_at`)
+  is scored, whatever order the store returns; a result without an issue time never displaces a dated one. Live
+  accuracy is off by default, so default output is unchanged.
+- Every other provenance item already existed; `docs/handoff/FORECAST_PERSISTENCE.md` maps each one (run, tenant,
+  snapshot, issue time, watermarks, business date, horizon, model, engine, config hash, selection reason, quality,
+  calendar, contract) and gives .NET the persistence, lineage (`supersedes_run_id`) and actual-revision rules.
+  `DURABLE_SYNC.md` corrected: the backwards-`data_until` check is .NET's (it owns the run history).
+- Tests: `tests/test_forecast_provenance.py` (3; all fail on db21ed8): internal consistency of every provenance
+  item on a synthetic run (`date = training_cutoff + horizon_days`, ids and hashes agree, UTC issue time), the
+  foundation library versions, and the original-issue rule in both store orders.
+
 ### Task 16: Calendar Context Service and the `get_calendar_context` tool (`calendar_context.v1`)
 - `data/calendar_context.py`: one deterministic, point-in-time answer per branch and date (contract
   `docs/contracts/CALENDAR_CONTEXT.md`): local time and business date after the cutoff, ISO week, Hijri date with its

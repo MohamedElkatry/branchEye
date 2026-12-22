@@ -147,9 +147,12 @@ def config_hash() -> str:
     return _sha256(config())
 
 
+FOUNDATION_LIBRARIES = ("torch", "chronos-forecasting", "tirex-2")  # F13: what the foundation models ran on
+
+
 def library_versions() -> dict[str, str]:
     out = {"python": platform.python_version()}
-    for name in LIBRARIES:
+    for name in (*LIBRARIES, *(FOUNDATION_LIBRARIES if foundation.ENABLED else ())):
         try:
             out[name] = metadata.version(name)
         except metadata.PackageNotFoundError:

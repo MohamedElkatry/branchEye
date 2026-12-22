@@ -47,6 +47,7 @@ from contracts.results import (
     ForecastSelection,
     ForecastSource,
 )
+from data.calendar import calendar_version
 from data.snapshot import Snapshot
 from engines.base import Engine, EngineOutput, RunContext, requires_package
 from engines.forecast.backtest import HORIZON_DAYS, BacktestPlan, plan_origins, run_backtest, summarize
@@ -651,7 +652,9 @@ class ForecastEngine(Engine):
                 warnings=warnings,
             ),
             provenance=provenance(snap, served).model_copy(
-                update=dict(config_hash=config_hash(), libraries=library_versions())
+                update=dict(
+                    config_hash=config_hash(), libraries=library_versions(), calendar_version=calendar_version()
+                )
             ),
             forecast_version=f"{self.name}@{self.version}",
             data_origin=origin,

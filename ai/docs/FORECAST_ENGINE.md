@@ -160,8 +160,13 @@ time zones, so every date and hour comparison is in the branch's own local time.
 ## Result contract (`ForecastResult`, `contract_version: forecast.v1`)
 
 - **Money:** every value is in `currency` (the tenant's reporting currency, ISO 4217), with `unit: money`.
-- **Provenance:** tenant, snapshot, data window and POS sources (with `data_until`). Per branch: source,
-  `data_until`, `observed_until`, `completeness_basis`, training cutoff and history hash.
+- **Provenance:** tenant, snapshot, data window and POS sources (each with its own `data_until`), config hash,
+  library versions (with the foundation models on: torch, chronos-forecasting, tirex-2; F13) and, since C-020,
+  `calendar_version`. Per branch: source, `data_until` (the earliest of its sales sources, F10), `observed_until`,
+  `completeness_basis`, training cutoff and history hash. Where every provenance item lives, and the timestamp
+  semantics (`run.created_at` = issue time in UTC; business dates local, without a time zone):
+  `docs/handoff/FORECAST_PERSISTENCE.md` §3. Live accuracy scores the forecast **originally issued** for a branch
+  and cutoff (earliest `run.created_at`), never a re-issued replacement.
 - **Compatibility:** within v1, new optional fields and new enum values (a new `method` or day class) may be
   added. Clients must ignore unknown fields and accept unknown enum values. To make that safe for strict
   deserializers, every enum-like field is exported as a plain `string` with its current values listed in

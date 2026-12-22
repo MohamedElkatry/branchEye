@@ -197,3 +197,16 @@ Requests to the .NET developer, each written up as a handoff (problem, fields, s
 | C-018 | Planned promotions dataset (versioned, `published_at`, scope, discount, business dates). The 22 Dec review called it "C-009", which is taken (metrics coverage) | `docs/handoff/PROMOTIONS.md` | consumer behind `BE_FORECAST_PROMOTIONS=0` |
 | C-019 | `reconciliation_status` per branch and business date (`reconciled`, `pending`, `unreliable`, `not_applicable`) from the Foodics reconciliation | `docs/handoff/FOODICS_RECONCILIATION.md` | not built; `unreliable` days will be treated like `partial` |
 
+---
+
+## C-020: forecast provenance `calendar_version` (22 Dec 2026, engine 0.15.0, branch `fix/pre-launch-hardening`, not merged)
+
+**Additive, pending .NET confirmation.** `ForecastProvenance.calendar_version` (string, e.g. `cal-3f2a9c1e5b7d`): a
+hash of every calendar table the run used and of the hijridate release (`data.calendar.calendar_version()`). It
+changes whenever a calendar row changes (a moon-sighting announcement, a school-holiday table), which can change
+forecasts even with `BE_FORECAST_CALENDAR=0` because the pooled model takes calendar inputs. Also, without a schema
+change: `provenance.libraries` lists `torch`, `chronos-forecasting` and `tirex-2` when the foundation models are on.
+**Persistence and matching (.NET):** store each result immutably, record `supersedes_run_id` lineage on the .NET side,
+and keep actual revisions; the AI's live accuracy (C-005) scores the forecast originally issued for each branch and
+cutoff. Full list of where each provenance item lives: `docs/handoff/FORECAST_PERSISTENCE.md`.
+

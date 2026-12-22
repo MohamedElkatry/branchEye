@@ -42,7 +42,7 @@ Files in `engines/forecast/`, line numbers at b14d8d3. Each gets a failing test 
 | F10 | closures.py:115 | with two sales systems on one branch, half-received days can be trusted | fixed, Task 2 (6589f21) |
 | F11 | engine.py:245 | the hourly split ignores Ramadan (hourly is gated off) | deferred: off, never published; needs tenant history |
 | F12 | data_checks.py:165 | one sale just before opening can hide a day cut short | fixed, Task 2 (6589f21) |
-| F13 | versioning.py:43 | torch/chronos versions are not in the config hash | Task 9 (provenance libraries) |
+| F13 | versioning.py:43 | torch/chronos versions are not in the config hash | fixed, Task 9 (`provenance.libraries`) |
 | F14 | calendar_features.py:188 | calendar changes are not in the config hash | fixed, Task 2b (`calendar_tables`) |
 | F15 | parallel.py:46 | a container CPU limit is ignored: too many workers | fixed, Task 2b |
 
@@ -66,6 +66,7 @@ Nothing here is merged or pushed. Contract changes on this branch, all recorded 
 - **`calendar_context.v1`** (`docs/contracts/CALENDAR_CONTEXT.md`): the `get_calendar_context` tool schema; the
   service (`data/calendar_context.py`) is Task 16 on this branch. The tool wraps it and adds no date logic.
 - **C-016 to C-019** proposed .NET requests (handoffs in `docs/handoff/`).
+- **C-020** `provenance.calendar_version` (additive); live accuracy scores the originally issued forecast.
 Files both branches may touch: `CHANGELOG.md` (this branch only adds the section "Engine 0.15.0, unreleased" at the
 top), `docs/dotnet/CONTRACTS_CHANGELOG.md` (appends only), `contracts/results.py` (one optional field).
 

@@ -2414,6 +2414,18 @@
               "default": {},
               "title": "Libraries",
               "type": "object"
+            },
+            "calendar_version": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Calendar Version"
             }
           },
           "required": [
@@ -4087,6 +4099,18 @@
           "default": {},
           "title": "Libraries",
           "type": "object"
+        },
+        "calendar_version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Calendar Version"
         }
       },
       "required": [
