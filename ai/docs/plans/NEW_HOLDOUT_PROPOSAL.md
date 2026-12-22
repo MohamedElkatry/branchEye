@@ -1,0 +1,72 @@
+# Proposal: a new, separately governed final holdout (decision 3, waiting for Mohamed)
+
+Status: **APPROVED by Mohamed on 22 Dec 2026** ("وافق على الداتا", relayed from his chat), for the primary dataset
+below. This protocol and the guard (`eval/holdout.py`, `eval/benchmarks/holdout_freeze.json`) were committed **before
+the files were downloaded**; nobody has looked at a row. The secondary dataset is not approved and not downloaded. The public test windows used so far
+are spent: Sandwich 2013-01-01..2013-03-24 and Recruit 2017-01-01..2017-04-08 were opened on 19 Dec 2026 (engine
+0.13.0); any reuse is labelled `CONTAMINATED_REUSE` and is never a final confirmation.
+
+## Why not a later window of the data we already have
+- Sandwich covers one year (Mendeley, CC BY 4.0); its test window runs to its last weeks: no later window exists.
+- Recruit's visits end on 2017-04-22: two weeks after its test window, too short for a 14-day horizon, and its
+  licence keeps the numbers out of the repo.
+- Rossmann: competition-only licence (research only); its unseen stores were proposed by the 22 Dec review only if
+  the licence is cleared.
+
+## Proposal
+**Primary: the Indonesian food-and-beverage dataset proposed by the 22 Dec review** (`FORECAST_ANY_POS_PLAN.md`,
+decision 6: CC BY 4.0, January to September 2025, with Ramadan 1446 (1–29 Mar 2025 by Umm al-Qura; Indonesia's
+own announced dates can differ by a day), Eid al-Fitr (30 Mar 2025 by Umm al-Qura) and Eid al-Adha inside).
+- Untouched: never downloaded (not in `data/external`, not in `SOURCES.md`); no session has seen a row.
+- Relevant: food and beverage, with the two events the launch falls into (Ramadan and Eid, 2027).
+- Clean for the foundation models: the review reports Chronos-3's training data ends on 15 Jan 2025; to be checked
+  against Chronos-3's published training-data note before opening, and the result labelled accordingly.
+- Window (fixed before download): weekly origins from the first date with 56 usable days of history to the last date
+  with a full 14-day horizon; every row scored; segments Ramadan, Eid, normal from the Calendar Context Service.
+
+**Secondary: the Paraná supermarket dataset** (same proposal: CC BY 4.0, 2019–2024, 2 stores, with promotions):
+the last 26 weeks of 2024 as a holdout for retail and for the promotions experiment. Only two stores: a check, not
+a basis for a decision.
+
+## Governance (all before the download)
+1. Mohamed approves the dataset, the licence and the window.
+2. The engine to evaluate is frozen: one engine key (version, config hash, source hash) committed in a freeze file
+   with the procedure (`eval/forecast_benchmark.py`-style run, the experiment protocol's metrics and cluster
+   bootstrap); at most one run, enforced in code like the current test-window guard.
+3. Mohamed downloads the files (licence terms, browser); sha256 recorded in `data/external/SOURCES.md`.
+4. One run; results recorded as PUBLIC_BENCHMARK (out-of-time for Chronos-3 if confirmed); no change to code,
+   configuration or thresholds because of them. Any later iteration needs yet another holdout.
+5. The real final evidence remains the first client's own sales after launch (OUT_OF_TIME_CUSTOMER_VALIDATION).
+
+## Verified before download (Mendeley public API, 22 Dec 2026; metadata only)
+- "Anonymous Transactional Dataset", Mendeley Data `kcgf45y24m` version 2, doi:10.17632/kcgf45y24m.2, published
+  21 Jan 2026 (version 1: 9 Dec 2025). Authors: Mychael Maoeretz Engel, Ford Lumban Gaol, Aditya Kurniawan, Widodo
+  Budiharto (Bina Nusantara University, Universitas Ciputra Surabaya). **Licence: CC BY 4.0** (attribution in the
+  freeze file and `data/external/SOURCES.md`).
+- Documented content: POS transactions of one Indonesian food-and-beverage MSME with several outlets, **January to
+  September 2025**; 11 transaction columns after cleaning (empty columns dropped, including refunds and discounts;
+  Gross Sales equal to Net Sales, Total Collected equal to Total Amount); product metadata with 6 columns.
+- Files: `Transactions.csv` 5,412,042 bytes, sha256 `36f24129…23ef90`; `Products.csv` 14,976 bytes, sha256
+  `09e3d915…08d047` (full values in the freeze file).
+
+## Frozen evaluation procedure (fixed now; run once at the final gate)
+1. **Target:** per outlet and calendar date (the timestamps' local date: the data documents no business-day cutoff),
+   the sum of Net Sales (IDR). One tenant, every outlet a branch. If the documented columns have other names, the
+   mapping is fixed from the CSV header line only (column names reveal no outcome), before any value is read.
+2. **Engine:** the final engine of `fix/pre-launch-hardening` at its production defaults (foundation and bias on,
+   weekday intervals on, `BE_FORECAST_WORKERS=auto`, calendar and cleaning off), country `ID`. The Calendar Context
+   Service has no Indonesian authority, so the engine gets no Hijri inputs: exactly what an Indonesian tenant gets
+   today. Its key goes into `holdout_freeze.json` at the final gate, before the run; the guard refuses any other key.
+3. **Reference:** seasonal naive on the same rows; the engine's served model and Chronos-3 alone are reported too.
+4. **Origins:** every 7 days, from each outlet's first date with 56 usable days of history to the last date whose
+   14-day window ends by the data's last date; horizons 1–14; every row with an actual is scored.
+5. **Metrics:** those of the experiment protocol (relative MASE, WAPE micro and macro, bias, weekly WAPE, 80% interval
+   coverage and width with the Phase 8 diagnostics), overall and per segment: Ramadan 1446 (1–29 Mar 2025 by Umm
+   al-Qura), Eid al-Fitr (30 Mar–2 Apr 2025, covering Indonesia's 31 Mar), Eid al-Adha (6–8 Jun 2025), normal days.
+   Segment dates are Umm al-Qura estimates, labelled as such.
+6. **Uncertainty:** cluster bootstrap over outlets (10 or more) or over non-overlapping origin blocks (fewer).
+7. **Evidence category:** PUBLIC_BENCHMARK, out of time for the engine (built without this data); for Chronos-3,
+   whose training list ends on 15 Jan 2025 per the review, the first two weeks of January overlap that date: checked
+   against the model's training-data note before the run and stated in the report.
+8. **After the run:** the result is recorded and nothing changes because of it.
+
