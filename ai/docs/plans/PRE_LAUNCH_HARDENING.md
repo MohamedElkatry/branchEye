@@ -51,3 +51,8 @@ Files in `engines/forecast/`, line numbers at b14d8d3. Each gets a failing test 
 Chronos-3 batch isolation · 3 POS parity tests · 9 provenance · interval diagnostics · 16 Calendar Context Service
 (contract first, `docs/contracts/`) · 10/11 promotions and weekly closures behind OFF flags · .NET handoffs in
 `docs/handoff/` · then the experiment branch. A checkpoint after each task is recorded in `CHANGELOG.md`.
+
+## Promises made in handoffs (must be built or the handoff corrected)
+- `docs/handoff/DURABLE_SYNC.md` §6: a snapshot whose `data_until` moves backwards between runs is reported (Task 9).
+- `docs/handoff/POS_READINESS_L1_L8.md`, `CSV_EXCEL_FALLBACK.md`: `tests/test_pos_parity.py` (Task 3).
+- `docs/contracts/CALENDAR_CONTEXT.md`: `data/calendar_context.py` and the `get_calendar_context` tool (Task 16).
