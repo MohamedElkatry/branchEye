@@ -79,3 +79,11 @@ date convention inside the documented period or it stops; daily net sales per ou
 production defaults (country ID); Chronos-3's own forecasts beside; the metrics and segments above; results written
 once to the guard's results folder. Tested on synthetic files only (`tests/test_holdout_run.py`).
 
+## Run log
+- 23 Dec 2026, first attempt (key `0.15.0-aad028fd-89e1c05e`): the guard passed (key, never run, checksums); the
+  loader stopped at the column mapping, as designed, before reading any value. Header line (names only):
+  `Outlet, Date, Time, NetSales, Tax, TotalAmount, ReceiptNumber, Items, TotalItem, PaymentMethod, UseLoyaltyCard`
+  (the 11 documented columns). The name list lacked `NetSales` (no space); it is added (protocol step 1 allows the
+  mapping from the header). No result was written, so the single run is still unused. Target as frozen: NetSales
+  (net of Tax; TotalAmount = NetSales + Tax is not used).
+

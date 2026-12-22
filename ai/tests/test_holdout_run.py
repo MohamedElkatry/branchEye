@@ -17,6 +17,11 @@ def test_columns_come_from_the_header_names_and_doubt_stops():
     )
     assert cols == {"date": "Date", "outlet": "Outlet", "net": "Net Sales", "receipt": "Receipt Number"}
     assert hr.map_columns(["Datetime", "Net Sales"])["outlet"] is None  # one outlet: the whole business
+    # the holdout's header line (column names only, no value)
+    holdout_header = ["Outlet", "Date", "Time", "NetSales", "Tax", "TotalAmount", "ReceiptNumber", "Items",
+                      "TotalItem", "PaymentMethod", "UseLoyaltyCard"]  # fmt: skip
+    assert hr.map_columns(holdout_header) == {"date": "Date", "outlet": "Outlet", "net": "NetSales",
+                                              "receipt": "ReceiptNumber"}  # fmt: skip
     with pytest.raises(hr.FormatDoubt, match="no column"):
         hr.map_columns(["When", "Amount"])
 

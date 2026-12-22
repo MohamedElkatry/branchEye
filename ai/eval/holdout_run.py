@@ -64,7 +64,7 @@ def map_columns(header: list[str]) -> dict[str, str | None]:
     return {
         "date": pick("date", "datetime", "time"),
         "outlet": pick("outlet", "store", "branch", required=False),
-        "net": pick("net sales", "net_sales", "net amount"),
+        "net": pick("net sales", "net_sales", "netsales", "net amount"),
         "receipt": pick("receipt", "transaction id", "order id", "bill", required=False),
     }
 
