@@ -129,6 +129,9 @@ Changes to `.NET`-facing contracts are recorded separately in `docs/dotnet/CONTR
   cross-learning (a branch's forecast depends on its tenant's other eligible branches, and above 128 branches on the
   chunk it falls in) or turn it off (isolated; the review measured about 1% accuracy from it on Sandwich, to be
   re-measured in Experiment 1).
+- **Benchmark harness:** the foundation forecast cache key now includes `cross_learning` and the Chronos batch size
+  when they are not the defaults the cache was written with (existing files stay valid): before, a run with
+  cross-learning off would have read the cached forecasts made with it on and reported no difference.
 - **Deferred:** F8 (Kuwait, Qatar, Bahrain, Oman, Jordan get no Ramadan/Eid) to Task 16: adding them now would use
   another country's dates. F11 (hourly split ignores Ramadan): hourly is off and never published; it needs the
   tenant's own Ramadan history (plan decision). F13 (torch/chronos versions in `provenance.libraries`) to Task 9.

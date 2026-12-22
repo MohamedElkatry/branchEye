@@ -719,3 +719,19 @@ def test_the_harness_drives_an_older_engine_api():
     assert fb._supported_kwargs(old_forecast_branch, pools=[], pool_until=None) == {}
     assert fb._optional_module("no_such_module_in_v071").ENABLED is False
     assert fb._optional_module("pooled").NAME == "pooled_lightgbm"
+
+
+# ------------------------------------------------- pre-launch hardening, Task 2b: the foundation cache key
+def test_the_foundation_cache_key_keeps_old_files_and_separates_cross_learning(monkeypatch):
+    """Default settings give the key the cache files were written under (so they stay valid); cross_learning off or
+    another Chronos batch size gets its own key, so an off run never reads the on forecasts."""
+    from engines.forecast import foundation
+
+    frames = {"s1": pd.DataFrame({"value": [1.0, 2.0, 3.0]}, index=pd.date_range("2024-01-01", periods=3))}
+    default = fb.foundation_cache_key(frames)
+    assert default == "ece55d5c41b5978e"  # computed with the key formula used before this change
+    monkeypatch.setattr(foundation, "CROSS_LEARNING", False)
+    off = fb.foundation_cache_key(frames)
+    monkeypatch.setattr(foundation, "CROSS_LEARNING", True)
+    monkeypatch.setattr(foundation, "CHRONOS_BATCH_SIZE", 64)
+    assert len({default, off, fb.foundation_cache_key(frames)}) == 3
