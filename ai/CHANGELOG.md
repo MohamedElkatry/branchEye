@@ -25,6 +25,18 @@ Changes to `.NET`-facing contracts are recorded separately in `docs/dotnet/CONTR
 - **Unchanged:** every other branch's points, intervals, selected model and scores on single-source tenants without
   the cases above (the existing serial = parallel equivalence tests and the full suite pass unchanged).
 
+### Phase 8: interval diagnostics (measure only; the interval algorithm is unchanged)
+- `engines/forecast/interval_diagnostics.py`: coverage against 80% with a cluster-bootstrap 95% interval (branches
+  resampled, or origin blocks below 10 branches), above-upper and below-lower apart, width, error inside the interval,
+  bias, row statuses (no actual, no interval, closed) counted apart, per horizon / weekday / branch / cohort /
+  segment / origin month, and a verdict per group. `eval/interval_diagnostics.py` runs it on a benchmark development
+  run and refuses test-window runs.
+- Result on Sandwich, engine 0.14.0, development window (PUBLIC_BENCHMARK): overall calibrated (0.777, CI
+  0.743–0.804), but July–October over-covers (0.84–0.89) and November–December under-covers (0.66–0.68), and
+  holiday weeks are over-forecast by 8% (misses mostly below the lower bound); 30% of rows had no interval (rejected
+  by the acceptance rule). `docs/review/INTERVAL_DIAGNOSTICS.md`. No interval change proposed on this alone.
+- Tests: `tests/test_interval_diagnostics.py` (9).
+
 ### Task 3: POS output parity (contract fixtures; not end-to-end verified)
 - `tests/pos_parity_fixtures.py` (`pos_parity_fixture.v1`): one set of synthetic business events (3 branches, one
   past midnight, one in Dubai in AED reported in SAR, refunds on their own date, line discounts, voids, late
