@@ -25,6 +25,7 @@ import os
 from collections.abc import Mapping
 from dataclasses import replace
 from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import pandas as pd
 
@@ -68,7 +69,13 @@ def apply(metas: Mapping[str, BranchMeta], snapshot: Snapshot, horizon_days: int
     if "schedules" not in tables and "closures" not in tables:
         return dict(metas), ["weekly closures switched on but the snapshot has no schedules or closures: not used"]
     until = snapshot.window[1] + timedelta(days=horizon_days + 14)
-    found, warnings = closures_from_tables(tables.get("schedules"), tables.get("closures"), until)
+    branches = tables.get("branches")
+    zones = (
+        {str(b): z for b, z in zip(branches["branch_id"], branches["timezone"], strict=True)}
+        if branches is not None and "timezone" in branches.columns
+        else {}
+    )
+    found, warnings = closures_from_tables(tables.get("schedules"), tables.get("closures"), until, zones)
     out = dict(metas)
     for branch_id, extra in found.items():
         meta = out.get(branch_id, BranchMeta())
@@ -77,12 +84,28 @@ def apply(metas: Mapping[str, BranchMeta], snapshot: Snapshot, horizon_days: int
     return out, warnings
 
 
+def _local_date(instant: datetime, zone: str | None) -> date:
+    """The branch's business date of a publication time (origins are business dates in the branch's zone)."""
+    try:
+        return instant.astimezone(ZoneInfo(zone or "UTC")).date()
+    except (ZoneInfoNotFoundError, ValueError):
+        return instant.astimezone(ZoneInfo("UTC")).date()
+
+
 def closures_from_tables(
-    schedules: pd.DataFrame | None, closures: pd.DataFrame | None, until: date
+    schedules: pd.DataFrame | None,
+    closures: pd.DataFrame | None,
+    until: date,
+    zones: Mapping[str, str | None] | None = None,
 ) -> tuple[dict[str, tuple[Closure, ...]], list[str]]:
-    """branch id -> dated declared closures up to `until`, and the warnings for rows that were dropped."""
+    """branch id -> dated declared closures up to `until`, and the warnings for rows that were dropped. Each date
+    follows the LATEST-published schedule version covering it (a new version supersedes an older one, never adds to
+    it), declared on that version's publication, as a business date in the branch's zone (`zones`: branch id -> IANA
+    name; UTC when unknown)."""
+    zones = zones or {}
     warnings: list[str] = []
     out: dict[str, set[tuple[date, date | None]]] = {}
+    versions: dict[str, list[tuple[datetime, date, date, set[int]]]] = {}
     if schedules is not None and len(schedules):
         if missing := [c for c in SCHEDULE_COLUMNS if c not in schedules.columns]:
             return {}, [f"schedules ignored: missing columns {missing}"]
@@ -103,11 +126,16 @@ def closures_from_tables(
                 warnings.append(f"schedule {branch} {version} ignored: every day closed (use closures)")
                 continue
             closed = {w for w, is_open in days.items() if not is_open}
-            d, last = start, min(end or until, until)
-            while d <= last:
+            versions.setdefault(str(branch), []).append((published, start, min(end or until, until), closed))
+    for branch, vs in versions.items():  # per date, the latest-published version covering it decides
+        d, last = min(v[1] for v in vs), max(v[2] for v in vs)
+        while d <= last:
+            covering = [v for v in vs if v[1] <= d <= v[2]]
+            if covering:
+                published, _, _, closed = max(covering, key=lambda v: v[0])
                 if d.weekday() in closed:
-                    out.setdefault(str(branch), set()).add((d, published.date()))
-                d += timedelta(days=1)
+                    out.setdefault(branch, set()).add((d, _local_date(published, zones.get(branch))))
+            d += timedelta(days=1)
     if closures is not None and len(closures):
         if missing := [c for c in CLOSURE_COLUMNS if c not in closures.columns]:
             warnings.append(f"closures ignored: missing columns {missing}")
@@ -129,7 +157,7 @@ def closures_from_tables(
                     for item in [x for x in dates if x[0] == day]:
                         dates.discard(item)
                     continue
-                dates.add((day, declared.date() if declared else None))
+                dates.add((day, _local_date(declared, zones.get(str(row.branch_id))) if declared else None))
     return {
         b: tuple(Closure(d, declared_on=k) for d, k in sorted(v, key=lambda x: x[0])) for b, v in out.items()
     }, warnings

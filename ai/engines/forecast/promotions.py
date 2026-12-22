@@ -22,6 +22,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date, datetime, time, timezone
 from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import pandas as pd
 
@@ -114,19 +115,33 @@ def horizon_inputs(snapshot: Snapshot, points: list[Any]) -> tuple[pd.DataFrame 
     if table is None:
         return None, ["promotions switched on but the snapshot has no promotions: not used (unknown, not zero)"]
     parsed, warnings = parse(table)
-    as_of = datetime.combine(snapshot.window[1], time.max, tzinfo=timezone.utc)
+    branches = snapshot.tables.get("branches")
+    zones = (
+        {str(b): z for b, z in zip(branches["branch_id"], branches["timezone"], strict=True)}
+        if branches is not None and "timezone" in branches.columns
+        else {}
+    )
     frames = []
     by_branch: dict[str, list[date]] = {}
     for p in points:
         by_branch.setdefault(p.branch_id, []).append(p.date)
     for branch_id, days in sorted(by_branch.items()):
-        inputs = daily_inputs(parsed, branch_id, min(days), max(days), as_of)
+        zone = _zone(zones.get(branch_id))  # the end of the snapshot's last business day, in the branch's zone
+        as_of = datetime.combine(snapshot.window[1], time.max, tzinfo=zone)
+        inputs = daily_inputs(parsed, branch_id, min(days), max(days), as_of, zone=zone)
         if inputs is not None:
             frames.append(inputs.assign(branch_id=branch_id))
     out = pd.concat(frames).rename_axis("date").reset_index() if frames else None
     active = 0 if out is None else int(out["promotion"].fillna(0).sum())
     warnings.append(f"promotions: {active} promotion days in the horizon (inputs only, no model uses them yet)")
     return out, warnings
+
+
+def _zone(name: str | None) -> ZoneInfo | timezone:
+    try:
+        return ZoneInfo(name) if name else timezone.utc
+    except (ZoneInfoNotFoundError, ValueError):
+        return timezone.utc
 
 
 def daily_inputs(
@@ -136,6 +151,7 @@ def daily_inputs(
     end: date,
     as_of: datetime,
     complete_until: date | None = None,
+    zone: ZoneInfo | timezone | None = None,
 ) -> pd.DataFrame | None:
     """date -> promotion (0/1), discount_pct, for start..end as known at as_of. None without the capability (unknown).
     A promotion is used for a day only if it was published before that day began (never forecast with a backfill);
@@ -150,7 +166,8 @@ def daily_inputs(
         if p.branch_ids is not None and branch_id not in p.branch_ids:
             continue
         for d in days:
-            if p.start <= d.date() <= p.end and p.first_published_at.date() < d.date():
+            first = p.first_published_at.astimezone(zone or timezone.utc).date()  # in the branch's zone
+            if p.start <= d.date() <= p.end and first < d.date():
                 out.loc[d, "promotion"] = 1.0
                 out.loc[d, "discount_pct"] = p.discount_pct if p.discount_pct is not None else float("nan")
     return out

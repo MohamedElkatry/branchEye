@@ -120,9 +120,11 @@ to train and to score.
   closure date, point 0, method `declared_closed_weekday` / `declared_closure`), `suspected_closure` (above),
   `expected_open` (declared hours, no closure), `schedule_unknown` (no declared hours: nothing is known about the
   day). A declared closure date on a model-served branch now says `declared_closure`, not `model`.
-- **Several sales sources on one branch** (F10): a day is confirmed complete only when every source that declares
-  `sales` has delivered it (the earliest `data_until`; none when any of them has none). The branch's `data_until` is
-  that date; provenance lists each source with its own `data_until`.
+- **Several sales sources on one branch** (F10, corrected after the independent review): a day is confirmed complete
+  only when every LIVE source that declares `sales` has delivered it: the earliest `data_until` among sources within
+  14 days of the most advanced. A source further behind has ended (a history import) and owes no later day; a source
+  without `data_until` neither confirms nor holds back. Both are named in the run's warnings. Provenance lists each
+  source with its own `data_until`.
 - **Before opening** (F12): with declared hours, a sale before the opening hour does not count as the start of
   trading, so a test sale at 07:00 cannot hide a late start for the short-day rule.
 - **Point in time:** each declared closure has a `declared_on` date (if unknown, it counts as known from its own
@@ -144,7 +146,8 @@ Per branch, on its classified days up to the snapshot's last day:
 | Usable days | fewer than 14 `normal` + `zero_sales` days | branch **excluded** (`quality_status: excluded`) |
 | Usable days | fewer than 56 | `short_history`: baselines only (F2 will not try models) |
 | Recent sales | more than 7 days after the last **usable** day (a genuine zero is usable and resets the count) that are **open** (declared hours, not declared closed) and **complete**, with completeness **confirmed** by the source's `data_until` (`completeness_basis: source_data_until`) | branch **excluded** (closed, or sync broken) |
-| Days behind (F7) | the last known day (usable or declared closed) is 14 days (the horizon) or more before the snapshot's last day | branch **excluded**: every forecast day would already be past |
+| Days behind (F7) | the last known day (usable or declared closed) is 14 days (the horizon) or more before the source's confirmed `data_until` | branch **excluded**: every forecast day would already be past |
+| Days behind, unconfirmed (F7) | the same gap against the snapshot's last day, without `data_until` (one stray future-dated line can move that day) | `quality_status: stale` + warning; still forecast |
 | Recent sales, unconfirmed | the same gap, but completeness only **observed**: other branches of the source have data up to that day (`completeness_basis: observed`), which does not prove this branch's data is complete | `quality_status: stale` + warning; still forecast |
 | Missing days | more than 20% of the branch's days | warning |
 | Possibly closed weekdays, zero-net / negative-net / partial days | any | warning |

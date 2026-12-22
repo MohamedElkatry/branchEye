@@ -280,20 +280,31 @@ def test_the_tool_returns_the_service_output_unchanged():
     assert set(cc.TOOL_SCHEMA["input_schema"]["properties"]) == {"branch_ids", "start_date", "end_date", "include_days"}
 
 
-def test_saudi_days_match_the_existing_calendar_layer():
-    """Parity with data/calendar.build_calendar (M3 insights and forecast features use it): same Hijri dates and
-    weekends over three years, so consumers can move onto the service without a change."""
-    start, end = date(2025, 1, 1), date(2025, 3, 31)
-    ctx = cc.calendar_context([_branch()], start, end, NOW)
-    frame = cal.build_calendar(start, end, "SA", "Jeddah")
-    for d in ctx["branches"][0]["days"]:
-        row = frame.loc[d["date"]]
-        assert (d["hijri"]["year"], d["hijri"]["month"], d["hijri"]["day"]) == (
+def test_saudi_days_match_the_existing_calendar_layer(announced):
+    """Parity with data/calendar.build_calendar (M3 insights and forecast features use it) over three full years,
+    2025-2027, including a month moved by an announcement (the `announced` fixture: Ramadan 1448 from 9 Feb 2027): the
+    same Hijri dates, statuses and weekends, so consumers can rely on the service without a change."""
+    as_of = datetime(2027, 12, 31, tzinfo=timezone.utc)  # after the announcement
+    known = {k: a.month_start for k, a in cc.known_overrides(as_of).items()}
+    assert (1448, 9) in known
+    start, end = date(2025, 1, 1), date(2027, 12, 31)
+    frame = cal.build_calendar(start, end, "SA", "Jeddah", overrides=None, announced=known)
+    days = []
+    d = start
+    while d <= end:
+        chunk_end = min(end, d + timedelta(days=cc.MAX_RANGE_DAYS))
+        days += cc.calendar_context([_branch()], d, chunk_end, as_of)["branches"][0]["days"]
+        d = chunk_end + timedelta(days=1)
+    assert len(days) == len(frame) == 1095
+    for x in days:
+        row = frame.loc[x["date"]]
+        assert (x["hijri"]["year"], x["hijri"]["month"], x["hijri"]["day"]) == (
             row["hijri_year"],
             row["hijri_month"],
             row["hijri_day"],
         )
-        assert d["is_weekend"] == bool(row["weekend"])
+        assert x["hijri"]["status"] == row["status"] and x["is_weekend"] == bool(row["weekend"])
+    assert next(x for x in days if x["date"] == "2027-02-09")["hijri"]["day"] == 1  # the announced start
 
 
 def test_an_announcement_without_offset_is_read_as_riyadh_time(monkeypatch, tmp_path):

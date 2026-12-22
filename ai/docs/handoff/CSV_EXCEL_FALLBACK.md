@@ -33,6 +33,11 @@ Identical to the API path: `sales-lines` and catalogue datasets in `DATA_CONTRAC
 `Capabilities.sources` with `kind: "file"`, its `branch_ids` and `data_until`. No CSV-specific fields reach the
 forecast. A branch with both an API source and a file source is complete only up to the earlier `data_until` (F10).
 
+A history import's `data_until` is its last confirmed day; once a live POS source covers the branch, the AI treats a
+file source more than 14 days behind the live one as ended (it owes no later day), so importing history never holds
+back the live data's completeness. .NET should still mark an ended source explicitly when it can (proposal: a
+`coverage_until` or `active: false` on `DataSource`).
+
 ## 4. Status semantics
 Import states: `uploaded`, `mapping`, `validating`, `blocked` (errors), `preview`, `confirmed`, `rejected`, `replaced`.
 Only `confirmed` imports are in snapshots.

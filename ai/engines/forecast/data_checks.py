@@ -352,12 +352,19 @@ def check_branch(
     usable_n = counts.normal + counts.zero_sales
     if usable_n < MIN_OBSERVED_DAYS:
         reasons.append(f"only {usable_n} usable days; need at least {MIN_OBSERVED_DAYS}")
+    # F7, against the source's OWN confirmed date when there is one: the snapshot's last day is the latest line of
+    # any branch, so one future-dated line would put every branch "behind" (independent review, 22 Dec 2026)
     last_known = trained_cutoff(cls, cutoff) if total else cutoff
-    if (behind := (pd.Timestamp(cutoff) - pd.Timestamp(last_known)).days) >= MAX_DAYS_BEHIND:
-        reasons.append(
-            f"the last day the forecast can learn from ({last_known}) is {behind} days before {cutoff}: every "
-            "forecast day would already be past"
-        )
+    behind_unconfirmed = 0
+    if meta.data_until is not None:
+        reference = min(pd.Timestamp(cutoff), pd.Timestamp(meta.data_until))
+        if (behind := (reference - pd.Timestamp(last_known)).days) >= MAX_DAYS_BEHIND:
+            reasons.append(
+                f"the last day the forecast can learn from ({last_known}) is {behind} days before the source's "
+                f"confirmed {reference.date()}: every forecast day would already be past"
+            )
+    elif (behind := (pd.Timestamp(cutoff) - pd.Timestamp(last_known)).days) >= MAX_DAYS_BEHIND:
+        behind_unconfirmed = behind  # unconfirmed: a warning and `stale`, like the gap rule below, never an exclusion
     gap = open_days_without_sales(cls, meta, cutoff)
     stale = gap > MAX_OPEN_DAYS_WITHOUT_SALES
     if stale and meta.completeness_confirmed:
@@ -389,12 +396,17 @@ def check_branch(
         warnings.append(f"{flagged} days left out of training by the cleaning (outlier, pre-shift, promotion)")
     if meta.completeness_basis == "unknown":
         warnings.append("source completeness unknown: zero-sales days cannot be confirmed")
+    if behind_unconfirmed:
+        warnings.append(
+            f"possibly stopped: the last day the forecast can learn from ({last_known}) is {behind_unconfirmed} days "
+            "before the snapshot's last day, but the source does not confirm completeness, so it is not excluded"
+        )
     if stale:  # only the source's own data_until can confirm this branch's data is complete
         warnings.append(
             f"possibly stale: no usable sales on the last {gap} open days, but the source has not "
             "confirmed this branch's data is complete (no data_until), so it is not excluded"
         )
-    checks.quality_status = "stale" if stale else "warning" if warnings else "ok"
+    checks.quality_status = "stale" if stale or behind_unconfirmed else "warning" if warnings else "ok"
     if usable_n < MIN_DAYS_FOR_MODELS:
         return BranchCheck(
             "short_history",

@@ -125,13 +125,18 @@ def test_day_status_is_an_open_documented_set():
 
 # ---------------------------------------------------------------- F7: a branch that stopped selling
 def test_a_branch_that_stopped_selling_long_ago_is_excluded_not_forecast_into_the_past():
+    """Confirmed by the source (data_until): excluded, measured against that date. Unconfirmed: never excluded on
+    the snapshot's last day alone (one stray future-dated line moves it: independent review), but `stale`."""
     f = _frame(120, end=END - timedelta(days=40))  # last sale 40 days before the snapshot end
-    check = check_branch(f, END, BranchMeta())
-    assert check.status == "excluded"
-    assert any("every forecast day would already be past" in r for r in check.reasons)
-    branch, points, warnings = _serve(f, BranchMeta())
+    confirmed = check_branch(f, END, BranchMeta(data_until=END))
+    assert confirmed.status == "excluded"
+    assert any("before the source's confirmed 2023-06-30: every forecast day would already be past" in r
+               for r in confirmed.reasons)  # fmt: skip
+    branch, points, warnings = _serve(f, BranchMeta(data_until=END))
     assert branch.status == "excluded" and points == []
-    assert any("would already be past" in w for w in warnings)
+    unconfirmed = check_branch(f, END, BranchMeta())
+    assert unconfirmed.status != "excluded" and unconfirmed.checks.quality_status == "stale"
+    assert any(w.startswith("possibly stopped:") for w in unconfirmed.warnings)
 
 
 def test_a_branch_lagging_less_than_the_horizon_still_forecasts_from_its_cutoff():
@@ -159,12 +164,27 @@ def test_with_two_sales_sources_a_day_is_complete_only_when_both_delivered_it():
     b = DataSource(
         source_id="csv", kind="file", branch_ids=["b1"], capabilities=["sales"], data_until=date(2023, 6, 25)
     )
-    assert branch_meta(_snapshot([a, b]))["b1"].data_until == date(2023, 6, 25)
+    assert branch_meta(_snapshot([a, b]))["b1"].data_until == date(2023, 6, 25)  # two live sources: the earliest
     assert branch_meta(_snapshot([b, a]))["b1"].data_until == date(2023, 6, 25)  # order does not matter
-    none = DataSource(source_id="csv", kind="file", branch_ids=["b1"], capabilities=["sales"])
-    assert branch_meta(_snapshot([a, none]))["b1"].data_until is None  # one source unconfirmed: nothing confirmed
     one = branch_meta(_snapshot([a]))["b1"]
     assert one.data_until == date(2023, 6, 30) and one.source_id == "foodics"  # a single source: unchanged
+
+
+def test_a_history_import_or_an_unconfirmed_source_never_drags_completeness_back():
+    """Independent review: a CSV history confirmed to its last day (months back) owes no later day, and a source
+    with no data_until neither confirms nor holds back; both are named in the run's warnings."""
+    from engines.forecast.closures import completeness_notes
+
+    live = DataSource(source_id="foodics", branch_ids=["b1"], capabilities=["sales"], data_until=date(2023, 6, 30))
+    history = DataSource(source_id="csv-history", kind="file", branch_ids=["b1"], capabilities=["sales"],
+                         data_until=date(2023, 1, 31))  # fmt: skip
+    unconfirmed = DataSource(source_id="csv", kind="file", branch_ids=["b1"], capabilities=["sales"])
+    for sources in ([live, history], [history, live], [live, unconfirmed]):
+        assert branch_meta(_snapshot(sources))["b1"].data_until == date(2023, 6, 30)
+    notes = completeness_notes(_snapshot([live, history, unconfirmed]))
+    assert any("csv-history (data_until 2023-01-31)" in n and "treated as ended" in n for n in notes)
+    assert any(n.startswith("source csv reports no data_until") for n in notes)
+    assert completeness_notes(_snapshot([live])) == []
 
 
 def test_a_pos_source_that_sends_no_sales_does_not_veto_completeness():
@@ -189,15 +209,17 @@ def test_provenance_lists_each_sales_source_with_its_own_data_until():
     assert got == {("foodics", date(2023, 6, 30)), ("csv", date(2023, 6, 25))}  # never foodics with csv's date
 
 
-def test_lines_arriving_after_a_lagging_data_until_are_partial_and_cannot_hide_a_past_only_forecast():
-    """Sales lines keep arriving but the source confirms nothing after 20 days ago: those days are partial, the
-    forecast would start 20 days back and end before the snapshot does: excluded, with the last learnable day."""
+def test_lines_arriving_after_a_lagging_data_until_are_partial_and_the_branch_is_forecast_from_it():
+    """Sales lines keep arriving but the source confirms nothing after 20 days ago: those days are partial (never
+    trained on), and the branch is forecast from its confirmed date, the lagging design. It is not excluded: the
+    snapshot's later days are unconfirmed lines, not a confirmed absence."""
     f = _frame(120)
     lag = END - timedelta(days=20)
     check = check_branch(f, END, BranchMeta(data_until=lag))
-    assert check.status == "excluded"
-    assert any(f"({lag}) is 20 days before {END}" in r for r in check.reasons)
-    assert check.checks.day_counts.partial == 20
+    assert check.status != "excluded" and check.checks.day_counts.partial == 20
+    branch, points, warnings = _serve(f, BranchMeta(data_until=lag))
+    assert branch.training_cutoff == lag and points[0].date == lag + timedelta(days=1)
+    assert any("is before the snapshot end" in w for w in warnings)
 
 
 # ---------------------------------------------------------------- F12: a sale before opening

@@ -41,6 +41,7 @@ from engines.forecast import (
     thief,
 )
 from data import calendar as cal
+from data import calendar_context
 from engines.forecast.models import CANDIDATES
 
 LIBRARIES = ("numpy", "pandas", "statsmodels", "scikit-learn", "lightgbm")
@@ -128,6 +129,12 @@ def config() -> dict[str, Any]:
         # F14: always, because the pooled model takes calendar inputs whatever BE_FORECAST_CALENDAR says, so a new
         # override row or table changes forecasts with the switch off too
         "calendar_tables": cal.calendar_version(),
+        # and the policy over them (which countries get Hijri events, whose announcements count): the pooled model
+        # uses it with the switch off too (independent review, 22 Dec 2026)
+        "calendar_policy": {
+            "hijri_countries": sorted(calendar_features.HIJRI_COUNTRIES),
+            "announcements_for": sorted(calendar_context.OFFICIAL),
+        },
         "pooled": pooled.config(),  # False when BE_FORECAST_POOLED_LGBM=0
         "foundation": foundation.config(),  # on by default since 0.14.0; False with BE_FORECAST_FOUNDATION=0
         "ensemble": ensemble.config(),  # False unless BE_FORECAST_ENSEMBLE=1

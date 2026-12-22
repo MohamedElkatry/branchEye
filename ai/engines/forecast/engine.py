@@ -52,7 +52,13 @@ from data.snapshot import Snapshot
 from engines.base import Engine, EngineOutput, RunContext, requires_package
 from engines.forecast.backtest import HORIZON_DAYS, BacktestPlan, plan_origins, run_backtest, summarize
 from engines.forecast.calendar_features import features_for, segment
-from engines.forecast.closures import BranchMeta, apply_declared_closures, branch_meta, sales_sources
+from engines.forecast.closures import (
+    BranchMeta,
+    apply_declared_closures,
+    branch_meta,
+    completeness_notes,
+    sales_sources,
+)
 from engines.forecast.data_checks import branch_frame, check_branch, history_hash, trained_cutoff
 from engines.forecast.baselines import InsufficientHistory, ModelError
 from engines.forecast.models import CANDIDATES, SERVED_MODEL, ForecastModel
@@ -451,7 +457,7 @@ class ForecastEngine(Engine):
                 import_module(package)
         snap = ctx.snapshot
         metas = branch_meta(snap)
-        warnings: list[str] = []
+        warnings: list[str] = completeness_notes(snap)
         if schedules.ENABLED:  # Task 11 (C-017), off by default: declared schedules become dated closures
             metas, notes = schedules.apply(metas, snap, HORIZON_DAYS)
             warnings += notes

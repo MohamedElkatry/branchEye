@@ -27,6 +27,28 @@ Changes to `.NET`-facing contracts are recorded separately in `docs/dotnet/CONTR
 - **Unchanged:** every other branch's points, intervals, selected model and scores on single-source tenants without
   the cases above (the existing serial = parallel equivalence tests and the full suite pass unchanged).
 
+### Independent review of this branch (22 Dec 2026): 7 findings, all fixed with a test that failed before
+- **History import + live POS excluded the branch (high; F10 + F7):** completeness took the earliest `data_until`
+  over every sales source, so a CSV history confirmed to June made every later day `partial` and F7 excluded the
+  branch. Now only LIVE sources count: a source more than `MAX_SOURCE_LAG_DAYS` (14) behind the most advanced has
+  ended and owes no later day. Two live sources with normal lag still give the earliest date (F10 kept).
+- **One future-dated line skipped the whole tenant (high; F7):** the snapshot's last day is the latest line of any
+  branch, so one line dated 30 days ahead put every branch "30 days behind". F7 now excludes only when the source
+  confirms completeness, measured against its own `data_until`; unconfirmed, it is `stale` with a warning (as the gap
+  rule). A branch that stopped selling is still excluded when its source confirms the days.
+- **A source without `data_until` switched off the partial-day protection (medium; F10):** it is now left out: it
+  neither confirms nor holds back completeness. Both kinds of left-out source are named in the run's warnings.
+- **Schedule versions were added up, never superseded (switch off):** each date now follows the latest-published
+  version covering it, as the Calendar Context Service does.
+- **Publication times read in their own UTC offset (switch off):** closures and promotions now use the branch's
+  business date (its zone); promotions are known to the end of the snapshot's last day in that zone.
+- **The Hijri country policy was missing from the config hash with the calendar switch off:** `calendar_policy`
+  added (the pooled model uses it whatever the switch says).
+- **A test claimed three years and checked one quarter:** the calendar parity test now covers 2025–2027 (1,095 days)
+  with an announced month.
+- Tests: `tests/test_hardening_review_fixes.py` (5), `tests/test_forecast_day_states.py` (3 rewritten, 1 new); all 8
+  fail on 6a11cc9. The reviewer's reproduction scripts give the corrected outcomes.
+
 ### Decision 2 (Mohamed, 22 Dec 2026): the forecast's calendar inputs follow the Calendar Context Service; F8 fixed
 - `calendar_features.HIJRI_COUNTRIES` and the announcements that apply now come from `data/calendar_context.py`:
   Saudi Arabia official, Egypt, the UAE, **Kuwait, Qatar, Bahrain, Oman and Jordan** on the unverified Umm al-Qura
