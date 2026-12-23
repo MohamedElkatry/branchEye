@@ -244,8 +244,13 @@ def route(
             wanted = ["operations"]
     limitations = ["order_quantities"] if wanted and _ADVICE.search(text) and not explicit else []
 
-    able = [d for d in wanted if DOMAIN_TOOLS[d] & available]
-    if wanted and not able and all(DOMAIN_TOOLS[d] & enabled for d in wanted):
+    def needed(domain: str) -> frozenset[str]:  # a calendar is no answer to someone asking for a forecast
+        return (
+            DOMAIN_TOOLS[domain] - {"get_calendar_context"} if domain == "forecast" and ahead else DOMAIN_TOOLS[domain]
+        )
+
+    able = [d for d in wanted if needed(d) & available]
+    if wanted and not able and all(needed(d) & enabled for d in wanted):
         return Route("R", "no tool for this topic is allowed for the user's role", wanted, refusal="access")
     if not able or len(able) < len(wanted):
         return Route("M", "unclear topic" if not wanted else "part of the topic has no tool", limitations=limitations)

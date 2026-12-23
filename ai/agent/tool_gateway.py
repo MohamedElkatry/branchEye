@@ -88,6 +88,8 @@ def _code_for(exc: DotNetError) -> ErrorCode:
         return ErrorCode.UPSTREAM_DENIED
     if exc.status == 404:
         return ErrorCode.NOT_AVAILABLE
+    if exc.status is not None and 400 <= exc.status < 500 and exc.status not in (408, 409, 425, 429):
+        return ErrorCode.UPSTREAM_REJECTED  # asking again gives the same answer
     return ErrorCode.UPSTREAM_ERROR
 
 
@@ -202,19 +204,22 @@ class ToolGateway:
                 return self.refuse(call, ErrorCode.ACTION_REFUSED)
             if refusal := self.drafts.refusal(args):
                 return self.refuse(call, ErrorCode.ACTION_REFUSED, refusal)
-            self.drafts.sent, key = True, self.drafts.idempotency_key(args)
+            key = self.drafts.idempotency_key(args)
+            self.drafts.sent = self.drafts.uncertain = True  # until .NET's answer settles it, whatever fails in between
         handler = self.local.get(spec.name)
         detail = None
         if handler is not None:
-            data, failed, detail = self._call_local(spec.name, handler, args)
+            data, failed, detail = self._call_local(handler, args)
             attempts = 1
         elif spec.endpoint.startswith("local:"):
             return self.refuse(call, ErrorCode.NOT_AVAILABLE)
         else:
             data, failed, attempts = self._call(spec, args, time_limit, started, key)
         if failed is not None:
-            if self.drafts and spec.kind == "draft" and failed in (*TRANSIENT, ErrorCode.BAD_RESULT):
-                self.drafts.uncertain = True  # .NET may have created it before the failure
+            maybe_made = failed in (*TRANSIENT, ErrorCode.BAD_RESULT)  # .NET may have created it before the failure
+            if self.drafts and spec.kind == "draft":
+                self.drafts.uncertain = maybe_made
+            if spec.kind == "draft" and maybe_made:
                 detail = f"{message(failed)}; the draft may have been created: check drafts in the app before retrying"
             out = self.refuse(call, failed, detail)
             out.attempts = attempts
@@ -255,15 +260,11 @@ class ToolGateway:
         )
 
     def _call_local(
-        self, name: str, handler: Callable[[dict[str, Any]], Any], args: dict[str, Any]
+        self, handler: Callable[[dict[str, Any]], Any], args: dict[str, Any]
     ) -> tuple[Any, ErrorCode | None, str | None]:
-        """(result, error, what to tell the model) of an in-process tool. A crash is this tool's failure, not the
-        turn's, and its text stays in here."""
-        try:
-            data = handler(args)
-        except Exception as exc:  # any bug or missing table in the service
-            log.warning("in-process tool %s failed: %s", name, type(exc).__name__)
-            return None, ErrorCode.INTERNAL, None
+        """(result, error, what to tell the model) of an in-process tool. A crash is handled like any tool's, in
+        execute_detailed."""
+        data = handler(args)
         error = data.get("error") if isinstance(data, dict) else None
         if error is None:
             return data, None, None

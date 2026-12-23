@@ -44,27 +44,12 @@ contract changed; `pyyaml` declared (already locked).
 - Ollama's `prompt_tokens` count only new tokens when the prefix is cached: token totals are a lower bound on repeats.
 - llama.cpp and vLLM still take their context size from the server.
 
-## 5. Tonight's steps (replaces Phase 3 §5)
+## 5. Running the real model
 
-From `ai/`, lid open, on AC:
+Plugged in, lid open, from `ai/` with the environment active:
 
-```bash
-caffeinate -ims ollama pull hf.co/unsloth/Qwen3.8-27B-GGUF:UD-Q3_K_XL
-# The pre-change baseline runs the old /v1 code, which needs the server setting (harmless for the new code):
-pkill -f "ollama serve"; OLLAMA_CONTEXT_LENGTH=16384 ollama serve > /tmp/ollama.log 2>&1 &
-# 1. Pre-change baseline: Phase 0 code, its own scorer, the old 12 cases (a temporary checkout)
-git worktree add /tmp/be-eval-baseline e4fab50 && cd /tmp/be-eval-baseline/ai
-uv venv -p 3.12 .venv && source .venv/bin/activate && uv sync --locked --extra dev --extra ml
-python -m eval.agent_eval --out /tmp/be-eval-before
-deactivate && cd - && git worktree remove --force /tmp/be-eval-baseline
-# 2. This branch: the model first, then the single-agent baseline on golden set v1
-source .venv/bin/activate && uv sync --locked --extra dev --extra ml
-python -m tools.models test qwen-local
-python -m eval.agent_eval --profile qwen-local --out /tmp/be-eval-v1
-python -m eval.agent_eval --cases eval/agent_cases.json --tools all --out /tmp/be-eval-legacy
-grep -c "truncating input prompt" /tmp/ollama.log; ollama ps
-# Optional, to compare other installed models on the same set:
-python -m eval.compare --profiles qwen-local,ollama:<model> --out /tmp/be-compare
-```
+    make assistant-benchmark
 
-77 cases: plan for up to an hour per model.
+It resumes the Qwen download, tests the model, then runs golden set v2 (93 cases) on the single agent and on the
+specialists and prints the verdict. Stop it any time; the same command continues. The first half is also the pending
+single-agent baseline. To compare other installed models: `python -m eval.compare --profiles qwen-local,ollama:<model>`.
