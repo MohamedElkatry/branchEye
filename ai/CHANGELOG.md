@@ -2,6 +2,23 @@
 
 Changes to `.NET`-facing contracts are recorded separately in `docs/dotnet/CONTRACTS_CHANGELOG.md`.
 
+## Assistant, unreleased (branch `feat/assistant-agents`, from `ai/main` b14d8d3; not merged, not pushed)
+
+### Phase 0: plan, decision record and baseline (23 Dec 2026, docs only; approved by Mohamed with conditions)
+- **Plan** `docs/plans/ASSISTANT_AGENTS.md` and **Phase 0 plan** `docs/plans/ASSISTANT_PHASE_0.md`: the approved
+  architecture (code router with effort tiers R/S/M/L, code orchestrator, three bounded specialists, a direct
+  single-agent path), Mohamed's conditions, gates, readiness labels (Mock Integration Ready is the most this track can
+  reach), the golden set and the single- vs multi-agent benchmark rule.
+- **ADR-0003**: why the router and orchestrator are code, why no agent framework, why multi-agent stays off until it
+  beats the single agent.
+- **Baseline** `docs/review/ASSISTANT_BASELINE.md`: 772 tests (648 passed, 124 skipped for absent data), lint and types
+  clean; the eight P0 gaps G1–G8 reproduced, with scripts and outputs in `docs/review/evidence/assistant-phase-0/`.
+  The local Qwen eval is pending (model not downloaded yet).
+- **Contracts** C-030..C-034 logged as proposed, pending .NET agreement, none built (CONTRACTS_CHANGELOG); C-034
+  (results trimmed to the user's scope) is a mandatory P0.
+- `CLAUDE.md` rule 4 and assistant rules, `ARCHITECTURE.md` §1, §7 (today vs approved; the LLM provider line now names
+  the local default), §8, §9. No runtime code changed.
+
 ## Unreleased (branch `ai/main`)
 
 ### CI: temporary pip-audit exception for CVE-2026-92786 (lightgbm 4.7.0), approved by Mohamed, 22 Dec 2026
