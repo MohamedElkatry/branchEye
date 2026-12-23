@@ -27,6 +27,16 @@ Changes to `.NET`-facing contracts are recorded separately in `docs/dotnet/CONTR
 - **Unchanged:** every other branch's points, intervals, selected model and scores on single-source tenants without
   the cases above (the existing serial = parallel equivalence tests and the full suite pass unchanged).
 
+### Final gate: the new holdout, run once (23 Dec 2026)
+- Indonesian food-and-beverage POS data (Mendeley `kcgf45y24m` v2, CC BY 4.0), approved by Mohamed as the new final
+  holdout; protocol, guard and checksums committed before the download; key frozen at the gate
+  (`0.15.0-aad028fd-89e1c05e`); one run (PUBLIC_BENCHMARK, out of time; 3 outlets, 966 rows, 10 Apr–24 Sep 2025):
+  engine as served −9.3% relative MASE against seasonal naive (CI −14.6 to −4.7); **Chronos-3 alone −9.9% against
+  the engine** (CI −14.9 to −5.0); intervals calibrated (0.819).
+- **Deviation:** origins started at the harness's 98 days of history, not the protocol's 56, so Ramadan and Eid
+  al-Fitr were not forecast; the dataset is now opened (any later use is `CONTAMINATED_REUSE`). Nothing was rerun
+  or changed because of the result. Details: `docs/plans/NEW_HOLDOUT_PROPOSAL.md`, `docs/review/PRE_LAUNCH_FINAL_REPORT.md`.
+
 ### Independent review of this branch (22 Dec 2026): 7 findings, all fixed with a test that failed before
 - **History import + live POS excluded the branch (high; F10 + F7):** completeness took the earliest `data_until`
   over every sales source, so a CSV history confirmed to June made every later day `partial` and F7 excluded the

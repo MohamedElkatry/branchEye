@@ -86,4 +86,29 @@ once to the guard's results folder. Tested on synthetic files only (`tests/test_
   (the 11 documented columns). The name list lacked `NetSales` (no space); it is added (protocol step 1 allows the
   mapping from the header). No result was written, so the single run is still unused. Target as frozen: NetSales
   (net of Tax; TotalAmount = NetSales + Tax is not used).
+- **23 Dec 2026 12:45, the single run** (key `0.15.0-aad028fd-89e1c05e`, production defaults, country ID): 3 outlets
+  (SHOP001–003, data 2 Jan–30 Sep 2025), 23 weekly origins 9 Apr–10 Sep 2025 (forecast days 10 Apr–24 Sep),
+  966 scored rows. Results folder `indonesia_fnb_holdout_0.15.0-aad028fd-89e1c05e` (git-ignored). PUBLIC_BENCHMARK,
+  out of time for the engine.
+
+  | | Rel. MASE | WAPE micro / macro | Bias | Weekly WAPE |
+  |---|---|---|---|---|
+  | Engine as served (Rule 7) | 0.907 | 16.39% / 17.49% | −0.91% | 12.33% |
+  | Seasonal naive | 1.000 | 18.13% / 19.33% | −0.71% | 10.76% |
+  | Chronos-3 alone | 0.817 | 14.74% / 15.81% | −1.81% | 10.70% |
+
+  Engine vs seasonal naive −9.3% relative MASE (95% CI −14.6 to −4.7); Chronos-3 vs the engine **−9.9%** (95% CI
+  −14.9 to −5.0); cluster bootstrap over the 12 non-overlapping origin blocks (fewer than 10 outlets), 2,000
+  resamples, computed from the saved rows after the run (the run code reported only the interval coverage CI).
+  80% intervals: coverage 0.819 (CI 0.755–0.874), calibrated. Eid al-Adha (18 rows): every method under-forecast
+  (bias −16% to −20%).
+- **Deviations, stated as they are:** (1) **origins started at 98 days of history** (the harness's
+  `MIN_HISTORY_DAYS`, the engine's backtest minimum), not the 56 this protocol states: the reused harness filters
+  earlier origins and I did not check it. So **Ramadan 1446 and Eid al-Fitr were never forecast or scored**; only
+  Eid al-Adha was. (2) Chronos-3's training-data note was not re-checked before the run; the review reports it ends
+  on 15 Jan 2025, before every forecast day here. (3) The comparison intervals were computed after the run, from
+  the saved rows, by the protocol's method. Nothing was rerun or changed because of the result.
+- **Consequence:** the files have now been read, and March was used as history for the April origins. Any later use
+  of this dataset, its Ramadan included, is `CONTAMINATED_REUSE`. Ramadan evidence still needs another separately
+  governed holdout or the first client's own data.
 
