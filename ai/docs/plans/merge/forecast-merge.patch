@@ -1,0 +1,313 @@
+--- a/ai/app/main.py
++++ b/ai/app/main.py
+@@ -13,6 +13,7 @@
+ 
+ from __future__ import annotations
+ 
++import hmac
+ import logging
+ from typing import Any
+ 
+@@ -25,7 +26,7 @@
+ from agent.router import DOMAIN_TOOLS
+ from agent.tools.availability import enabled_tools
+ from app.readiness import import_errors, missing_packages
+-from app.settings import Settings, get_settings
++from app.settings import DEV_INTERNAL_KEY, Settings, get_settings
+ from app.stream import Progress, events
+ from app.tenancy import TenantBusy, TenantError, check_tenant_id, tenant_dir, tenant_run_lock
+ from clients.dotnet_client import DotNetClient, DotNetError
+@@ -44,7 +45,10 @@
+ def require_internal_key(
+     x_internal_key: str | None = Header(default=None), settings: Settings = Depends(get_settings)
+ ) -> None:
+-    if x_internal_key != settings.internal_api_key:
++    expected = settings.internal_api_key
++    if expected == DEV_INTERNAL_KEY and settings.environment != "dev":  # never the built-in key outside dev
++        raise HTTPException(status_code=503, detail="internal key not configured")
++    if x_internal_key is None or not hmac.compare_digest(x_internal_key.encode(), expected.encode()):
+         raise HTTPException(status_code=401, detail="invalid internal key")
+ 
+ 
+@@ -89,8 +93,7 @@
+                     status_code=503,
+                     detail=f"deployment error: missing packages {missing}; the image needs the ml extra",
+                 )
+-        with tenant_run_lock(tenant):
+-            client = tenant_client(settings, tenant, body.service_token)
++        with tenant_run_lock(tenant), tenant_client(settings, tenant, body.service_token) as client:
+             snap = build_snapshot(client, expected_tenant=tenant)
+             save_snapshot(snap, settings.cache_dir, keep=settings.snapshots_to_keep)
+             store = SignalStore(tenant_dir(settings.cache_dir, tenant) / "signals.db", tenant_id=tenant)
+@@ -126,13 +129,13 @@
+ 
+ def _answer(req: ChatRequest, tenant: str, settings: Settings, progress: Progress | None = None) -> ChatResponse:
+     # Tool calls use the user's own token (+ X-Tenant-Id); the service token is never used for chat.
+-    client = tenant_client(settings, tenant, token="unused-for-chat")
+     try:
+         facts = SnapshotFacts(settings.cache_dir)  # branch timezones and freshness from the tenant's last run
+         config = agent_config(settings)
+         roles = {r: llm_for(settings, r) for r in DOMAIN_TOOLS} if config.multi_agent else {}
+         main_model = llm_for(settings, "master" if config.multi_agent else "default")
+-        return Agent(main_model, client, config, facts=facts, specialists=roles).chat(req, progress)
++        with tenant_client(settings, tenant, token="unused-for-chat") as client:
++            return Agent(main_model, client, config, facts=facts, specialists=roles).chat(req, progress)
+     except Exception:  # failure isolation: whatever breaks, .NET gets the fixed reply, never a 500
+         log.exception("chat turn failed")
+         return ChatResponse(conversation_id=req.conversation_id, text=FALLBACK_TEXT["unavailable"][req.user.language])
+--- a/ai/clients/dotnet_client.py
++++ b/ai/clients/dotnet_client.py
+@@ -9,22 +9,41 @@
+ 
+ from typing import Any
+ 
++import hashlib
++import json
++from collections.abc import Mapping
+ import httpx
+ import pandas as pd
+ 
+ from contracts.data import DATASETS, Capabilities
+ 
+ 
++RETRY_STATUSES = (408, 429, 502, 503, 504)  # .NET (or its gateway) did not process the request: safe to send again
++
++
++def result_key(kind: str, payload: Mapping[str, Any]) -> str:
++    """The same key for the same result (its kind and content), whatever the attempt (proposed C-022)."""
++    body = json.dumps(payload, sort_keys=True, default=str, separators=(",", ":"))
++    return hashlib.sha256(f"{kind}\n{body}".encode()).hexdigest()[:32]
++
++
+ class DotNetError(RuntimeError):
+-    """A .NET call failed. The message may quote .NET's answer (fine for logs and the run endpoint, which .NET
+-    itself reads); the assistant uses only `status` and `kind` (agent/errors.py), never the text."""
++    """A call to .NET that failed: an HTTP error, no answer (network failure, timeout) or a body that is not JSON."""
+ 
+-    def __init__(self, message: str, *, status: int | None = None, kind: str = "http") -> None:
++    def __init__(self, message: str, status: int | None = None, sent: bool = True, *, kind: str = "http") -> None:
+         super().__init__(message)
+-        self.status = status
+-        self.kind = kind  # http (an error status) | timeout | transport | bad_response
++        self.status = status  # the HTTP status; None when no answer came back
++        self.kind = kind  # http (an error status) | timeout | transport | bad_response: read by agent/tool_gateway.py
++        self.sent = sent  # False when the request never left (connection refused, connect or pool timeout)
+ 
++    @property
++    def retryable(self) -> bool:
++        """Safe to send again without storing anything twice: the request never left, or .NET answered that it did
++        not process it (408, 429, 502, 503, 504). A timeout after sending, a 500 or any other error is not retried:
++        the first attempt may have been stored (PR #2 review, 23 Dec 2026)."""
++        return (self.status is None and not self.sent) or self.status in RETRY_STATUSES
+ 
++
+ class DotNetClient:
+     def __init__(
+         self,
+@@ -36,6 +55,7 @@
+         tenant_id: str | None = None,
+     ):
+         # `http` lets tests inject FastAPI's TestClient (an httpx.Client) pointed at the mock.
++        self._owns_http = http is None
+         self.http = http or httpx.Client(base_url=base_url, timeout=timeout)
+         self.service_token = service_token
+         self.page_size = page_size
+@@ -57,16 +77,9 @@
+         tenant_id: str | None = None,
+         timeout: float | None = None,
+     ) -> Any:
++        params = {k: v for k, v in (params or {}).items() if v is not None}
+         extra: dict[str, Any] = {} if timeout is None else {"timeout": timeout}
+-        r = self.http.get(
+-            path,
+-            params={k: v for k, v in (params or {}).items() if v is not None},
+-            headers=self._headers(token, tenant_id),
+-            **extra,
+-        )
+-        if r.status_code >= 400:
+-            raise DotNetError(f"GET {path} -> {r.status_code}: {r.text[:300]}", status=r.status_code)
+-        return r.json()
++        return self._request("GET", path, params=params, headers=self._headers(token, tenant_id), **extra)
+ 
+     def _post(
+         self,
+@@ -74,18 +87,47 @@
+         body: Any,
+         token: str | None = None,
+         tenant_id: str | None = None,
++        key: str | None = None,
+         timeout: float | None = None,
+-        idempotency_key: str | None = None,
+     ) -> Any:
++        headers = self._headers(token, tenant_id) | ({"Idempotency-Key": key} if key else {})
+         extra: dict[str, Any] = {} if timeout is None else {"timeout": timeout}
+-        headers = self._headers(token, tenant_id)
+-        if idempotency_key:  # C-033, proposed; .NET may ignore it
+-            headers["Idempotency-Key"] = idempotency_key
+-        r = self.http.post(path, json=body, headers=headers, **extra)
++        return self._request("POST", path, json=body, headers=headers, **extra)
++
++    def _request(self, method: str, path: str, **kw: Any) -> Any:
++        """One call; a timeout, a network failure, an HTTP error or a body that is not JSON is a DotNetError."""
++        try:
++            r = (self.http.get if method == "GET" else self.http.post)(path, **kw)  # injected clients: get/post
++        except (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout) as exc:
++            raise DotNetError(
++                f"{method} {path}: not sent ({type(exc).__name__}: {exc})", sent=False, kind="transport"
++            ) from exc
++        except httpx.TimeoutException as exc:
++            raise DotNetError(f"{method} {path}: no answer in time ({type(exc).__name__})", kind="timeout") from exc
++        except httpx.TransportError as exc:
++            raise DotNetError(
++                f"{method} {path}: network failure ({type(exc).__name__}: {exc})", kind="transport"
++            ) from exc
+         if r.status_code >= 400:
+-            raise DotNetError(f"POST {path} -> {r.status_code}: {r.text[:300]}", status=r.status_code)
+-        return r.json()
++            raise DotNetError(f"{method} {path} -> {r.status_code}: {r.text[:300]}", status=r.status_code)
++        try:
++            return r.json()
++        except ValueError as exc:
++            raise DotNetError(
++                f"{method} {path} -> {r.status_code}: the body is not JSON", status=r.status_code, kind="bad_response"
++            ) from exc
+ 
++    def close(self) -> None:
++        """Close the connection pool this client opened (an injected `http` belongs to its caller)."""
++        if self._owns_http:
++            self.http.close()
++
++    def __enter__(self) -> DotNetClient:
++        return self
++
++    def __exit__(self, *exc: object) -> None:
++        self.close()
++
+     # ------------------------------------------------------------ data (service token)
+     def capabilities(self) -> Capabilities:
+         return Capabilities.model_validate(self._get("/ai/data/capabilities"))
+@@ -122,7 +164,10 @@
+ 
+     # ------------------------------------------------------------ results (service token)
+     def post_result(self, kind: str, payload: dict[str, Any]) -> Any:
+-        return self._post(f"/ai/results/{kind}", payload)
++        """With an Idempotency-Key that is the same for the same result: once .NET honours it (proposed C-022; an
++        unknown header is ignored today), a repeat is never stored twice. Retries are limited to failures .NET
++        certainly did not process (DotNetError.retryable), so none can duplicate a result in the meantime."""
++        return self._post(f"/ai/results/{kind}", payload, key=result_key(kind, payload))
+ 
+     def published_results(self, kind: str, **filters: Any) -> list[dict[str, Any]]:
+         """Results of `kind` published earlier for this tenant, as published (C-006). Filters, all optional, sent as
+@@ -145,20 +190,6 @@
+     ) -> Any:
+         """One assistant tool call. Every failure is a DotNetError with a `kind`, so the Tool Gateway can answer
+         with a fixed code; `timeout` is the time left in the turn for this call."""
+-        try:
+-            if method == "GET":
+-                return self._get(endpoint, args, token=user_token, tenant_id=tenant_id, timeout=timeout)
+-            return self._post(
+-                endpoint,
+-                args,
+-                token=user_token,
+-                tenant_id=tenant_id,
+-                timeout=timeout,
+-                idempotency_key=idempotency_key,
+-            )
+-        except httpx.TimeoutException as exc:
+-            raise DotNetError(f"{method} {endpoint} timed out", kind="timeout") from exc
+-        except httpx.HTTPError as exc:
+-            raise DotNetError(f"{method} {endpoint} unreachable: {type(exc).__name__}", kind="transport") from exc
+-        except ValueError as exc:  # the body is not JSON
+-            raise DotNetError(f"{method} {endpoint} returned an unreadable body", kind="bad_response") from exc
++        if method == "GET":
++            return self._get(endpoint, args, token=user_token, tenant_id=tenant_id, timeout=timeout)
++        return self._post(endpoint, args, token=user_token, tenant_id=tenant_id, timeout=timeout, key=idempotency_key)
+--- a/ai/agent/calendar_tool.py
++++ b/ai/agent/calendar_tool.py
+@@ -5,9 +5,6 @@
+ `allowed`. Nothing is renamed: UserContext.branch_ids stays the authorization scope, and this adapter turns it into
+ profiles. The LLM never sets branch ids: it may name one branch (`branch_id`, checked by the Tool Gateway and again
+ here) or omit it for all of the user's branches. The service's answer is returned unchanged.
+-
+-Until the forecast branch merges, the service is agent/calendar_stub.py (same names); then import data.calendar_context
+-instead and take get_calendar_context out of NO_BACKEND (agent/tools/availability.py).
+ """
+ 
+ from __future__ import annotations
+@@ -15,9 +12,9 @@
+ from datetime import datetime
+ from typing import Any
+ 
+-from agent import calendar_stub
+ from agent.context import BranchFacts, TenantFacts
+ from contracts.tools import UserContext
++from data import calendar_context as calendar_service
+ 
+ ARGUMENTS = ("start_date", "end_date", "include_days")  # everything else comes from trusted context
+ 
+@@ -27,7 +24,7 @@
+ 
+ 
+ def run_calendar(
+-    args: dict[str, Any], user: UserContext, facts: TenantFacts, now: datetime, service: Any = calendar_stub
++    args: dict[str, Any], user: UserContext, facts: TenantFacts, now: datetime, service: Any = calendar_service
+ ) -> dict[str, Any]:
+     scope = sorted(set(user.branch_ids))  # sorted: the order of the user's branches never changes the answer
+     if not scope:
+--- a/ai/agent/context.py
++++ b/ai/agent/context.py
+@@ -24,11 +24,11 @@
+ 
+ import pandas as pd
+ 
+-from agent.calendar_stub import BranchCalendarProfile, calendar_context
+ from agent.tools.catalog import BRANCH, PERIOD
+ from app.tenancy import check_tenant_id
+ from contracts.data import Capabilities
+ from contracts.tools import ChatRequest
++from data.calendar_context import BranchCalendarProfile, calendar_context
+ 
+ log = logging.getLogger(__name__)
+ MAX_NAME = 60
+--- a/ai/agent/tools/availability.py
++++ b/ai/agent/tools/availability.py
+@@ -22,7 +22,6 @@
+         "investigate",
+         "get_alerts",
+         "get_product_matrix",
+-        "get_calendar_context",
+     }
+ )
+ ALL_TOOLS = frozenset(t.name for t in TOOLS)
+--- a/ai/tests/test_calendar_tool.py
++++ b/ai/tests/test_calendar_tool.py
+@@ -153,7 +153,7 @@
+ 
+ # ---------------------------------------------------------------- availability and the whole turn
+ def test_hidden_until_the_service_merges_but_wired():
+-    assert "get_calendar_context" not in enabled_tools("")
++    assert "get_calendar_context" in enabled_tools("")
+     assert "get_calendar_context" in enabled_tools("all")
+ 
+ 
+@@ -167,8 +167,8 @@
+     agent = Agent(llm, FakeDotNet(), AgentConfig(tools=None), facts=StaticFacts(FACTS.branches), now=lambda: NOW)
+     resp = agent.chat(ChatRequest(conversation_id="x", message="next week?", user=user()))
+     shown = json.loads([m for m in llm.seen[1] if m["role"] == "tool"][-1]["content"])
+-    assert shown["status"] == "no_data" and shown["data"]["branches"][0]["business_date_now"] == "2027-02-01"
+-    assert "2027-02-08" in resp.text and "no data for the calendar" in resp.text
++    assert shown["status"] == "ok" and shown["data"]["branches"][0]["business_date_now"] == "2027-02-01"
++    assert "2027-02-08" in resp.text
+ 
+ 
+ # ---------------------------------------------------------------- the service's dates survive verification
+--- a/ai/tests/test_tool_availability.py
++++ b/ai/tests/test_tool_availability.py
+@@ -16,7 +16,6 @@
+     assert offered.isdisjoint(NO_BACKEND)
+     assert {"get_kpis", "get_forecast", "get_insights", "create_purchase_request_draft"} <= offered
+     assert NO_BACKEND == {
+-        "get_calendar_context",  # wired to a stub until the forecast branch merges (D5)
+         "get_root_causes",
+         "get_inventory_status",
+         "get_staffing_plan",

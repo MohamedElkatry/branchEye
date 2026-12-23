@@ -85,6 +85,14 @@ def test_a_topic_the_role_may_not_see_is_refused_without_a_model():
     assert (r.tier, r.refusal) == ("R", "access")
 
 
+def test_the_calendar_tool_does_not_stand_in_for_a_forecast_the_role_may_not_see(monkeypatch):
+    """Once the calendar tool is on (analytics.read), it shares the forecast's domain but not its permission."""
+    monkeypatch.setattr("tests.test_router.ENABLED", ENABLED | {"get_calendar_context"})
+    assert ask("What is the sales forecast for branch 5?", permissions=["analytics.read"]).refusal == "access"
+    calendar = ask("When is Ramadan?", permissions=["analytics.read"])
+    assert calendar.tier == "M" and calendar.tools == {"get_calendar_context"}
+
+
 @pytest.mark.parametrize(
     "message, offered",
     [

@@ -38,8 +38,6 @@ single agent is unknown until Qwen runs the benchmark; it stays off until the ru
 - A 5-case smoke run on Llama 3.2 1B proved the wiring on Ollama, nothing about quality (0 of 3 multi-domain cases
   passed in either arm).
 
-## To run once Qwen is pulled
+## To run on the real model
 
-    cd ../brancheye-ai-assistant/ai && python -m eval.benchmark --profile qwen-local
-
-It runs 93 cases twice, single agent first, so it also gives the pending single-agent baseline.
+    make assistant-benchmark

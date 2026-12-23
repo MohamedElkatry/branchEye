@@ -402,6 +402,13 @@ Each finding was reproduced by a test in `tests/test_hardening_code_review.py` t
   redone there: the run then fails, visibly, as before.
 ## Assistant, unreleased (branch `feat/assistant-agents`, from `ai/main` b14d8d3; not merged, not pushed)
 
+### Review fixes (23 Dec 2026, `docs/review/ASSISTANT_REVIEW_2026-12-23.md`)
+- Drafts: a short id is always reported; a draft .NET rejected (4xx) is "not created", not "may have been"; a crash after
+  sending still reports it; ordinary requests such as "5 لاتيه", "لـ20" and "show sales, then create ..." are recognised.
+- A user without forecast access is refused a forecast even when the calendar tool is on.
+- `make assistant-benchmark`: resumes the model download and an interrupted benchmark.
+- `docs/plans/merge/`: tested steps and patch for merging with the forecast branch.
+
 ### Phases 6, 7 and 9: files (design), streaming, handoff (23 Dec 2026)
 - `POST /internal/chat/stream` (C-036, proposed): progress events, then the checked answer; the same JSON as `/internal/chat`.
 - `BE_ASSISTANT_RESPONSE_DETAILS` (off): the C-031 fields. Off, `/internal/chat` answers exactly as before.

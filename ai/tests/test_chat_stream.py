@@ -21,6 +21,16 @@ KPI = ToolCall(id="1", name="get_kpis", arguments={"period": "this_month"})
 CALL_THEN_TAG = [LLMReply(tool_calls=[KPI]), LLMReply(text="Net sales were {{ev:1}}.")]
 
 
+class Closing(FakeDotNet):
+    """The client as the endpoint uses it, also once it closes its connections (the forecast branch adds that)."""
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return None
+
+
 def parse(body):
     out = []
     for block in body.strip().split("\n\n"):
@@ -32,7 +42,7 @@ def parse(body):
 
 @pytest.fixture
 def post(monkeypatch, tmp_path):
-    monkeypatch.setattr(main, "tenant_client", lambda *a, **k: FakeDotNet())
+    monkeypatch.setattr(main, "tenant_client", lambda *a, **k: Closing())
 
     def send(path, replies, key=KEY, tenant="t", **settings):
         monkeypatch.setattr(main, "llm_for", lambda *a, **k: ScriptedLLM(list(replies)))

@@ -1,7 +1,11 @@
 """The rule that decides whether the specialists may be turned on (plan §6.2)."""
 
+import json
+
 import pytest
 
+from clients.llm_client import LLMReply
+from eval import benchmark
 from eval.benchmark import verdict
 
 
@@ -36,3 +40,44 @@ def test_any_miss_keeps_it_off(after, reason):
 def test_a_run_without_multi_domain_cases_proves_nothing():
     only_kpi = {**run(0, 90), "results": [r for r in run(0, 90)["results"] if r["group"] == "kpi"]}
     assert not verdict(only_kpi, only_kpi, 45.0)["turn_on"]
+
+
+def test_an_interrupted_run_continues_and_a_changed_one_starts_over(tmp_path, monkeypatch, capsys):
+    asked = []
+
+    class LLM:
+        model = "scripted"
+
+        def __init__(self, stop_after):
+            self.left = stop_after
+
+        def complete(self, system, messages, tools, time_limit=None):
+            if self.left == 0:
+                raise KeyboardInterrupt
+            self.left -= 1
+            asked.append(1)
+            return LLMReply(text="No data is available.")
+
+    cases = [
+        {"id": i, "group": g, "lang": "en", "message": "Hello there", "expect_tools": [None]}
+        for i, g in (("a", "kpi"), ("b", "multi"), ("c", "multi"))
+    ]
+    path = tmp_path / "cases.json"
+    path.write_text(json.dumps({"cases": cases}), encoding="utf-8")
+
+    def go(stop_after, *more):
+        asked.clear()
+        monkeypatch.setattr(benchmark, "build_llm", lambda *a, **k: LLM(stop_after))
+        args = ["--profile", "llama-small", "--cases", str(path), "--out", str(tmp_path), "--skip-context-check"]
+        return benchmark.main([*args, *more])
+
+    with pytest.raises(KeyboardInterrupt):
+        go(2)
+    with (tmp_path / "benchmark-progress.jsonl").open("a") as f:
+        f.write('{"key": "cut')  # stopped while writing
+    assert go(-1) == 0 and len(asked) == 6 - 2
+    assert "continuing: 2 answers" in capsys.readouterr().out
+    assert go(-1) == 0 and asked == []
+    assert go(-1, "--fresh") == 0 and len(asked) == 6
+    monkeypatch.setattr(benchmark, "code_fingerprint", lambda: "changed")
+    assert go(-1) == 0 and len(asked) == 6

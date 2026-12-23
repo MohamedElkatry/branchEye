@@ -39,14 +39,18 @@ _ORDER = re.compile(
     r"(?:^|[.!,]\s*|\b(?:please|and|then|also)\s+)(?:re)?order\s+(?:me\s+)?\d"
     r"|(?<!\w)(?:و)?اطلب(?:لي|ي)?\s+\d"
 )
+# Within one clause: "show sales, then create a purchase request" is a request, "show my purchase requests" is not
+_CLAUSE = r"(?:(?!\b(?:and|then|also)\b)[^.?!,]){0,40}"
 _NOT_A_REQUEST = re.compile(
-    r"\bhow (?:do|can|to|would)\b|\b(?:don't|do not|never|without|instead of)\b"
-    r"|\b(?:did|was|were|who|when|should|show|list)\b[^.?!]{0,30}\bpurchase|\b(?:do|does) (?:i|we|it)\b"
+    r"\bhow (?:do|can|to|would)\b|\bshould (?:i|we)\b|\b(?:do|does) (?:i|we|it)\b"
+    rf"|\b(?:don't|do not|never|without|instead of)\b{_CLAUSE}\b(?:purchase|(?:re)?order)"
+    rf"|\b(?:did|was|were|who|when|show|list)\b{_CLAUSE}\bpurchase"
     r"|\b(?:my|our|the|any|all) (?:\w+ )?(?:draft|open)\b"
-    r"|(?<!\w)(?:لا|ما|متعمل|ماتعمل|بدون|بلاش) ?(?:ت|اع|انش|طلب)|\bكيف\b|(?<!\w)ازاي"
+    r"|(?<!\w)(?:لا|ما) (?:ت|اع|انش|طلب)|(?<!\w)(?:ما|م|لا)تعمل|(?<!\w)(?:بدون|بلاش)[^.?!]{0,15}طلب|\bكيف\b|(?<!\w)ازاي"
 )
 _BRANCH_NUMBER = re.compile(r"(?:\bbranch(?:es)?|فرع|فروع)\s*(?:رقم\s*)?#?\s*\d+")
-_NUMBER = re.compile(r"(?<![\w.,-])\d[\d,]*(?:\.\d+)?")  # not the 1 of MILK-1L
+# Not the 1 of MILK-1L; an Arabic letter may touch it ("لـ20"), and so may a times sign ("x20")
+_NUMBER = re.compile(r"(?<![a-z0-9_.,-])x?(\d[\d,]*(?:\.\d+)?)")
 
 
 def asks_for_draft(message: str) -> bool:
@@ -77,6 +81,11 @@ class DraftPolicy:
     @classmethod
     def of(cls, req: ChatRequest) -> DraftPolicy:
         return cls(req.message, json.dumps([req.user.tenant_id, req.user.user_id, req.conversation_id, req.message]))
+
+    def named_in(self, text: str) -> bool:
+        """Whether `text` already tells the user this draft's id. A short id ("5") could be any number in it."""
+        whole = rf"(?<![\w-]){re.escape(self.draft_id)}(?![\w-])"
+        return len(self.draft_id) >= 4 and re.search(whole, text) is not None
 
     @property
     def requested(self) -> bool:
