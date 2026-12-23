@@ -124,7 +124,7 @@ public sealed class AuthService(
 
     public async Task SendInvitationAsync(AppUser user, string companyName, CancellationToken cancellationToken)
     {
-        var link = await SetPasswordLinkAsync(user);
+        var link = await PasswordLinkAsync(user, "accept-invitation");
         await emailSender.SendAsync(EmailOf(user), $"Your BranchEye account for {companyName}", $"""
             Hello {user.FullName},
 
@@ -137,7 +137,7 @@ public sealed class AuthService(
 
     public async Task SendPasswordResetAsync(AppUser user, CancellationToken cancellationToken)
     {
-        var link = await SetPasswordLinkAsync(user);
+        var link = await PasswordLinkAsync(user, "set-password");
         await emailSender.SendAsync(EmailOf(user), "Reset your BranchEye password", $"""
             Hello {user.FullName},
 
@@ -149,14 +149,14 @@ public sealed class AuthService(
     }
 
     /// <summary>
-    /// A link to the web app's set-password page. Identity's password-reset token serves invitations
-    /// too, because a new user simply has no password yet.
+    /// A link to one of the web app's two pages for choosing a password. Identity's password-reset token
+    /// serves invitations too, because a new user simply has no password yet; only the page differs.
     /// </summary>
-    private async Task<string> SetPasswordLinkAsync(AppUser user)
+    private async Task<string> PasswordLinkAsync(AppUser user, string page)
     {
         var token = await users.GeneratePasswordResetTokenAsync(user);
         var baseUrl = options.Value.AppBaseUrl.TrimEnd('/');
-        return $"{baseUrl}/set-password?email={Uri.EscapeDataString(EmailOf(user))}&token={Uri.EscapeDataString(token)}";
+        return $"{baseUrl}/{page}?email={Uri.EscapeDataString(EmailOf(user))}&token={Uri.EscapeDataString(token)}";
     }
 
     /// <summary>Saves a sign-in: the user's last-active time and an audit log row.</summary>

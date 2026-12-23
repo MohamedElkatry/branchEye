@@ -1,4 +1,6 @@
 using System.Net;
+using System.Net.Security;
+using System.Security.Cryptography.X509Certificates;
 using MailKit;
 using MailKit.Net.Smtp;
 using MailKit.Security;
@@ -53,6 +55,15 @@ public sealed class SmtpEmailSender(IOptions<SmtpOptions> options, ILogger<SmtpE
         message.Body = new TextPart("plain") { Text = body };
 
         using var client = new SmtpClient { Timeout = TimeoutMilliseconds };
+        client.ServerCertificateValidationCallback = (_, _, chain, errors) =>
+        {
+            if (errors == SslPolicyErrors.None)
+                return true;
+            if (!OnlyRevocationIsUnknown(chain, errors))
+                return false;
+            logger.LogWarning("Couldn't check whether the certificate of {Host} was revoked; it is valid otherwise", smtp.Host);
+            return true;
+        };
         await client.ConnectAsync(smtp.Host, smtp.Port, SecurityFor(smtp), cancellationToken);
         if (smtp.Username.Length > 0)
             await client.AuthenticateAsync(smtp.Username, smtp.Password, cancellationToken);
@@ -68,6 +79,20 @@ public sealed class SmtpEmailSender(IOptions<SmtpOptions> options, ILogger<SmtpE
         {
             logger.LogDebug(e, "The mail server closed the connection early");
         }
+    }
+
+    /// <summary>
+    /// True when the certificate's one problem is that its revocation status couldn't be found out. macOS
+    /// can't find it for Gmail, whose certificate only offers a revocation list. A certificate that is
+    /// revoked, expired, untrusted or for another server is still refused.
+    /// </summary>
+    public static bool OnlyRevocationIsUnknown(X509Chain? chain, SslPolicyErrors errors)
+    {
+        const X509ChainStatusFlags unknown =
+            X509ChainStatusFlags.RevocationStatusUnknown | X509ChainStatusFlags.OfflineRevocation;
+        return errors == SslPolicyErrors.RemoteCertificateChainErrors
+            && chain is { ChainStatus.Length: > 0 }
+            && chain.ChainStatus.All(s => (s.Status & ~unknown) == X509ChainStatusFlags.NoError);
     }
 
     /// <summary>TLS always, except to a mail catcher on this machine.</summary>

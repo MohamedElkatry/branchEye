@@ -57,7 +57,7 @@ Email and password, with ASP.NET Core Identity on the `users` table. The code is
 | `POST /api/auth/logout` | Ends the session. |
 | `POST /api/auth/change-password` | `{ currentPassword, newPassword }`. Signs the user out of every other browser. |
 | `POST /api/auth/forgot-password` | `{ email }`. Emails a link to set a new password. Always answers 202, so nobody can use it to find out which emails have accounts. |
-| `POST /api/auth/reset-password` | `{ email, token, newPassword }`, from that link. Invitations use the same link and endpoint. |
+| `POST /api/auth/reset-password` | `{ email, token, newPassword }`, from that link. Invitations use the same endpoint and kind of token. |
 
 - **Session:** an HttpOnly cookie, `brancheye_session`, encrypted and signed by ASP.NET Core. It holds the user id, the company id and the user's security stamp. It ends when the browser closes or after 12 hours without a request.
 - **Company:** on each request, `CompanySession` takes the company from the cookie, sets it as the request's `TenantContext` and reloads the user. Changing or resetting the password changes the security stamp, which ends the user's sessions in every other browser.
@@ -79,7 +79,7 @@ dotnet run --project src/BranchEye.Api -- create-company --name "Demo Group" --s
 dotnet run --project src/BranchEye.Api -- invite-user --company demo --email someone@example.com --name "Someone" --role "Finance"
 ```
 
-`create-company` also creates the company's roles: its Company Admin role and the default roles (Executive, Finance, Operations, Inventory & Supply, Branch Manager). The owner is recorded as the company's contact (add `--owner-phone` to record a phone number) and becomes its first Company Admin. To make someone else the first admin, add `--admin-email` and `--admin-name`, both or neither; the owner then stays a contact only, with no login. Every user has exactly one role: give `invite-user` either `--role "<name>"` or `--admin`. In Development, each command prints an invitation email with a link: `<Auth:AppBaseUrl>/set-password?email=…&token=…`.
+`create-company` also creates the company's roles: its Company Admin role and the default roles (Executive, Finance, Operations, Inventory & Supply, Branch Manager). The owner is recorded as the company's contact (add `--owner-phone` to record a phone number) and becomes its first Company Admin. To make someone else the first admin, add `--admin-email` and `--admin-name`, both or neither; the owner then stays a contact only, with no login. Every user has exactly one role: give `invite-user` either `--role "<name>"` or `--admin`. In Development, each command prints an invitation email with a link: `<Auth:AppBaseUrl>/accept-invitation?email=…&token=…`.
 
 With the API and the web app (`npm run dev` in `frontend/`) running, open that link, set the password, and sign in.
 
@@ -88,7 +88,7 @@ With the API and the web app (`npm run dev` in `frontend/`) running, open that l
 - Call `/api/*` on the app's own origin (the Vite dev server forwards them to the API), so the browser keeps the cookie. Send JSON.
 - On load, `GET /api/auth/me`. A 401 means nobody is signed in: show the sign-in page.
 - When `mustChangePassword` is true, show only a change-password page (`POST /api/auth/change-password`). Every other `/api` endpoint answers 403 until then.
-- A `/set-password` page for invitation and reset links: read `email` and `token` from the address and send them with the new password to `POST /api/auth/reset-password`.
+- An `/accept-invitation` page for invitation links and a `/set-password` page for reset links. Both read `email` and `token` from the address and send them with the new password to `POST /api/auth/reset-password`.
 - Errors come as `{ "error": code, "message": text, "details": [...] }`. The codes: `invalid_request`, `invalid_credentials`, `locked_out`, `two_factor_unsupported`, `not_signed_in`, `wrong_password`, `password_rejected`, `invalid_link`, `password_change_required`, `forbidden`.
 - Use `permissions` from `/api/auth/me` to hide pages and buttons the user can't use. The API still checks every request.
 
