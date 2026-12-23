@@ -26,6 +26,8 @@ docker build -t brancheye-ai . && docker run --rm brancheye-ai python -m scripts
 make contracts                     # after any change in contracts/; commit docs/dotnet
 make mock   # :8001                make api   # :8000
 python -m scripts.run_metrics      # metrics vs datasets/coffee_chain consistency_check.csv
+python -m tools.models list        # assistant model profiles (config/models.yaml); also: show, test, use
+python -m eval.compare --profiles qwen-local,ollama:<model>   # golden set on several models, one leaderboard
 ```
 
 ## Rules
@@ -74,5 +76,4 @@ stand-in (`tests/synthetic_coffee_chain.py`) and only tests of the real file's o
 Assistant track (23 Dec 2026), branch `feat/assistant-agents`: Phase 0 (baseline + plan, `docs/plans/ASSISTANT_PHASE_0.md`,
 `docs/review/ASSISTANT_BASELINE.md`), Phase 1 (P0 fixes + traces), Phase 2 (evidence-first answers) and Phase 3
 (context + golden set v1 frozen; `docs/review/ASSISTANT_PHASE_1.md` to `_3.md`) done in code; the calendar tool is
-blocked on D5; the local Qwen eval has not run yet. Never edit `eval/golden/v1/`: add a new version. Before any local eval: `OLLAMA_CONTEXT_LENGTH=16384 ollama serve` and
-`python -m scripts.check_llm_context` (Ollama's /v1 ignores a per-request context size).
+blocked on D5; the local Qwen eval has not run yet. Never edit `eval/golden/v1/`: add a new version. Models are profiles (`config/models.yaml`, `docs/review/ASSISTANT_MODELS.md`): Ollama via its native API (context set per request); check a model with `python -m tools.models test <profile>` before an eval.

@@ -143,6 +143,7 @@ class Agent:
             tenant_id=req.user.tenant_id,
             conversation=conversation_hash(req.conversation_id),
             model=str(getattr(self.llm, "model", "") or ""),
+            profile=str(getattr(self.llm, "profile", "") or ""),
         )
         self.last_trace = trace
         try:

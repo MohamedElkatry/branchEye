@@ -15,8 +15,6 @@ from __future__ import annotations
 
 import hmac
 import logging
-
-from functools import lru_cache
 from typing import Any
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query
@@ -31,7 +29,8 @@ from app.runs import QueueFull, RunFailure, RunQueue
 from app.settings import DEV_INTERNAL_KEY, Settings, get_settings
 from app.tenancy import TenantBusy, TenantError, check_tenant_id, tenant_dir, tenant_run_lock
 from clients.dotnet_client import DotNetClient, DotNetError
-from clients.llm_client import LOCAL_PROVIDERS, BlockedLLM, LLMClient, get_llm
+from clients.llm_client import BlockedLLM, LLMClient
+from clients.registry import build_llm, load_registry, models_path, resolve
 from connect.orchestrator import Orchestrator, UnknownEngine, new_run_id
 from connect.signal_store import SignalStore
 from contracts import failures
@@ -201,50 +200,17 @@ def agent_config(settings: Settings) -> AgentConfig:
     )
 
 
+_CLIENTS: dict[tuple[object, ...], LLMClient] = {}  # one per profile and credentials (keeps its connections)
+
+
 def llm_for(settings: Settings) -> LLMClient:
-    """One LLM client per configuration, reused across requests (keeps its HTTP connection pool). A provider
-    outside our own infrastructure is blocked unless BE_LLM_ALLOW_EXTERNAL is set (PDPL review first)."""
-    if settings.llm_provider and settings.llm_provider not in LOCAL_PROVIDERS and not settings.llm_allow_external:
-        log.error("LLM provider %r is external and BE_LLM_ALLOW_EXTERNAL is off", settings.llm_provider)
-        return BlockedLLM(f"external LLM provider {settings.llm_provider!r} is off (BE_LLM_ALLOW_EXTERNAL=false)")
-    return _cached_llm(
-        settings.llm_provider,
-        settings.llm_model,
-        settings.llm_api_key,
-        settings.llm_timeout_s,
-        settings.llm_max_retries,
-        settings.llm_max_tokens,
-        settings.llm_effort,
-        settings.llm_fallbacks,
-        settings.llm_base_url,
-        settings.llm_think,
-    )
-
-
-@lru_cache(maxsize=4)
-def _cached_llm(
-    provider: str,
-    model: str,
-    api_key: str,
-    timeout: float,
-    max_retries: int,
-    max_tokens: int,
-    effort: str,
-    fallbacks: bool,
-    base_url: str = "",
-    think: bool = False,
-) -> LLMClient:
-    if not provider:
-        return get_llm("")
-    return get_llm(
-        provider,
-        model,
-        api_key,
-        timeout=timeout,
-        max_retries=max_retries,
-        max_tokens=max_tokens,
-        effort=effort,
-        fallbacks=fallbacks,
-        base_url=base_url,
-        think=think,
-    )
+    """The model for the assistant (config/models.yaml, BE_LLM_PROFILE), reused across requests. External models are
+    blocked unless BE_LLM_ALLOW_EXTERNAL is set."""
+    profile = resolve("default", settings, load_registry(models_path(settings)))
+    key = (profile, settings.llm_allow_external, settings.llm_api_key, settings.llm_effort, settings.llm_fallbacks)
+    llm = _CLIENTS.get(key)
+    if llm is None:
+        llm = _CLIENTS[key] = build_llm(profile, settings)
+        if isinstance(llm, BlockedLLM):
+            log.error("%s", llm.reason)
+    return llm

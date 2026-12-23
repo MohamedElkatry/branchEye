@@ -63,7 +63,8 @@ Two pulls of the 13 GB model failed (network drop at 73% on 22 Dec 23:59; lid-cl
 02:12) and Ollama restarted from zero each time (no per-part progress saved). A resumable retry was stopped on
 Mohamed's request on 23 Dec and every partial file was deleted. He pulls the model tonight.
 
-With Phases 1–3 on this branch, tonight has **two runs** (exact commands: `docs/review/ASSISTANT_PHASE_3.md` §5):
+With Phases 1–3 and the model registry on this branch, tonight has **two runs** (exact commands:
+`docs/review/ASSISTANT_MODELS.md` §5):
 (1) the **pre-change baseline**, the Phase 0 code at `e4fab50` in a temporary checkout, with the old 12 cases and its
 own scorer; (2) **this branch** on the frozen golden set v1 (and the old cases), after
 `python -m scripts.check_llm_context`: the single-agent baseline for §6.2. Both
@@ -104,7 +105,7 @@ draft). The frontend reaches the assistant only through the chat gateway (23 Apr
 | G5 | **Forecast tool ≠ engine.** Horizon 28 vs 14; `horizon_days` not applied; old runs not dropped; demo label and "AOV has no interval" not required | `catalog.py`, `targets.py`; `gateway.txt` |
 | G6 | **Eval cannot gate a release.** 0–10 always allowed, loose K-rounding, 12 cases, fake payloads unlike the real contracts, tools with no backend rewarded, no committed results | `agent_eval.py:273-279`, `:312` |
 | G7 | **No evidence or answer check at run time.** The LLM retypes every number (CLAUDE.md rule 5 forbids it); `evidence_refs` empty | `loop.py`, `contracts/tools.py` |
-| G8 | **The 16k context is not in effect.** `options.num_ctx` is ignored on Ollama's `/v1`; this Ollama's default is 4,096. A 10,823-token prompt came back as 2,050 tokens (`truncating input prompt limit=2050 prompt=10823 keep=4`): the front (system rules, tool definitions, question) goes first. Native `/api/chat` kept all of it. Fixed prompt per round = 10.2k characters (est. 2.5–3.4k tokens) | `v1-context.txt` |
+| G8 | **The 16k context is not in effect.** `options.num_ctx` is ignored on Ollama's `/v1`; this Ollama's default is 4,096. A 10,823-token prompt came back as 2,050 tokens (`truncating input prompt limit=2050 prompt=10823 keep=4`): the front (system rules, tool definitions, question) goes first. Native `/api/chat` kept all of it. Fixed prompt per round = 10.2k characters (est. 2.5–3.4k tokens) | `v1-context.txt` **Fixed in code 23 Dec** (native `/api/chat`, `docs/review/ASSISTANT_MODELS.md`) |
 
 ### P1
 
@@ -202,7 +203,7 @@ code path (the gateway refuses any `ToolSpec.kind` other than `read`/`draft`; a 
 | **5 Action policy** | tiers, explicit intent, idempotency, one draft per turn | zero unauthorized actions |
 | **6 Reports/files** | design only until a .NET file contract exists | **own gate: stop for Mohamed** |
 | **7 SSE** | progress events + the verified final answer only | same answer as JSON; deadline held |
-| **8 Models** | registry `config/models.yaml`, `python -m tools.models list|test|use`, `python -m eval.compare` on the frozen set → `eval/results/leaderboard.md` | brief's gates; any security failure rejects a model |
+| **8 Models** ✅ (brought forward, 23 Dec) | registry `config/models.yaml`, `python -m tools.models list|test|use`, `python -m eval.compare` on the frozen set → `eval/results/leaderboard.md` | brief's gates; any security failure rejects a model |
 | **9 Handoff** | .NET docs after agreement, `make contracts`, review, `docs/review/ASSISTANT_REPORT.md` | **stop** |
 
 ### 6.1 Acceptance criteria and readiness labels

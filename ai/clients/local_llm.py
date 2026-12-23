@@ -1,10 +1,7 @@
-"""Local, self-hosted LLM adapter (default provider) for the provider-agnostic `LLMClient` interface.
-
-Speaks the OpenAI-compatible Chat Completions API that every local runtime serves, so the same adapter runs:
-  - Ollama      (dev, Mac):   BE_LLM_BASE_URL=http://localhost:11434/v1   (default)
-  - llama.cpp   (dev):        BE_LLM_BASE_URL=http://localhost:8080/v1
-  - vLLM        (prod, GPU):  BE_LLM_BASE_URL=http://<host>:8000/v1
-Only `httpx` is used (no vendor SDK), and nothing leaves our own infrastructure. There is no paid fallback.
+"""Self-hosted LLM adapter for the OpenAI-compatible Chat Completions API: vLLM (production GPU) and llama.cpp.
+Ollama goes through its native API instead (clients/ollama_llm.py), because its /v1 ignores the context size.
+Also holds what both share: tool schemas, the context check and the retry loop. Only `httpx` (no vendor SDK);
+there is no paid fallback.
 
 Neutral message format (same as the agent loop and the Anthropic adapter):
   {"role": "user", "content": str}
@@ -21,6 +18,7 @@ import json
 import logging
 import re
 import time
+import uuid
 from dataclasses import dataclass
 from typing import Any
 
@@ -45,6 +43,13 @@ class ContextCheck:
     prompt_tokens: int  # what the runtime says it processed
     min_tokens: int
     sent_chars: int
+    model_max: int | None = None  # the model's own maximum context, when the runtime tells (Ollama)
+
+    def detail(self) -> str:
+        text = f"kept {self.prompt_tokens} prompt tokens (needs >= {self.min_tokens})"
+        if not self.ok and self.model_max:
+            text += f"; this model's maximum context is {self.model_max}"
+        return text
 
 
 _STOP = {"stop": "end_turn", "tool_calls": "tool_use", "length": "max_tokens", "content_filter": "refusal"}
@@ -88,8 +93,7 @@ def parse_reply(body: dict[str, Any]) -> LLMReply:
     except (KeyError, IndexError, TypeError) as exc:
         raise LLMError("the local LLM returned an unexpected response", retryable=True) from exc
     finish = choice.get("finish_reason") or ""
-    # Reasoning models may put their thinking inline; it is never shown to the user.
-    text = _THINK.sub("", msg.get("content") or "").strip()
+    text = strip_thinking(msg.get("content") or "")
     calls: list[ToolCall] = []
     for i, c in enumerate(msg.get("tool_calls") or []):
         fn = c.get("function") or {}
@@ -164,57 +168,87 @@ class LocalLLM:
         return reply
 
     def _send(self, payload: dict[str, Any], time_limit: float | None) -> dict[str, Any]:
-        """POST one chat completion; retry transient failures while the time limit allows."""
-        url = f"{self.base_url}/chat/completions"
-        end = None if time_limit is None else time.monotonic() + time_limit
-        err = LLMError("no time left for the local LLM", retryable=False)
-        for attempt in range(self.max_retries + 1):
-            per_try = self.timeout if end is None else min(self.timeout, end - time.monotonic())
-            if per_try < MIN_TRY_S:
-                raise err
-            try:
-                res = self.client.post(url, json=payload, timeout=per_try)
-            except httpx.TimeoutException as exc:
-                err = LLMError("the local LLM timed out", retryable=True)
-                err.__cause__ = exc
-            except httpx.HTTPError as exc:
-                err = LLMError(f"could not reach the local LLM at {self.base_url}", retryable=True)
-                err.__cause__ = exc
-            else:
-                if res.status_code == 200:
-                    body: dict[str, Any] = res.json()
-                    return body
-                if res.status_code == 404:
-                    raise LLMError(f"model '{self.model}' is not available on the local runtime", retryable=False)
-                err = LLMError(f"the local LLM returned an error ({res.status_code})", retryable=res.status_code >= 500)
-                log.error("local LLM error %s: %s", res.status_code, res.text[:500])
-                if not err.retryable:
-                    raise err
-            if attempt == self.max_retries:
-                raise err
-        raise AssertionError("unreachable")
+        return post_chat(
+            self.client,
+            f"{self.base_url}/chat/completions",
+            payload,
+            model=self.model,
+            base_url=self.base_url,
+            timeout=self.timeout,
+            max_retries=self.max_retries,
+            time_limit=time_limit,
+        )
 
     def check_context(self, min_tokens: int = 8192, time_limit: float | None = None) -> ContextCheck:
-        """Does the runtime keep a prompt of `min_tokens`? Sends ~1.3 × min_tokens of filler (6 characters per
-        token wanted) and reads back how many prompt tokens the runtime actually processed. A runtime that cuts the
-        prompt (Ollama's 4,096 default) reports far fewer. One long prefill: run it once after the runtime starts
-        (scripts/check_llm_context.py, the eval), not on every health check."""
-        filler = CONTEXT_FILLER * (6 * min_tokens // len(CONTEXT_FILLER) + 1)
+        """Does the runtime keep a prompt of `min_tokens`? One long prefill: run it once after the runtime starts
+        (scripts/check_llm_context.py, the eval, `python -m tools.models test`), not on every health check."""
+        system, filler = context_probe(min_tokens)
         payload: dict[str, Any] = {
             "model": self.model,
-            "messages": [
-                {"role": "system", "content": "Reply with OK."},
-                {"role": "user", "content": filler + "\nReply with OK."},
-            ],
+            "messages": [{"role": "system", "content": system}, {"role": "user", "content": filler}],
             "max_tokens": 4,
             "temperature": 0,
             "stream": False,
             "reasoning_effort": "none",
         }
         body = self._send(payload, time_limit)
-        usage = body.get("usage") or {}
-        raw = usage.get("prompt_tokens")
-        tokens = raw if isinstance(raw, int) else 0
-        return ContextCheck(
-            ok=tokens >= min_tokens, prompt_tokens=tokens, min_tokens=min_tokens, sent_chars=len(filler)
-        )
+        raw = (body.get("usage") or {}).get("prompt_tokens")
+        return context_result(raw, min_tokens, filler)
+
+
+def context_probe(min_tokens: int) -> tuple[str, str]:
+    """(system, user) for the context check: ~1.3 × min_tokens of filler (6 characters per token wanted). The system
+    line starts with a new id, so no runtime can reuse a cached prefix and report fewer tokens than it received."""
+    filler = CONTEXT_FILLER * (6 * min_tokens // len(CONTEXT_FILLER) + 1)
+    return f"Check {uuid.uuid4().hex}. Reply with OK.", filler + "\nReply with OK."
+
+
+def context_result(prompt_tokens: Any, min_tokens: int, filler: str) -> ContextCheck:
+    tokens = prompt_tokens if isinstance(prompt_tokens, int) else 0
+    return ContextCheck(ok=tokens >= min_tokens, prompt_tokens=tokens, min_tokens=min_tokens, sent_chars=len(filler))
+
+
+def post_chat(
+    client: httpx.Client,
+    url: str,
+    payload: dict[str, Any],
+    *,
+    model: str,
+    base_url: str,
+    timeout: float,
+    max_retries: int,
+    time_limit: float | None,
+) -> dict[str, Any]:
+    """POST one chat request; retry transient failures while the time limit allows."""
+    end = None if time_limit is None else time.monotonic() + time_limit
+    err = LLMError("no time left for the local LLM", retryable=False)
+    for attempt in range(max_retries + 1):
+        per_try = timeout if end is None else min(timeout, end - time.monotonic())
+        if per_try < MIN_TRY_S:
+            raise err
+        try:
+            res = client.post(url, json=payload, timeout=per_try)
+        except httpx.TimeoutException as exc:
+            err = LLMError("the local LLM timed out", retryable=True)
+            err.__cause__ = exc
+        except httpx.HTTPError as exc:
+            err = LLMError(f"could not reach the local LLM at {base_url}", retryable=True)
+            err.__cause__ = exc
+        else:
+            if res.status_code == 200:
+                body: dict[str, Any] = res.json()
+                return body
+            if res.status_code == 404:
+                raise LLMError(f"model '{model}' is not available on the local runtime", retryable=False)
+            err = LLMError(f"the local LLM returned an error ({res.status_code})", retryable=res.status_code >= 500)
+            log.error("local LLM error %s: %s", res.status_code, res.text[:500])
+            if not err.retryable:
+                raise err
+        if attempt == max_retries:
+            raise err
+    raise AssertionError("unreachable")
+
+
+def strip_thinking(text: str) -> str:
+    """Reasoning models may put their thinking inline; it is never shown to the user."""
+    return _THINK.sub("", text).strip()

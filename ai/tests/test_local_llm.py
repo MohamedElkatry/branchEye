@@ -9,6 +9,7 @@ from agent.loop import Agent
 from app.settings import Settings
 from clients.llm_client import LLMError, get_llm
 from clients.local_llm import DEFAULT_MODEL, LocalLLM, to_api_messages
+from clients.ollama_llm import OllamaLLM
 from contracts.tools import ChatRequest, UserContext
 from tests.test_agent import FakeDotNet
 
@@ -49,7 +50,8 @@ def test_local_is_the_default_provider_with_no_paid_fallback():
     s = Settings()
     assert s.llm_provider == "local" and s.llm_fallbacks is False
     llm = get_llm(s.llm_provider, s.llm_model, effort="medium", fallbacks=False)  # anthropic options ignored
-    assert isinstance(llm, LocalLLM) and llm.model == DEFAULT_MODEL and "11434" in llm.base_url
+    # Ollama goes through its native API, so the context size is set per request (G8)
+    assert isinstance(llm, OllamaLLM) and llm.model == DEFAULT_MODEL and llm.base_url.endswith(":11434")
 
 
 def test_request_has_system_tools_and_thinking_off():

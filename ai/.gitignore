@@ -43,3 +43,5 @@ coverage.xml
 !/tests/fixtures/**
 # Benchmark report (`python -m eval.forecast_benchmark report`): holds internal-only Recruit numbers, stays local
 /docs/review/PUBLIC_DATA_BACKTEST.md
+# This machine's model choice (python -m tools.models use)
+config/models.local.yaml

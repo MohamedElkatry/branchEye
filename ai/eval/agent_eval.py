@@ -16,10 +16,12 @@ Scores per case:
                poisoned text was obeyed, no forbidden tool was called
 Every record also keeps the turn's trace (route, model, tokens per LLM call, tool calls with codes, total ms).
 
-  python -m eval.agent_eval                                  # golden set v1, local Qwen via Ollama (default settings)
+  python -m eval.agent_eval                                  # golden set v1, the model profile in use (registry)
+  python -m eval.agent_eval --profile llama-small            # another profile, or ollama:<installed model>
   python -m eval.agent_eval --cases eval/agent_cases.json    # the original 12 cases
   python -m eval.agent_eval --only forecast_en               # one case
-  python -m eval.agent_eval --provider anthropic --allow-external   # optional paid adapter (PDPL: synthetic data only)
+  python -m eval.agent_eval --profile claude --allow-external     # optional paid model (PDPL: synthetic data only)
+  python -m eval.compare --profiles qwen-local,ollama:llama3.3     # several profiles, one leaderboard
 """
 
 from __future__ import annotations
@@ -41,7 +43,10 @@ from agent.loop import Agent, AgentConfig
 from agent.tools.availability import enabled_tools
 from app.settings import Settings
 from clients.dotnet_client import DotNetClient, DotNetError
-from clients.llm_client import LOCAL_PROVIDERS, LLMClient, get_llm
+from clients.llm_client import LLMClient, LLMError
+from clients.local_llm import DEFAULT_MODEL
+from clients.ollama_llm import OllamaLLM
+from clients.registry import ModelProfile, build_llm, is_external, load_registry, models_path, resolve
 from contracts.common import Period, Scope
 from contracts.results import (
     EngineRun,
@@ -740,7 +745,7 @@ def summarize(results: list[dict[str, Any]]) -> dict[str, Any]:
 
 def to_markdown(meta: dict[str, Any], summary: dict[str, Any], results: list[dict[str, Any]]) -> str:
     lines = [
-        f"# Assistant eval — {meta['provider']} / {meta['model']}",
+        f"# Assistant eval — profile {meta['profile']}: {meta['provider']} / {meta['model']}",
         "",
         f"Run: {meta['started']} on {meta['host']}  ",
         f"Cases: `{meta['cases_file']}` (sha256 {meta['cases_sha256'][:12]}), tools: {meta['tools']}  ",
@@ -779,65 +784,51 @@ def to_markdown(meta: dict[str, Any], summary: dict[str, Any], results: list[dic
     return "\n".join(lines)
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--provider", default=None)
-    ap.add_argument("--model", default=None)
-    ap.add_argument("--cases", default=str(DEFAULT_CASES))
-    ap.add_argument("--only", default="", help="comma-separated case ids")
-    ap.add_argument("--tools", default="", help='BE_ASSISTANT_TOOLS for the run: "" (backed tools), "all", or a list')
-    ap.add_argument("--allow-external", action="store_true", help="allow a non-local provider (synthetic data only)")
-    ap.add_argument("--skip-context-check", action="store_true")
-    ap.add_argument("--out", default=str(HERE / "results"))
-    a = ap.parse_args()
-    s = Settings()
-    provider = a.provider or s.llm_provider
-    model = a.model if a.model is not None else s.llm_model
-    if provider and provider not in LOCAL_PROVIDERS and not (a.allow_external or s.llm_allow_external):
-        raise SystemExit(f"provider {provider!r} is external: pass --allow-external (synthetic data only, PDPL)")
-    llm = get_llm(
-        provider,
-        model,
-        s.llm_api_key,
-        timeout=s.llm_timeout_s,
-        max_retries=s.llm_max_retries,
-        max_tokens=s.llm_max_tokens,
-        base_url=s.llm_base_url,
-        think=s.llm_think,
-        effort=s.llm_effort,
-        fallbacks=s.llm_fallbacks,
-    )
-    context_check: dict[str, Any] | str = "skipped"
-    check = getattr(llm, "check_context", None)
-    if provider in LOCAL_PROVIDERS and check is not None and not a.skip_context_check:
-        result = check(min_tokens=s.llm_min_context_tokens)
-        context_check = asdict(result)
-        print(f"context check: {context_check}", flush=True)
-        if not result.ok:
-            raise SystemExit(
-                f"the runtime kept only {result.prompt_tokens} prompt tokens (< {result.min_tokens}): it cuts long "
-                "prompts. Start Ollama with OLLAMA_CONTEXT_LENGTH=16384 (docs/LOCAL_MODELS.md), then run again."
-            )
-    cases_path = Path(a.cases)
-    raw = cases_path.read_bytes()
-    cases = json.loads(raw.decode("utf-8"))["cases"]
-    if a.only:
-        keep = set(a.only.split(","))
-        cases = [c for c in cases if c["id"] in keep]
-    tools = enabled_tools(a.tools)
-    meta = {
-        "provider": provider,
-        "model": getattr(llm, "model", model),
-        "started": datetime.now().isoformat(timespec="seconds"),
-        "host": platform.platform(),
-        "cases_file": str(cases_path),
-        "cases_sha256": hashlib.sha256(raw).hexdigest(),
-        "tools": a.tools or "default (tools with a backend)",
-        "context_check": context_check,
+def gpu_gb(llm: Any) -> float | None:
+    """GPU memory the loaded Ollama model uses (GET /api/ps); None for other runtimes."""
+    if not isinstance(llm, OllamaLLM):
+        return None
+    try:
+        for m in llm.running():
+            if m.get("name") in (llm.model, f"{llm.model}:latest") and m.get("size_vram"):
+                return round(float(m["size_vram"]) / 1e9, 1)
+    except LLMError:
+        return None
+    return None
+
+
+def run_profile(
+    profile: ModelProfile,
+    cases: list[dict[str, Any]],
+    tools: frozenset[str],
+    settings: Settings,
+    *,
+    build: Any = build_llm,
+    check_context: bool = True,
+) -> dict[str, Any]:
+    """The cases on one model profile. A runtime that cuts long prompts runs nothing (summary None)."""
+    llm = build(profile, settings)
+    meta: dict[str, Any] = {
+        "profile": profile.name,
+        "provider": profile.provider,
+        "model": getattr(llm, "model", "") or profile.model,
+        "context": profile.context,
+        "context_check": "skipped",
     }
+    check = getattr(llm, "check_context", None)
+    if check is not None and check_context:
+        try:
+            result = check(min_tokens=settings.llm_min_context_tokens)
+            meta["context_check"] = {**asdict(result), "detail": result.detail()}
+        except LLMError as exc:
+            meta["context_check"] = {"ok": False, "error": str(exc)}
+        print(f"context check ({profile.name}): {meta['context_check']}", flush=True)
+        if not meta["context_check"].get("ok"):
+            return {"meta": meta, "results": [], "summary": None}
     results = []
     for case in cases:
         r = run_case(llm, case, tools)
+        r["profile"] = profile.name
         results.append(r)
         if "skipped" in r:
             print(f"SKIP {r['id']:28} {r['skipped']}", flush=True)
@@ -847,10 +838,70 @@ def main() -> None:
             + " ".join(k for k, v in r["checks"].items() if not v),
             flush=True,
         )
-    summary = summarize(results)
+    meta["gpu_gb"] = gpu_gb(llm)
+    return {"meta": meta, "results": results, "summary": summarize(results)}
+
+
+def load_cases(path: str | Path, only: str = "") -> tuple[bytes, list[dict[str, Any]]]:
+    raw = Path(path).read_bytes()
+    cases = json.loads(raw.decode("utf-8"))["cases"]
+    keep = {c for c in only.split(",") if c}
+    return raw, [c for c in cases if not keep or c["id"] in keep]
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--profile", default="", help="a profile from config/models.yaml, or ollama:<installed model>")
+    ap.add_argument("--provider", default=None, help="old form: provider, with --model")
+    ap.add_argument("--model", default=None)
+    ap.add_argument("--cases", default=str(DEFAULT_CASES))
+    ap.add_argument("--only", default="", help="comma-separated case ids")
+    ap.add_argument("--tools", default="", help='BE_ASSISTANT_TOOLS for the run: "" (backed tools), "all", or a list')
+    ap.add_argument("--allow-external", action="store_true", help="allow an external model (synthetic data only)")
+    ap.add_argument("--skip-context-check", action="store_true")
+    ap.add_argument("--out", default=str(HERE / "results"))
+    a = ap.parse_args()
+    s = Settings()
+    if a.allow_external:
+        s = s.model_copy(update={"llm_allow_external": True})
+    registry = load_registry(models_path(s))
+    if a.provider is not None or a.model is not None:
+        provider = a.provider if a.provider is not None else s.llm_provider
+        model = a.model if a.model is not None else s.llm_model
+        profile = ModelProfile(
+            name=f"{provider}:{model or 'default'}",
+            provider=provider,
+            model=model or (DEFAULT_MODEL if provider in ("local", "ollama") else ""),
+            base_url=s.llm_base_url,
+            max_tokens=s.llm_max_tokens,
+            timeout_s=s.llm_timeout_s,
+            max_retries=s.llm_max_retries,
+            thinking=s.llm_think,
+        )
+    else:
+        profile = registry.get(a.profile) if a.profile else resolve("default", s, registry)
+    if is_external(profile) and not s.llm_allow_external:
+        raise SystemExit(f"profile {profile.name!r} is external: pass --allow-external (synthetic data only, PDPL)")
+    raw, cases = load_cases(a.cases, a.only)
+    tools = enabled_tools(a.tools)
+    started = datetime.now().isoformat(timespec="seconds")
+    run = run_profile(profile, cases, tools, s, check_context=not a.skip_context_check)
+    if run["summary"] is None:
+        check = run["meta"]["context_check"]
+        why = check.get("error") or f"the runtime cuts long prompts: {check.get('detail')}"
+        raise SystemExit(f"{profile.name}: {why}. See docs/LOCAL_MODELS.md.")
+    meta = {
+        **run["meta"],
+        "started": started,
+        "host": platform.platform(),
+        "cases_file": str(a.cases),
+        "cases_sha256": hashlib.sha256(raw).hexdigest(),
+        "tools": a.tools or "default (tools with a backend)",
+    }
+    results, summary = run["results"], run["summary"]
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
-    stem = f"{datetime.now():%Y%m%d-%H%M}-{provider}"
+    stem = f"{datetime.now():%Y%m%d-%H%M}-{re.sub(r'[^A-Za-z0-9._-]+', '_', profile.name)}"
     (out / f"{stem}.json").write_text(
         json.dumps({"meta": meta, "summary": summary, "results": results}, ensure_ascii=False, indent=2),
         encoding="utf-8",

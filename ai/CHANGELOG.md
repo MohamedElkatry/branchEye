@@ -402,6 +402,15 @@ Each finding was reproduced by a test in `tests/test_hardening_code_review.py` t
   redone there: the run then fails, visibly, as before.
 ## Assistant, unreleased (branch `feat/assistant-agents`, from `ai/main` b14d8d3; not merged, not pushed)
 
+### Models: registry and native Ollama (23 Dec 2026, Phase 8 brought forward; approved by Mohamed)
+- **Any Ollama model by name** and other runtimes as profiles (`config/models.yaml`, a choice per role);
+  `python -m tools.models list|show|test|use`; `python -m eval.compare` writes a leaderboard; `eval.agent_eval
+  --profile`; traces carry profile and model.
+- **G8 fixed in code:** Ollama's native `/api/chat` applies `num_ctx`; the context check defeats the prompt cache.
+- **External models** also blocked for public URLs and Ollama cloud models (the Phase 1 block checked only the
+  provider name). `.env.example` no longer overrides the registry. `pyyaml` declared. Report:
+  `docs/review/ASSISTANT_MODELS.md`.
+
 ### Phase 3: context and golden set v1 (23 Dec 2026; approved by Mohamed; report `docs/review/ASSISTANT_PHASE_3.md`)
 - **Context Builder** (`agent/context.py`): per branch in scope its name, city, timezone, local business date and how
   far its data goes, from the tenant's latest snapshot; unknown is left out; names are cut down and are data.
