@@ -26,7 +26,9 @@ class TurnTrace:
     conversation: str  # sha256 prefix of the conversation id
     request_id: str = field(default_factory=lambda: uuid.uuid4().hex)
     route: str = "single_agent"
-    tier: str = "M"  # R/S/M/L effort tiers arrive with the router (Phase 4); today every turn is the single agent
+    tier: str = "M"  # R/S/M/L effort tier (agent/router.py); without the router every turn is the single agent
+    route_reason: str = ""
+    sections: list[dict[str, Any]] = field(default_factory=list)  # tier L: each specialist's status and findings
     model: str = ""
     profile: str = ""  # the registry profile (config/models.yaml)
     llm_calls: list[dict[str, Any]] = field(default_factory=list)
@@ -34,7 +36,7 @@ class TurnTrace:
     error_codes: list[str] = field(default_factory=list)
     numbers_rendered: int = 0  # written by code from the model's evidence tags
     numbers_retyped: int = 0  # typed by the model, matched a field, rewritten from it
-    numbers_removed: int = 0  # no source: their sentences were removed
+    numbers_removed: int = 0  # no source: their sentences were removed (from specialists' findings too)
     segments_removed: int = 0
     snapshot_id: str = ""  # the snapshot the turn's branch facts came from
     outcome: str = ""

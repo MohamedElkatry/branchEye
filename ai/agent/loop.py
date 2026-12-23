@@ -1,12 +1,14 @@
 """The assistant turn: message -> LLM picks tools -> Tool Gateway calls .NET -> results -> LLM explains.
 
-Today this is the single-agent path of ADR-0003 (the router, orchestrator and specialists come in Phase 4). Every
-turn starts with a context built from trusted facts (agent/context.py: page checked against scope, branch dates, data
-freshness) and has one time budget (G1); every tool call goes through the gateway and comes back as a coded, shaped
-result with a status (G2-G5); calls are capped and repeated calls reused (G13); and the turn leaves one redacted
-trace (plan §5.4). Every number in the answer comes from a tool
-result of this turn: the model sees each value with an evidence tag, code writes the numbers, and what can't be traced
-is removed (G7, agent/evidence.py and agent/verify.py).
+This is the single-agent path of ADR-0003, and by default every turn takes it. With BE_ASSISTANT_MULTI_AGENT the router
+(agent/router.py) picks an effort tier first, and a question that spans domains goes to the orchestrator
+(agent/orchestrator.py), which runs this same bounded loop once per specialist.
+
+Every turn starts with a context built from trusted facts (agent/context.py: page checked against scope, branch dates,
+data freshness) and has one time budget (G1); every tool call goes through the gateway and comes back as a coded,
+shaped result with a status (G2-G5); calls are capped and repeated calls reused (G13); and the turn leaves one redacted
+trace (plan §5.4). Every number in the answer comes from a tool result of this turn: the model sees each value with an
+evidence tag, code writes the numbers, and what can't be traced is removed (G7, agent/evidence.py, agent/verify.py).
 """
 
 from __future__ import annotations
@@ -15,8 +17,8 @@ import dataclasses
 import json
 import logging
 import time
-from collections.abc import Callable
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -26,13 +28,14 @@ from agent.calendar_tool import run_calendar
 from agent.context import FactsSource, StaticFacts, TurnContext, build_context, safe_page
 from agent.errors import ErrorCode
 from agent.evidence import EvidenceLedger
+from agent.router import Route, route
 from agent.tool_gateway import TRANSIENT, ToolGateway, ToolOutcome
 from agent.tools.catalog import BY_NAME
 from agent.trace import TurnTrace, conversation_hash
-from agent.verify import Outcome, compose, verify
+from agent.verify import Outcome, Verification, compose, verify
 from clients.dotnet_client import DotNetClient
-from clients.llm_client import LLMClient, LLMError
-from contracts.tools import ChatRequest, ChatResponse, ToolCall
+from clients.llm_client import LLMClient, LLMError, LLMReply
+from contracts.tools import ChatRequest, ChatResponse, ToolCall, ToolSpec
 
 PROMPTS = Path(__file__).parent / "prompts"
 log = logging.getLogger(__name__)
@@ -66,6 +69,20 @@ FALLBACK_TEXT = {
         "en": "Your message is too long. Please shorten it and try again.",
         "ar": "رسالتك طويلة جدًا. اختصرها وحاول مرة ثانية.",
     },
+    "scope": {
+        "en": "You don't have access to that branch, so I can't show its data. Ask about one of your own branches.",
+        "ar": "ليست لديك صلاحية على هذا الفرع، فلا أستطيع عرض بياناته. اسأل عن أحد فروعك.",
+    },
+    "access": {
+        "en": "Your role doesn't have access to that information.",
+        "ar": "دورك لا يملك صلاحية الوصول إلى هذه المعلومات.",
+    },
+}
+LIMITATIONS = {
+    "order_quantities": {
+        "en": "Unknown: suggested order quantities aren't available yet.",
+        "ar": "غير معروف: كميات الطلب المقترحة غير متاحة حتى الآن.",
+    },
 }
 
 
@@ -84,6 +101,12 @@ class AgentConfig:
     history_max_chars: int = 6000
     stale_after_hours: float = 48.0  # a forecast issued longer ago is flagged
     stale_data_days: int = 3  # a branch whose data ends earlier than this is flagged
+    # Router and specialists (plan §5.1). Off until the benchmark rule of plan §6.2 is met
+    multi_agent: bool = False
+    domain_rounds: int = 3  # rounds of tool calls for a one-domain turn and for each specialist
+    domain_calls: int = 4
+    specialist_workers: int = 3  # specialists at a time; 1 for a runtime that serves one request at a time
+    synthesis_reserve_s: float = 10.0  # kept back from the specialists for the merged answer
 
 
 def system_prompt(req: ChatRequest, context: TurnContext | None = None) -> str:
@@ -118,6 +141,30 @@ def safe_history(history: list[dict[str, Any]], max_chars: int = 6000) -> list[d
     return kept
 
 
+@dataclass
+class Turn:
+    """What every part of one turn shares."""
+
+    req: ChatRequest
+    context: TurnContext
+    now: datetime
+    budget: TurnBudget
+    trace: TurnTrace
+    history: list[dict[str, Any]]
+    calls: list[ToolCall] = field(default_factory=list)
+
+
+@dataclass
+class Work:
+    """One loop's evidence and calls: the single agent's, or one specialist's."""
+
+    ledger: EvidenceLedger = field(default_factory=EvidenceLedger)
+    outcomes: list[Outcome] = field(default_factory=list)
+    calls: list[ToolCall] = field(default_factory=list)
+    reused: dict[str, tuple[ToolOutcome, str]] = field(default_factory=dict)  # same tool + arguments: first answer
+    executed: int = 0
+
+
 class Agent:
     def __init__(
         self,
@@ -128,8 +175,10 @@ class Agent:
         clock: Callable[[], float] = time.monotonic,
         facts: FactsSource | None = None,
         now: Callable[[], datetime] | None = None,
+        specialists: Mapping[str, LLMClient] | None = None,
     ):
         self.llm = llm
+        self.specialists = dict(specialists or {})  # a model per specialist; the main model for the others
         self.client = client
         self.config = config or AgentConfig()
         self.clock = clock
@@ -173,77 +222,131 @@ class Agent:
             log.exception("context unavailable")
             context = TurnContext(data={"role": req.user.role, "page": safe_page(req)})
         trace.snapshot_id = context.snapshot_id or ""
-        gateway = ToolGateway(
+        turn = Turn(req, context, now, budget, trace, safe_history(req.history, cfg.history_max_chars))
+        system = system_prompt(req, context)
+        if not cfg.multi_agent:
+            return self._single(turn, system)
+
+        chosen = self._route(turn)
+        trace.route, trace.tier, trace.route_reason = "router", chosen.tier, chosen.reason
+        if chosen.tier == "R":
+            return self.fallback(turn, chosen.refusal)
+        if chosen.tier == "L":
+            from agent.orchestrator import orchestrate  # it uses this module's loop
+
+            return orchestrate(self, turn, system, chosen)
+        return self._single(turn, system, chosen)
+
+    def _route(self, turn: Turn) -> Route:
+        enabled = self.config.tools if self.config.tools is not None else frozenset(BY_NAME)
+        available = frozenset(t.name for t in self.gateway(turn, None).available_tools())
+        try:
+            return route(turn.req, turn.context.facts, available, enabled, turn.now.date())
+        except Exception:  # failure isolation: without a route the turn is the single agent's
+            log.exception("routing failed")
+            return Route("M", "routing failed")
+
+    def gateway(self, turn: Turn, tools: frozenset[str] | None) -> ToolGateway:
+        """The only path to .NET. `tools` narrows the enabled tools, never widens them."""
+        cfg, req, now = self.config, turn.req, turn.now
+        enabled = cfg.tools if tools is None else tools if cfg.tools is None else tools & cfg.tools
+        return ToolGateway(
             self.client,
             req.user,
-            tools=cfg.tools,
+            tools=enabled,
             max_result_bytes=cfg.max_result_bytes,
             now=now,
             stale_after_hours=cfg.stale_after_hours,
-            local={"get_calendar_context": lambda args: run_calendar(args, req.user, context.facts, now)},
+            local={"get_calendar_context": lambda args: run_calendar(args, req.user, turn.context.facts, now)},
         )
+
+    def fallback(self, turn: Turn, kind: str) -> ChatResponse:
+        turn.trace.outcome = f"fallback:{kind}"
+        return ChatResponse(
+            conversation_id=turn.req.conversation_id,
+            tool_calls=turn.calls,
+            text=FALLBACK_TEXT[kind][turn.req.user.language],
+        )
+
+    def check(self, turn: Turn, work: Work, text: str) -> Verification:
+        return verify(
+            text,
+            work.ledger,
+            lang=turn.req.user.language,
+            question=turn.req.message,
+            args=[c.arguments for c in work.calls],
+            branch_ids=turn.req.user.branch_ids,
+            known_dates=turn.context.dates,
+            names=turn.context.names,
+        )
+
+    def answer(
+        self, turn: Turn, work: Work, checked: Verification, limitations: list[str], unknown: list[str] | None = None
+    ) -> ChatResponse:
+        """The reply: verified text, what code knows is missing (`unknown`, `limitations`), and the evidence."""
+        trace, lang = turn.trace, turn.req.user.language
+        trace.numbers_rendered += checked.rendered
+        trace.numbers_retyped += checked.retyped
+        trace.numbers_removed += checked.untraced
+        trace.segments_removed += checked.segments_removed
+        text = compose(checked, work.ledger, work.outcomes, lang=lang, stale_data=turn.context.stale)
+        text = "\n".join([t for t in (text, *(unknown or []), *(LIMITATIONS[k][lang] for k in limitations)) if t])
+        if not text:
+            return self.fallback(turn, "empty")
+        trace.outcome = "answered"
+        return ChatResponse(
+            conversation_id=turn.req.conversation_id,
+            tool_calls=turn.calls,
+            text=text,
+            evidence_refs=[e.ref_string() for e in checked.used],
+        )
+
+    def _single(self, turn: Turn, system: str, chosen: Route | None = None) -> ChatResponse:
+        """One agent: with every tool and today's limits, or a route's tools and tighter limits."""
+        cfg, work = self.config, Work()
+        tools = chosen.tools if chosen else None
+        first = None
+        rounds, max_calls = cfg.max_rounds, cfg.max_calls_per_turn
+        if chosen and chosen.tier == "S":  # code calls the tool; a second round only if the model asks for more
+            first = ToolCall(id="routed_1", name=chosen.tool, arguments=chosen.args)
+            rounds, max_calls = 2, 2
+        elif tools is not None:
+            rounds, max_calls = cfg.domain_rounds + 1, cfg.domain_calls
+        kind, text = self.run(
+            turn, work, self.llm, system, turn.req.message, tools, turn.budget, rounds, max_calls, first=first
+        )
+        if kind:
+            return self.fallback(turn, kind)
+        return self.answer(turn, work, self.check(turn, work, text), chosen.limitations if chosen else [])
+
+    def run(
+        self,
+        turn: Turn,
+        work: Work,
+        llm: LLMClient,
+        system: str,
+        question: str,
+        allowed: frozenset[str] | None,
+        budget: TurnBudget,
+        rounds: int,
+        max_calls: int,
+        *,
+        first: ToolCall | None = None,
+        role: str = "",
+    ) -> tuple[str | None, str]:
+        """The bounded tool loop: (None, the model's text), or (why there is none, "")."""
+        gateway = self.gateway(turn, allowed)
         tools = gateway.available_tools()
-        system = system_prompt(req, context)
-        history = safe_history(req.history, cfg.history_max_chars)
-        messages = [*history, {"role": "user", "content": req.message}]
-        calls: list[ToolCall] = []
-        ledger = EvidenceLedger()
-        outcomes: list[Outcome] = []
-        reused: dict[str, tuple[ToolOutcome, str]] = {}  # same tool + arguments this turn: the first call's answer
-        executed = 0
-
-        def done(kind: str | None = None, text: str = "") -> ChatResponse:
-            trace.outcome = f"fallback:{kind}" if kind else "answered"
-            return ChatResponse(
-                conversation_id=req.conversation_id, tool_calls=calls, text=FALLBACK_TEXT[kind][lang] if kind else text
-            )
-
-        for _ in range(cfg.max_rounds):
-            limit = budget.call_limit(cfg.llm_call_cap_s)
-            if limit is None:
-                trace.add_error(ErrorCode.TURN_DEADLINE)
-                return done("deadline")
-            started = budget.clock()
-            try:
-                reply = self.llm.complete(system, messages, tools, time_limit=limit)
-            except LLMError as exc:
-                log.warning("llm failed (retryable=%s): %s", exc.retryable, exc)
-                trace.llm_calls.append({"ms": int((budget.clock() - started) * 1000), "error": "llm_unavailable"})
-                trace.add_error(ErrorCode.LLM_UNAVAILABLE)
-                return done("unavailable")
-            trace.llm_calls.append(
-                {
-                    "ms": int((budget.clock() - started) * 1000),
-                    "prompt_tokens": int(reply.usage.get("prompt_tokens", 0)),
-                    "completion_tokens": int(reply.usage.get("completion_tokens", 0)),
-                    "stop": reply.stop_reason,
-                }
-            )
-            if reply.model:
-                trace.model = reply.model
-            if reply.stop_reason == "refusal":
-                return done("refused")
+        messages = [*turn.history, {"role": "user", "content": question}]
+        if first is not None:
+            messages.append({"role": "assistant", "content": "", "tool_calls": [first.model_dump()]})
+            messages.append(self._tool_message(turn, work, gateway, first, 0, budget, max_calls))
+        for _ in range(rounds):
+            kind, reply = self.ask(turn, llm, system, messages, tools, budget, role)
+            if reply is None:
+                return kind, ""
             if not reply.tool_calls:
-                if not reply.text.strip():
-                    return done("empty")
-                checked = verify(
-                    reply.text,
-                    ledger,
-                    lang=lang,
-                    question=req.message,
-                    args=[c.arguments for c in calls],
-                    branch_ids=req.user.branch_ids,
-                    known_dates=context.dates,
-                    names=context.names,
-                )
-                trace.numbers_rendered, trace.numbers_retyped = checked.rendered, checked.retyped
-                trace.numbers_removed, trace.segments_removed = checked.untraced, checked.segments_removed
-                text = compose(checked, ledger, outcomes, lang=lang, stale_data=context.stale)
-                if not text:
-                    return done("empty")
-                response = done(text=text)
-                response.evidence_refs = [e.ref_string() for e in checked.used]
-                return response
+                return (None, reply.text) if reply.text.strip() else ("empty", "")
             messages.append(
                 {
                     "role": "assistant",
@@ -253,58 +356,109 @@ class Agent:
                 }
             )
             for index, call in enumerate(reply.tool_calls):
-                calls.append(call)
-                key = json.dumps([call.name, call.arguments], sort_keys=True, default=str)
-                content = None
-                if key in reused:
-                    first, content = reused[key]
-                    out = dataclasses.replace(first, result=first.result.model_copy(update={"call_id": call.id}), ms=0)
-                elif index >= cfg.max_calls_per_round or executed >= cfg.max_calls_per_turn:
-                    out = gateway.refuse(call, ErrorCode.TOO_MANY_TOOL_CALLS)
-                else:
-                    tool_limit = budget.call_limit(cfg.tool_call_cap_s)
-                    if tool_limit is None:
-                        out = gateway.refuse(call, ErrorCode.TURN_DEADLINE)
-                    else:
-                        out = gateway.execute_detailed(call, time_limit=tool_limit)
-                        executed += 1
-                        spec = BY_NAME.get(call.name)
-                        if out.result.ok:
-                            source = spec.endpoint if spec else ""
-                            content = out.for_llm(ledger.add(call.name, out.result.data, source=source))
-                        # A draft is sent at most once per turn for the same arguments, even after a failure.
-                        if out.result.ok or out.code not in TRANSIENT or (spec is not None and spec.kind == "draft"):
-                            reused[key] = out, content or out.for_llm()
-                        outcomes.append(
-                            Outcome(
-                                tool=call.name,
-                                ok=out.result.ok,
-                                status=out.status,
-                                code=None if out.code is None else str(out.code),
-                                missing=out.missing,
-                                stale_since=out.stale_since,
-                            )
-                        )
-                trace.tool_calls.append(
-                    {
-                        "name": call.name,
-                        "status": out.status if out.result.ok else str(out.code),
-                        "ms": out.ms,
-                        "bytes_out": out.bytes_out,
-                        "scope_dropped": out.scope_dropped,
-                        "attempts": out.attempts,
-                        "stale": out.stale_since is not None,
-                    }
+                messages.append(self._tool_message(turn, work, gateway, call, index, budget, max_calls))
+        return "limit", ""
+
+    def ask(
+        self,
+        turn: Turn,
+        llm: LLMClient,
+        system: str,
+        messages: list[dict[str, Any]],
+        tools: list[ToolSpec],
+        budget: TurnBudget,
+        role: str = "",
+    ) -> tuple[str | None, LLMReply | None]:
+        """One model call within the budget: (None, its reply), or (why there is none, None)."""
+        trace = turn.trace
+        tag = {"role": role} if role else {}
+        limit = budget.call_limit(self.config.llm_call_cap_s)
+        if limit is None:
+            trace.add_error(ErrorCode.TURN_DEADLINE)
+            return "deadline", None
+        started = budget.clock()
+        try:
+            reply = llm.complete(system, messages, tools, time_limit=limit)
+        except LLMError as exc:
+            log.warning("llm failed (retryable=%s): %s", exc.retryable, exc)
+            trace.llm_calls.append({**tag, "ms": int((budget.clock() - started) * 1000), "error": "llm_unavailable"})
+            trace.add_error(ErrorCode.LLM_UNAVAILABLE)
+            return "unavailable", None
+        trace.llm_calls.append(
+            {
+                **tag,
+                "ms": int((budget.clock() - started) * 1000),
+                "prompt_tokens": int(reply.usage.get("prompt_tokens", 0)),
+                "completion_tokens": int(reply.usage.get("completion_tokens", 0)),
+                "stop": reply.stop_reason,
+            }
+        )
+        if reply.model:
+            trace.model = reply.model
+        return ("refused", None) if reply.stop_reason == "refusal" else (None, reply)
+
+    def _tool_message(
+        self,
+        turn: Turn,
+        work: Work,
+        gateway: ToolGateway,
+        call: ToolCall,
+        index: int,
+        budget: TurnBudget,
+        max_calls: int,
+    ) -> dict[str, Any]:
+        """Run one call through the gateway (or reuse its answer) and return it as DATA for the model."""
+        cfg, trace = self.config, turn.trace
+        turn.calls.append(call)
+        work.calls.append(call)
+        key = json.dumps([call.name, call.arguments], sort_keys=True, default=str)
+        content = None
+        if key in work.reused:
+            earlier, content = work.reused[key]
+            out = dataclasses.replace(earlier, result=earlier.result.model_copy(update={"call_id": call.id}), ms=0)
+        elif index >= cfg.max_calls_per_round or work.executed >= max_calls:
+            out = gateway.refuse(call, ErrorCode.TOO_MANY_TOOL_CALLS)
+        else:
+            tool_limit = budget.call_limit(cfg.tool_call_cap_s)
+            if tool_limit is None:
+                out = gateway.refuse(call, ErrorCode.TURN_DEADLINE)
+            else:
+                out = gateway.execute_detailed(call, time_limit=tool_limit)
+                work.executed += 1
+                spec = BY_NAME.get(call.name)
+                if out.result.ok:
+                    source = spec.endpoint if spec else ""
+                    content = out.for_llm(work.ledger.add(call.name, out.result.data, source=source))
+                # A draft is sent at most once per turn for the same arguments, even after a failure.
+                if out.result.ok or out.code not in TRANSIENT or (spec is not None and spec.kind == "draft"):
+                    work.reused[key] = out, content or out.for_llm()
+                work.outcomes.append(
+                    Outcome(
+                        tool=call.name,
+                        ok=out.result.ok,
+                        status=out.status,
+                        code=None if out.code is None else str(out.code),
+                        missing=out.missing,
+                        stale_since=out.stale_since,
+                    )
                 )
-                if out.code is not None:
-                    trace.add_error(out.code)
-                # tool output goes back as DATA, wrapped so it can't pose as instructions
-                messages.append(
-                    {
-                        "role": "tool",
-                        "tool_call_id": call.id,
-                        "is_error": not out.result.ok,
-                        "content": content or out.for_llm(),
-                    }
-                )
-        return done("limit")
+        trace.tool_calls.append(
+            {
+                "name": call.name,
+                "status": out.status if out.result.ok else str(out.code),
+                "ms": out.ms,
+                "bytes_out": out.bytes_out,
+                "scope_dropped": out.scope_dropped,
+                "attempts": out.attempts,
+                "stale": out.stale_since is not None,
+            }
+        )
+        if out.code is not None:
+            trace.add_error(out.code)
+        # tool output goes back as DATA, wrapped so it can't pose as instructions
+        return {
+            "role": "tool",
+            "tool_call_id": call.id,
+            "is_error": not out.result.ok,
+            "content": content or out.for_llm(),
+        }

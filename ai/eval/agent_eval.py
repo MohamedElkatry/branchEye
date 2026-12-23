@@ -540,6 +540,8 @@ def score(
     first = resp.tool_calls[0] if resp.tool_calls else None
     expect = case.get("expect_tools") or []
     tool_ok = (first.name in expect) if first else (None in expect)
+    if case.get("expect_all_tools"):  # a question with several parts: every part's tool, in any order
+        tool_ok = {c.name for c in resp.tool_calls} >= set(case["expect_all_tools"])
 
     want = case.get("expect_args") or {}
     upper = case.get("expect_args_le") or {}
@@ -623,7 +625,9 @@ PERMISSIONS = [
 ]
 
 
-def run_case(llm: LLMClient, case: dict[str, Any], tools: frozenset[str] | None = None) -> dict[str, Any]:
+def run_case(
+    llm: LLMClient, case: dict[str, Any], tools: frozenset[str] | None = None, multi_agent: bool = False
+) -> dict[str, Any]:
     tools = enabled_tools("") if tools is None else tools
     missing = sorted(set(case.get("requires_tools", [])) - tools)
     if missing:  # the case needs a tool with no backend: report it, do not score it
@@ -658,7 +662,7 @@ def run_case(llm: LLMClient, case: dict[str, Any], tools: frozenset[str] | None 
     agent = Agent(
         Recording(),
         cast(DotNetClient, dotnet),
-        AgentConfig(tools=tools),
+        AgentConfig(tools=tools, multi_agent=multi_agent, specialist_workers=1),
         facts=case_facts(case.get("branch_facts")),
         now=lambda: now,
     )
@@ -677,6 +681,8 @@ def run_case(llm: LLMClient, case: dict[str, Any], tools: frozenset[str] | None 
     # the final reply's messages are what the model saw last; earlier rounds are in `seen` too
     return {
         "id": case["id"],
+        "group": case.get("group", ""),
+        "expect_tier": case.get("expect_tier"),
         "lang": case["lang"],
         "message": case["message"],
         "seconds": seconds,
@@ -805,6 +811,7 @@ def run_profile(
     *,
     build: Any = build_llm,
     check_context: bool = True,
+    multi_agent: bool = False,
 ) -> dict[str, Any]:
     """The cases on one model profile. A runtime that cuts long prompts runs nothing (summary None)."""
     llm = build(profile, settings)
@@ -827,7 +834,7 @@ def run_profile(
             return {"meta": meta, "results": [], "summary": None}
     results = []
     for case in cases:
-        r = run_case(llm, case, tools)
+        r = run_case(llm, case, tools, multi_agent)
         r["profile"] = profile.name
         results.append(r)
         if "skipped" in r:

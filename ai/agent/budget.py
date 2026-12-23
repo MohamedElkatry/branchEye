@@ -35,5 +35,11 @@ class TurnBudget:
             return None
         return min(cap, usable)
 
+    def share(self, seconds: float) -> TurnBudget:
+        """A part of this budget for one specialist: never more than what is left before the reserve."""
+        return TurnBudget(
+            min(seconds, self.remaining() - self.reserve), reserve=0.0, floor=self.floor, clock=self.clock
+        )
+
     def elapsed_ms(self) -> int:
         return int((self.clock() - self.started) * 1000)

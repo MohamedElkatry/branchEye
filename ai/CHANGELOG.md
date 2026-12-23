@@ -402,11 +402,15 @@ Each finding was reproduced by a test in `tests/test_hardening_code_review.py` t
   redone there: the run then fails, visibly, as before.
 ## Assistant, unreleased (branch `feat/assistant-agents`, from `ai/main` b14d8d3; not merged, not pushed)
 
+### Phase 4: router, orchestrator, specialists (23 Dec 2026; off: `BE_ASSISTANT_MULTI_AGENT`)
+- Code routes each question to an effort tier; questions that span domains go to 2-3 bounded specialists whose findings
+  are checked before one merging call. Off, nothing changes. `docs/review/ASSISTANT_PHASE_4.md`.
+- Golden set v2 (v1 + 16 multi-domain cases) and `python -m eval.benchmark`, which applies the plan's §6.2 rule.
+
 ### Calendar tool (23 Dec 2026, D5 decided by Mohamed; hidden until the forecast branch merges)
 - `get_calendar_context`: a thin adapter from the user's branch scope to the Calendar Context Service's branch
   profiles; nothing renamed. Same output as the service on the real code of `b303152` (trial merge tree).
-- Long answers are cut to the tool limit in two stated steps (no daily rows, then branches grouped); a crash in an
-  in-process tool is one failed tool. Unannounced dates get a note unless the answer already says "expected".
+- Long answers are cut to the tool limit in two stated steps (no daily rows, then branches grouped). Unannounced dates get a note unless the answer already says "expected".
 - **Verifier fix (since Phase 2):** a comma after a number was read as part of it, so an answer opening with a date
   ("On 2023-06-30, net sales were ...") was deleted. It failed closed: no wrong number was ever shown.
   Also kept now: branch lists ("branches 3 and 5"), date ranges ("1-30 June 2023") and table cells under a "Branch" or

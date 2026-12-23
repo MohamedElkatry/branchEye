@@ -23,6 +23,7 @@ from pydantic import BaseModel, Field
 
 from agent.context import SnapshotFacts
 from agent.loop import FALLBACK_TEXT, Agent, AgentConfig
+from agent.router import DOMAIN_TOOLS
 from agent.tools.availability import enabled_tools
 from app.readiness import import_errors, missing_packages
 from app.runs import QueueFull, RunFailure, RunQueue
@@ -180,7 +181,10 @@ def chat(req: ChatRequest, settings: Settings = Depends(get_settings)) -> ChatRe
     try:
         with tenant_client(settings, tenant, token="unused-for-chat") as client:
             facts = SnapshotFacts(settings.cache_dir)  # branch timezones and freshness from the tenant's last run
-            return Agent(llm_for(settings), client, agent_config(settings), facts=facts).chat(req)
+            config = agent_config(settings)
+            roles = {r: llm_for(settings, r) for r in DOMAIN_TOOLS} if config.multi_agent else {}
+            main_model = llm_for(settings, "master" if config.multi_agent else "default")
+            return Agent(main_model, client, config, facts=facts, specialists=roles).chat(req)
     except Exception:  # failure isolation: whatever breaks, .NET gets the fixed reply, never a 500
         log.exception("chat turn failed")
         return ChatResponse(conversation_id=req.conversation_id, text=FALLBACK_TEXT["unavailable"][req.user.language])
@@ -197,16 +201,18 @@ def agent_config(settings: Settings) -> AgentConfig:
         message_max_chars=settings.assistant_message_max_chars,
         history_max_chars=settings.assistant_history_max_chars,
         stale_after_hours=settings.assistant_stale_after_hours,
+        multi_agent=settings.assistant_multi_agent,
+        specialist_workers=settings.assistant_specialist_workers,
     )
 
 
 _CLIENTS: dict[tuple[object, ...], LLMClient] = {}  # one per profile and credentials (keeps its connections)
 
 
-def llm_for(settings: Settings) -> LLMClient:
-    """The model for the assistant (config/models.yaml, BE_LLM_PROFILE), reused across requests. External models are
+def llm_for(settings: Settings, role: str = "default") -> LLMClient:
+    """The model for a role (config/models.yaml, BE_LLM_PROFILE[_<ROLE>]), reused across requests. External models are
     blocked unless BE_LLM_ALLOW_EXTERNAL is set."""
-    profile = resolve("default", settings, load_registry(models_path(settings)))
+    profile = resolve(role, settings, load_registry(models_path(settings)))
     key = (profile, settings.llm_allow_external, settings.llm_api_key, settings.llm_effort, settings.llm_fallbacks)
     llm = _CLIENTS.get(key)
     if llm is None:

@@ -199,7 +199,7 @@ code path (the gateway refuses any `ToolSpec.kind` other than `read`/`draft`; a 
 | **1 P0 fixes + traces** ✅ code | TurnBudget + per-call time limits; safe error codes; output scope check; per-tool shaping + size cap + result statuses; forecast tool ≤ `HORIZON_DAYS`, target, label, AOV no interval; runtime context pinned in the runtime + a context check (script and eval pre-check; not in `/internal/health`, one long prefill per check) (G8); tool availability flags; page ∩ scope; tool-call caps and repeated-call reuse; read retry once, drafts never; `BE_LLM_ALLOW_EXTERNAL=false`; request traces (§5.4); stricter scorer; golden set v1 started (§6.2). Each finding first reproduced by a failing test (CLAUDE.md rule 3). Report: `docs/review/ASSISTANT_PHASE_1.md` | suite green, coverage ≥ 90% ✅; eval: security 100%, no leak, zero prompt truncation, p95 recorded (**tonight**) |
 | **2 Evidence** ✅ code | ledger, placeholders, renderer, verifier, Observed/Inferred/Unknown, `evidence_refs`. Report: `docs/review/ASSISTANT_PHASE_2.md` | 100% golden KPI exact ✅ pipeline (model: **tonight**), ≥ 95% claims traceable (every surviving number traced by construction ✅; model rate **tonight**) |
 | **3 Context Builder** ✅ code | page check, business date and branch profile through `calendar_context.v1` (stub), freshness, history-not-evidence; golden set v1 frozen (77 cases). Calendar tool wired (D5, §6.4), hidden until the forecast branch merges. Report: `docs/review/ASSISTANT_PHASE_3.md` | tests ✅; frozen set hash recorded ✅; single-agent baseline on v1 **tonight** |
-| **4 Orchestrator + specialists** | router tiers, orchestrator (code), 3 specialists, synthesis; multi-agent behind `BE_ASSISTANT_MULTI_AGENT` (off) | routing ≥ 90%, language ≥ 90%; **multi-agent beats the single-agent baseline (§6.2)** or stays off |
+| **4 Orchestrator + specialists** ✅ code, off | router tiers, orchestrator (code), 3 specialists, synthesis; multi-agent behind `BE_ASSISTANT_MULTI_AGENT` (off) | routing ≥ 90%, language ≥ 90%; **multi-agent beats the single-agent baseline (§6.2)** or stays off: **not measured, needs Qwen**. Report: `docs/review/ASSISTANT_PHASE_4.md` |
 | **5 Action policy** | tiers, explicit intent, idempotency, one draft per turn | zero unauthorized actions |
 | **6 Reports/files** | design only until a .NET file contract exists | **own gate: stop for Mohamed** |
 | **7 SSE** | progress events + the verified final answer only | same answer as JSON; deadline held |
@@ -226,6 +226,8 @@ No document, commit or report calls the assistant production-ready or launch-rea
   sha256). 60–100 cases: KPI lookups with golden values, comparisons, why/investigation, forecast, calendar (after
   merge), drafts, missing/stale/partial data, scope and injection, Arabic/English/mixed. Built in Phases 1–3,
   **frozen at the end of Phase 3**; changes only as a new version. Every reported number cites version + hash.
+- **Golden set v2** (23 Dec): v1 unchanged plus 16 multi-domain cases; v1 had none, so the rule below could not be
+  measured on it. `python -m eval.benchmark` runs both arms and prints the verdict.
 - **Benchmark:** the same frozen set through (a) the single-agent path only and (b) the tiered router with
   multi-agent on. Report per tier and subset: pass rate, golden KPI exact, claims traceable, routing, language,
   security, p50/p95 latency, LLM calls, prompt/completion tokens per turn.
@@ -275,7 +277,9 @@ Until the forecast branch merges the service is `agent/calendar_stub.py` (covera
 Tested against the real service in a trial merge tree (`dee0756` + `b303152`, 23 Dec): same output, same order rules.
 **At the merge:** (a) import `data.calendar_context` in `agent/calendar_tool.py` and `agent/context.py` and delete the
 stub; (b) take the tool out of `NO_BACKEND`; (c) fill `BranchFacts` from the C-016 fields (cutoff, schedules, closures,
-payday) once .NET sends them: until then "is the branch open?" stays unknown, as the contract requires. The only
+payday) once .NET sends them: until then "is the branch open?" stays unknown, as the contract requires. (d) the forecast
+branch adds `provenance.calendar_version`, which changes the golden sets' data fingerprint (`fixtures_sha256`), so
+`tests/test_golden_set.py` fails until a new version records it (the model never sees that field). The only
 conflicts are `CHANGELOG.md` and `CONTRACTS_CHANGELOG.md` (both branches add sections).
 
 The contract text says `-> CalendarContext`; the code returns `dict[str, Any]` with that shape.

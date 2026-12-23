@@ -51,6 +51,11 @@ class Settings(BaseSettings):
     assistant_tools: str = ""  # "" = every tool with a backend; "all"; or a comma-separated list
     assistant_message_max_chars: int = 4000
     assistant_history_max_chars: int = 6000
+    # Router, orchestrator and specialists (plan Phase 4). Off until the benchmark rule in plan §6.2 is met
+    assistant_multi_agent: bool = False
+    assistant_specialist_workers: int = (
+        3  # specialists at a time; 1 when the model server handles one request at a time
+    )
     assistant_stale_after_hours: float = 48.0  # a forecast issued longer ago is flagged as possibly out of date
     snapshots_to_keep: int = 7  # per tenant; older snapshots are deleted after each run
     # POST /internal/runs answers 503 when an engine that would run lacks its packages (see app/readiness.py).
