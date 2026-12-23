@@ -8,7 +8,7 @@ Numbers inside free text (notes, names, reasons) are never evidence: that text i
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import Decimal
 from typing import Any
 
@@ -177,6 +177,17 @@ class EvidenceLedger:
         self.counts: dict[str, set[int]] = {"branch": set(), "insight": set()}  # rows shown ("3 branches")
         self.day_counts: set[int] = set()  # forecast horizons
         self.hours: set[int] = set()
+
+    def merge(self, other: EvidenceLedger) -> int:
+        """Take in another ledger's evidence; its entry N becomes N + the returned offset."""
+        offset = len(self.entries)
+        for ref, e in other.entries.items():
+            self.entries[ref + offset] = replace(e, ref=ref + offset)
+        for name in ("dates", "hijri", "expected", "identifiers", "day_counts", "hours"):
+            getattr(self, name).update(getattr(other, name))
+        for kind, seen in other.counts.items():
+            self.counts[kind] |= seen
+        return offset
 
     def add(self, tool: str, data: Any, *, source: str = "") -> Any:
         return self._walk(data, _Context(tool=tool, source=source), "", "")
