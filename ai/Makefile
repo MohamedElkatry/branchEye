@@ -1,4 +1,4 @@
-.PHONY: install mock api metrics test data contracts notebooks
+.PHONY: install mock api metrics test data contracts notebooks assistant-benchmark
 
 install:
 	uv sync --locked --extra dev --extra ml
@@ -31,3 +31,11 @@ notebooks:
 	cd notebooks && for nb in 02_patterns 03_forecast 04_anomaly 05_supplier_prices_root_cause \
 		06_inventory_recommendations 07_assistant_agent; do \
 		jupyter nbconvert --to notebook --execute --inplace --ExecutePreprocessor.timeout=1200 $$nb.ipynb || exit 1; done
+
+# The assistant on the real model (macOS, plugged in): resumes the Qwen download (about 13 GB), checks the model, then
+# runs the 93 golden cases twice and prints whether the specialists may be turned on. Safe to stop and run again.
+QWEN = hf.co/unsloth/Qwen3.8-27B-GGUF:UD-Q3_K_XL
+assistant-benchmark:
+	caffeinate -ims ollama pull $(QWEN)
+	python -m tools.models test qwen-local
+	caffeinate -ims python -m eval.benchmark --profile qwen-local

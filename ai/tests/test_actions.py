@@ -66,6 +66,11 @@ def chat(server, replies, message=ASK, lang="en", conversation="c", history=(), 
         "اعمل طلب شراء لـ ٢٠ من MILK-1L",
         "عايز أعمل طلب شراء 5 من CUPS-12",
         "اطلب 20 من MILK-1L لفرع 3",
+        "اعمل طلب شراء 5 لاتيه",  # latte is not "don't"
+        "Show branch 3's sales then create a purchase request for 5 of MILK-1L",
+        "How were sales, and create a purchase request for 5 of X-1",
+        "Create a purchase request for 5 cups without lids",
+        "Create a purchase request for 20 of MILK-1L, we don't have any left",
     ],
 )
 def test_a_plain_request_counts(message):
@@ -86,6 +91,12 @@ def test_a_plain_request_counts(message):
         "How many orders did branch 5 have?",
         "Rank branches in order 1 to 3",
         "لا تعمل طلب شراء",
+        "ماتعملش طلب شراء",
+        "بلاش طلب شراء دلوقتي",
+        "Should I create a purchase request for 20 of MILK-1L?",
+        "Did you create a purchase request?",
+        "Show me the purchase requests",
+        "Never create a purchase request without asking me",
         "ازاي اعمل طلب شراء؟",
         "كم طلب جانا الشهر الماضي؟",
         "yes",
@@ -195,3 +206,45 @@ def test_a_refused_draft_is_not_called_uncertain():
 def test_other_answers_say_nothing_about_drafts():
     resp, _ = chat(Server(), [LLMReply(text="Hello.")], "Hello")
     assert resp.text == "Hello."
+
+
+@pytest.mark.parametrize("message", ["اعمل طلب شراء لـ20 من MILK-1L", "Create a purchase request: MILK-1L x20"])
+def test_a_quantity_may_touch_a_letter(message):
+    assert DraftPolicy(message).refusal(ARGS) is None
+
+
+@pytest.mark.parametrize("made", [5, "7", "A1"])
+def test_a_short_draft_id_is_not_mistaken_for_a_number_in_the_answer(made):
+    class Short(Server):
+        def answer(self, request):
+            self.requests.append(request)
+            return httpx.Response(200, json={"draft_id": made})
+
+    resp, _ = chat(Short(), [LLMReply(tool_calls=[call()]), LLMReply(text="Done, ask me anything else.")])
+    assert f"draft was created ({made})" in resp.text
+
+
+@pytest.mark.parametrize("status", [400, 422])
+def test_a_draft_dotnet_rejected_was_not_created(status):
+    resp, _ = chat(Server(status), [LLMReply(tool_calls=[call()]), LLMReply(text="It was rejected.")])
+    assert "No purchase request draft was created." in resp.text and "may have been" not in resp.text
+
+
+def test_a_blocked_draft_nobody_asked_for_is_not_mentioned_to_the_user():
+    resp, _ = chat(Server(), [LLMReply(tool_calls=[call()]), LLMReply(text="All fine.")], "Any insights?")
+    assert resp.text == "All fine."
+
+
+def test_a_bug_after_the_draft_still_reports_it(monkeypatch):
+    def bug(*a, **k):
+        raise RuntimeError("bug")
+
+    monkeypatch.setattr("agent.loop.verify", bug)
+    resp, _ = chat(Server(), [LLMReply(tool_calls=[call()]), LLMReply(text="ok")], response_details=True)
+    assert "draft was created (PR-1)" in resp.text and resp.proposed_actions[0].id == "PR-1"
+
+
+def test_a_bug_while_the_draft_is_being_sent_leaves_it_uncertain():
+    server = Server(RuntimeError("bug in the client"))
+    resp, _ = chat(server, [LLMReply(tool_calls=[call()]), LLMReply(text="ok")])
+    assert "may have been created" in resp.text

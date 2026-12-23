@@ -2,6 +2,7 @@
 
 **Status: Mock Integration Ready in code; answer quality not measured.** No capable model has run the golden set: the
 Qwen download was stopped on Mohamed's word. Not production-ready and not launch-ready.
+Reviewed again the same night: `ASSISTANT_REVIEW_2026-12-23.md`.
 Branch `feat/assistant-agents`, local commits only, nothing pushed or merged.
 
 ## Phases
@@ -40,11 +41,10 @@ model's item code is not checked by us: .NET must reject unknown items, and the 
 
 ## To do, in order
 
-1. **Benchmark on a real model.** The partial Qwen file is kept and the pull resumes from it:
-   `caffeinate -ims ollama pull hf.co/unsloth/Qwen3.8-27B-GGUF:UD-Q3_K_XL`, then
-   `python -m eval.benchmark --profile qwen-local` (93 cases twice; writes the verdict).
+1. **Benchmark on a real model:** `make assistant-benchmark` (resumes the Qwen download, then 93 cases twice; can be
+   stopped and continued). Speed is the open risk: a 27B model on a 24 GB Mac may not answer inside the 45 s turn.
 2. **.NET agreement** on C-030..C-036. C-034 (results trimmed to the user's branches) is a release blocker.
-3. **Merge with the forecast branch**: steps in the plan §6.4 (calendar service, tool visibility, golden fingerprint, two
-   changelog conflicts). The trial merge used `b303152`; that branch has moved since, so repeat it.
+3. **Merge with the forecast branch**: `../plans/merge/README.md`, checked against `a4a8be2` (five conflicts, resolved in
+   a tested patch).
 4. Staging: contract tests against real endpoints, load test (one Ollama slot serves one request at a time).
 5. PDPL review before any external model or file upload.

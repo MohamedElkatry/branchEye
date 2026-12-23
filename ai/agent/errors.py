@@ -21,6 +21,7 @@ class ErrorCode(StrEnum):
     TOOL_UNAVAILABLE = "tool_unavailable"  # .NET unreachable
     UPSTREAM_DENIED = "upstream_denied"  # .NET answered 401/403
     UPSTREAM_ERROR = "upstream_error"  # .NET answered another error status
+    UPSTREAM_REJECTED = "upstream_rejected"  # .NET understood the request and said no (4xx): nothing was done
     BAD_RESULT = "bad_result"  # .NET answered something that is not the expected JSON
     SCOPE_VIOLATION = "scope_violation"  # the result held data of another tenant or branch
     RESULT_TOO_LARGE = "result_too_large"
@@ -48,6 +49,7 @@ MESSAGES: dict[ErrorCode, str] = {
     ErrorCode.TURN_DEADLINE: "no time left in this turn",
     ErrorCode.LLM_UNAVAILABLE: "the language model is unavailable",
     ErrorCode.INTERNAL: "internal error",
+    ErrorCode.UPSTREAM_REJECTED: "the system rejected this request; check the values asked for",
     ErrorCode.ACTION_REFUSED: "this action is not allowed",
 }
 

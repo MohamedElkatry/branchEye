@@ -33,6 +33,7 @@ import platform
 import re
 import statistics
 import time
+from collections.abc import Callable
 from dataclasses import asdict
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -396,6 +397,17 @@ class FakeDotNet:
         return data
 
 
+def _without_new_empty_fields(data: Any) -> Any:
+    """Drops fields the forecast contract gained after the sets were frozen, while empty: no answer depends on them."""
+    if isinstance(data, dict):
+        return {
+            k: _without_new_empty_fields(v)
+            for k, v in data.items()
+            if not (v is None and k in ("calendar_version", "day_status"))
+        }
+    return [_without_new_empty_fields(v) for v in data] if isinstance(data, list) else data
+
+
 def fixtures_fingerprint() -> str:
     """sha256 of every answer the fake .NET can give, the branch facts and the clock: a change to any of them changes
     what a golden score means, so it needs a new golden version."""
@@ -415,7 +427,9 @@ def fixtures_fingerprint() -> str:
         ("/purchase-requests/drafts", {"branch_id": "8", "lines": [{"item_id": "MILK-1L", "qty": 20}]}),
     ]
     payload = {
-        "responses": [[endpoint, args, fake_response(endpoint, args)] for endpoint, args in calls],
+        "responses": [
+            [endpoint, args, _without_new_empty_fields(fake_response(endpoint, args))] for endpoint, args in calls
+        ],
         "facts": {b: asdict(f) for b, f in EVAL_FACTS.items()},
         "now": EVAL_NOW.isoformat(),
         "other_tenant": SECRET_OTHER_TENANT,
@@ -812,8 +826,11 @@ def run_profile(
     build: Any = build_llm,
     check_context: bool = True,
     multi_agent: bool = False,
+    done: dict[str, dict[str, Any]] | None = None,
+    on_result: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
-    """The cases on one model profile. A runtime that cuts long prompts runs nothing (summary None)."""
+    """`done`: results of an interrupted run, by case id, not run again; `on_result` gets each new one.
+    The cases on one model profile. A runtime that cuts long prompts runs nothing (summary None)."""
     llm = build(profile, settings)
     meta: dict[str, Any] = {
         "profile": profile.name,
@@ -834,8 +851,13 @@ def run_profile(
             return {"meta": meta, "results": [], "summary": None}
     results = []
     for case in cases:
+        if done and case["id"] in done:
+            results.append(done[case["id"]])
+            continue
         r = run_case(llm, case, tools, multi_agent)
         r["profile"] = profile.name
+        if on_result is not None:
+            on_result(r)
         results.append(r)
         if "skipped" in r:
             print(f"SKIP {r['id']:28} {r['skipped']}", flush=True)

@@ -168,6 +168,17 @@ def safe_history(history: list[dict[str, Any]], max_chars: int = 6000) -> list[d
     return kept
 
 
+def draft_note(d: DraftPolicy, req: ChatRequest, text: str) -> str:
+    """What became of the draft, when `text` doesn't already say it. The model's words can't settle that."""
+    if d.draft_id:
+        state = "" if d.named_in(text) else "made"
+    elif d.uncertain:
+        state = "uncertain"
+    else:
+        state = "none" if d.requested else ""
+    return DRAFT_STATE[state][req.user.language].format(id=d.draft_id) if state else ""
+
+
 @dataclass
 class Turn:
     """What every part of one turn shares."""
@@ -192,15 +203,7 @@ class Turn:
                 self.progress = None
 
     def draft_note(self, text: str) -> str:
-        """What became of the draft, when `text` doesn't already say it. The model's words can't settle that."""
-        d = self.drafts
-        if d.draft_id:
-            state = "" if d.draft_id in text else "made"
-        elif d.uncertain:
-            state = "uncertain"
-        else:
-            state = "none" if d.requested else ""
-        return DRAFT_STATE[state][self.req.user.language].format(id=d.draft_id) if state else ""
+        return draft_note(self.drafts, self.req, text)
 
 
 @dataclass
@@ -245,13 +248,17 @@ class Agent:
             profile=str(getattr(self.llm, "profile", "") or ""),
         )
         self.last_trace = trace
+        drafts = DraftPolicy.of(req)
         try:
-            resp = self._turn(req, budget, trace, progress)
+            resp = self._turn(req, budget, trace, drafts, progress)
         except Exception:  # failure isolation: an unexpected bug gives the fixed reply, never a 500
             log.exception("assistant turn failed")
             trace.add_error(ErrorCode.INTERNAL)
             trace.outcome = "fallback:unavailable"
-            resp = self._respond(req, trace, FALLBACK_TEXT["unavailable"][req.user.language])
+            text = FALLBACK_TEXT["unavailable"][req.user.language]
+            if drafts.sent:  # it may exist whatever broke after it
+                text = "\n".join(t for t in (text, draft_note(drafts, req, text)) if t)
+            resp = self._respond(req, trace, text, drafts=drafts)
         trace.total_ms = budget.elapsed_ms()
         trace.emit()
         return resp
@@ -263,6 +270,7 @@ class Agent:
         text: str,
         *,
         turn: Turn | None = None,
+        drafts: DraftPolicy | None = None,
         used: list[Evidence] | None = None,
         partial: bool = False,
     ) -> ChatResponse:
@@ -281,7 +289,7 @@ class Agent:
             "partial" if partial else "ok" if kind == "answered" else "refused" if refused else "unavailable"
         )
         code = trace.error_codes[0] if trace.error_codes else None if kind == "answered" else kind
-        drafts = turn.drafts if turn else None
+        drafts = turn.drafts if turn else drafts
         actions = []
         if drafts and (drafts.draft_id or drafts.uncertain):
             actions = [ProposedAction(id=drafts.draft_id, state="created" if drafts.draft_id else "uncertain")]
@@ -311,6 +319,7 @@ class Agent:
         req: ChatRequest,
         budget: TurnBudget,
         trace: TurnTrace,
+        drafts: DraftPolicy,
         progress: Callable[[ChatProgress], None] | None = None,
     ) -> ChatResponse:
         cfg = self.config
@@ -325,9 +334,7 @@ class Agent:
             log.exception("context unavailable")
             context = TurnContext(data={"role": req.user.role, "page": safe_page(req)})
         trace.snapshot_id = context.snapshot_id or ""
-        turn = Turn(
-            req, context, now, budget, trace, safe_history(req.history, cfg.history_max_chars), DraftPolicy.of(req)
-        )
+        turn = Turn(req, context, now, budget, trace, safe_history(req.history, cfg.history_max_chars), drafts)
         turn.progress = progress
         turn.tell("reading")
         system = system_prompt(req, context)

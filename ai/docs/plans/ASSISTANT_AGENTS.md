@@ -276,12 +276,7 @@ structured `BranchCalendarProfile` objects and the tool argument `branch_ids` ho
 
 Until the forecast branch merges the service is `agent/calendar_stub.py` (coverage `none`) and the tool is hidden.
 Tested against the real service in a trial merge tree (`dee0756` + `b303152`, 23 Dec): same output, same order rules.
-**At the merge:** (a) import `data.calendar_context` in `agent/calendar_tool.py` and `agent/context.py` and delete the
-stub; (b) take the tool out of `NO_BACKEND`; (c) fill `BranchFacts` from the C-016 fields (cutoff, schedules, closures,
-payday) once .NET sends them: until then "is the branch open?" stays unknown, as the contract requires. (d) the forecast
-branch adds `provenance.calendar_version`, which changes the golden sets' data fingerprint (`fixtures_sha256`), so
-`tests/test_golden_set.py` fails until a new version records it (the model never sees that field). The only
-conflicts are `CHANGELOG.md` and `CONTRACTS_CHANGELOG.md` (both branches add sections).
+**At the merge:** follow `merge/README.md` (steps and a tested patch).
 
 The contract text says `-> CalendarContext`; the code returns `dict[str, Any]` with that shape.
 

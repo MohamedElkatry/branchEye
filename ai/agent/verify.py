@@ -17,6 +17,7 @@ import unicodedata
 from dataclasses import dataclass, field
 from typing import Any
 
+from agent.actions import DRAFT
 from agent.evidence import Evidence, EvidenceLedger, identifiers_in
 from agent.render import LABEL_AR, render
 
@@ -657,6 +658,8 @@ def compose(
         parts.append(TEXT["unverified"][lang])
     answered = {o.tool for o in outcomes if o.ok}
     for o in outcomes:
+        if o.tool == DRAFT and not o.ok:
+            continue  # what became of a draft is said once, by the turn (agent/loop.py draft_note)
         lines = [None if not o.ok and o.tool in answered else _gap(o, lang), _stale(o, lang)]
         parts.extend(line for line in lines if line and line not in parts)
     if stale_data and answered - {"get_calendar_context"}:  # only when this answer used the branches' data
