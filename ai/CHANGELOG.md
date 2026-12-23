@@ -2,6 +2,320 @@
 
 Changes to `.NET`-facing contracts are recorded separately in `docs/dotnet/CONTRACTS_CHANGELOG.md`.
 
+## Engine 0.15.0, unreleased (branch `fix/pre-launch-hardening`, from `ai/main` b14d8d3; pull request for review, not merged)
+
+**What changes in the output, against 0.14.0** (defaults unchanged: foundation + bias on, weekday intervals on,
+`BE_FORECAST_WORKERS=auto`, calendar and cleaning off; Rule 7 unchanged):
+- **Schema (additive, C-015):** every forecast point carries `day_status`. `model_version` reads `<model>@0.15.0`.
+  The output hash changes on every run because of these two.
+- **`config_hash` changes:** new entries `data_checks.MAX_DAYS_BEHIND`, `calendar_tables` (calendar version, F14),
+  `foundation.cross_learning` and `foundation.chronos_batch_size` (both the values 0.14.0 used implicitly).
+- **Numbers change only in these cases:** a branch with 14+ open days without usable sales before its source's
+  confirmed date, or whose source is 14+ days behind the tenant, is excluded instead of forecast into the past (F7);
+  a branch with several sales sources is complete only up to the earliest live `data_until`, a history import 14+
+  days behind having ended (F10); a day with a sale before the declared opening can now be `partial` (F12); a declared closure
+  date on a model-served branch is labelled `declared_closure` (its point was already 0); in a parallel run, a
+  branch that failed or a dead worker no longer stops the others (F1, F2); an optional target or live accuracy
+  that fails no longer discards net sales (F5, F6); a broken torch install leaves the foundation candidates out
+  instead of failing the run (F3).
+- **Branches in Kuwait, Qatar, Bahrain, Oman and Jordan** get Ramadan and Eid inputs (decision 2, F8): their
+  forecasts change (per-country numbers in the decision 2 entry below).
+- **No number changes from F9 today:** `data/calendars/sa_overrides.csv` holds only the observed 1447 starts, which
+  equal Umm al-Qura (entered 23 Dec 2026, below), so Egyptian and Emirati branches got no different date before or after. What changes is what happens once an operator
+  enters a Saudi announcement: before, it also moved Egyptian and Emirati calendar inputs (the pooled model takes the
+  calendar whatever `BE_FORECAST_CALENDAR` says); now it moves Saudi branches only. That row now also changes the
+  config hash (F14).
+- **Unchanged:** every other branch's points, intervals, selected model and scores on single-source tenants without
+  the cases above (the existing serial = parallel equivalence tests and the full suite pass unchanged).
+
+### PR #2 review (Graphify, 12 findings) and service hardening (23 Dec 2026), each fixed with a failing test first
+Tests: `tests/test_pr2_review.py` (the review), `tests/test_service_hardening.py` (the service). No production
+forecast number changes: the Sandwich development benchmark rerun on this code matches 0.14.0 at production defaults
+row for row (3,360 rows: points, bounds, served models), and synthetic 126/126 and demo 42/42 are identical. Full
+suite 903 passed, 22 skipped, 0 failed (95.72%).
+- **The holdout result stands:** the review warned that amounts like "Rp 1.500,00" would be misread. All 53,820 net
+  sales in the approved holdout file are plain decimals (checked read-only on the saved file; the parser matches a
+  plain float conversion on every row), so the −9.3% / −9.9% results were computed on correct amounts.
+- **Calendar Context Service:** the latest known version of a custom event now decides where it applies (a version
+  that drops a branch removes it there); a cancelled event stays listed but is never active on its days.
+- **Weekly closures (switch off):** a date's one-offs apply in the order they were declared, never in row order; an
+  `open` exception reopens a scheduled closure only from its declaration (`Closure.revoked_on`), so a backtest from
+  before still sees it.
+- **Promotions (switch off):** inputs cover only the requested days, not every day between the first and the last.
+- **Holdout tools (eval):** amounts must be plain numbers (an accounting "(500)" is −500); anything else stops the run
+  instead of being misread or counted as 0. The single-run marker is created atomically before the verification
+  (an overlapping second call is refused; a failed verification leaves the run unused).
+- **Interval diagnostics:** a closure comes only from the declared status, never from a 0 forecast alone; bootstrap
+  blocks are cut by target day (blocks of origins 14 days apart overlapped by 7 days); a `|` in a group name no longer
+  breaks a table. Recomputed: Sandwich sandwich-2 0.647 (0.544–0.765, was 0.518–0.771), every ten-store interval
+  unchanged; holdout coverage 0.819 (0.756–0.874) and its comparisons (`docs/plans/NEW_HOLDOUT_PROPOSAL.md`).
+- **CI:** the foundation test stubs chronos and tirex2 so only the torch import decides (it failed on CI, which has
+  no foundation extra); the test job's limit is 35 minutes (3.11 was cancelled at 20) and lists the 25 slowest tests.
+- **The internal key:** the built-in dev key is refused unless `BE_ENVIRONMENT=dev`; the image sets
+  `BE_ENVIRONMENT=prod`, where the service does not start without a real key; keys are compared in constant time.
+  The CI container smoke tests run with `BE_ENVIRONMENT=dev`; the health check runs in production mode with a
+  random key.
+- **Publication:** a result that gets no answer or a 5xx from .NET is retried with backoff (1, 2, 4 s); one that still
+  fails is recorded (`RunReport.unpublished`, a warning, outcome `partial`) and the other engines go on, where one
+  failure used to stop the run.
+- **The .NET client:** a timeout, a network failure, an HTTP error or a body that is not JSON is a `DotNetError` with
+  its status; the client closes the connection pool it opened (the run and chat endpoints use it as a context
+  manager).
+- **Graphify's second review (71b7fbf), fixed:** a retry could store a result twice (a timeout after .NET stored it):
+  only failures .NET certainly did not process are retried now (never sent, 408, 429, 503; 429 and 408 were
+  treated as permanent before), and every result POST carries an `Idempotency-Key` (proposed C-022; the mock honours
+  it). The image smoke tests run in production mode with a random key, as shipped. The cgroup reads are bounded.
+
+### In-session code review (high) and security review (23 Dec 2026): 10 findings, all fixed with a failing test
+Each finding was reproduced by a test in `tests/test_hardening_code_review.py` that failed before its fix.
+- **F7 measured from the wrong day (1):** "behind" used the trained cutoff, which counts declared closed days as known,
+  so a branch with a declared closed weekday that stopped selling 40 days ago was still forecast. Now 14 **open** days
+  from the last day with **known sales** (usable, or set aside by the cleaning: a lasting drop still trades); declared
+  closures never count either way (a renovation is not a stopped branch).
+- **A stalled source was never flagged (2):** with the source's own `data_until` 40 days old, "behind" came out 0 and
+  the branch was forecast into the past. Now a source 14+ days behind the tenant's present is excluded with the
+  reason. The tenant's present (`data_checks.tenant_until`, set once per run on `BranchMeta.tenant_until`) is the
+  latest last-sold day over the branches, each capped at its source's `data_until` and at the day after the snapshot
+  was taken.
+- **One future-dated line made every unconfirmed branch `stale` (5):** the unconfirmed check now measures against
+  the same tenant's present, so a line dated after the snapshot was taken moves nothing.
+- **A lagging live source was treated as ended (6):** only a history import (`kind: "file"`) 14+ days behind has
+  ended; a live source that lags holds completeness back (run warning names it).
+- **Weekly closures crashed on an empty date (3)** (switch off): pandas' NaT is now empty; the per-version work stays
+  inside its `try`; a closure with an empty `declared_on` is kept, known only from its own date.
+- **A confirmed Ramadan record carried an estimated end (4):** a `confirmed` event now needs every date it spans
+  announced (Ramadan and its last ten nights also need 1 Shawwal); until then the expected record stays.
+- **Promotions read 0 where nothing is known (7)** (switch off): no contract declares promotions complete yet, so a
+  horizon day without one is unknown (NaN), never 0 (CLAUDE.md rule 6).
+- **Interval diagnostics left out every 0 forecast as closed (8):** with `day_status` or `method` present, only a
+  declared closure is `closed`; a 0 on a day that sold is a miss.
+- **The holdout guard took effect only once results were written (9):** opening now leaves a `.started` marker; a
+  failed run cannot try again.
+- **The calendar tool let a second tenant raise (10):** it returns `tenant_mismatch`, naming no other tenant's id.
+- **Numbers:** change only for the F7 and F10 cases above (stale branches and sources, lagging live sources);
+  numeric parity with 0.14.0 rerun after the fixes: synthetic 9-branch tenant 126/126 and demo tenant 42/42 points
+  identical, same served models and statuses (foundation off).
+- **Security review:** no high- or medium-severity vulnerability in the PR's 58 files (calendar tool scoping, the
+  spawn pool's pickled state, Chronos-3 batches within one tenant, cgroup parsing, file reads); its one hygiene note
+  (a research-only Rossmann figure in `docs/handoff/PROMOTIONS.md`) is fixed. Note for the assistant wiring:
+  `TOOL_SCHEMA` declares `branch_ids`, which the gateway reserves; pass the user's scoped branches as `allowed`.
+
+### After the gate, at Mohamed's request (23 Dec 2026; nothing here is based on the holdout result)
+- **Observed Saudi 1447 month starts entered** in `data/calendars/sa_overrides.csv`, each with its official source
+  (Supreme Court determination, published by SPA): 1 Ramadan **18 Feb 2026** (Royal Court statement,
+  spa.gov.sa/en/N2516805); 1 Shawwal **20 Mar 2026** (crescent not sighted on 29 Ramadan, so Ramadan had 30 days;
+  spa.gov.sa/en/N2541040); 1 Dhu al-Hijjah **18 May 2026** (Arafat 26 May; spa.gov.sa/en/N2587986). The pages show no
+  announcement time, so each row uses the end of the announcement day (Riyadh), the conservative choice. All three
+  equal Umm al-Qura: **no forecast or anomaly input changes** (verified: the calendar frame differs only in its
+  `status` and `source` columns on those 88 days, and neither the forecast's calendar features nor the anomaly engine
+  read them). The Calendar Context Service now returns those days as `confirmed` (observed) with the source, beside
+  the `expected` (calculated) records it always keeps, and the 1447 maintenance warnings are gone. The calendar
+  version is part of the config hash, so the engine key moves from `0.15.0-aad028fd-89e1c05e` (frozen for the
+  holdout) to `0.15.0-a99a0923-89e1c05e`; the holdout's numbers still describe this engine because no input moved.
+- **Hourly forecasting is unsupported in 0.15.0** (review finding F11, not fixed): with the production calendar
+  setting the hourly split has no Ramadan or Eid day classes; it stays off, unpublished and unused. Conditions for
+  supporting it: `docs/FORECAST_ENGINE.md` (hourly split).
+- **macOS crash investigated** (development machines only; not fixed in code): torch and LightGBM in one process
+  hang or segfault on macOS because three copies of the LLVM OpenMP runtime load together. Workaround (one runtime,
+  every reproduction passes) and the evidence that Linux is not affected: `docs/FORECAST_ENGINE.md`, install and
+  deployment.
+
+### Final gate: the new holdout, run once (23 Dec 2026)
+- Indonesian food-and-beverage POS data (Mendeley `kcgf45y24m` v2, CC BY 4.0), approved by Mohamed as the new final
+  holdout; protocol, guard and checksums committed before the download; key frozen at the gate
+  (`0.15.0-aad028fd-89e1c05e`); one run (PUBLIC_BENCHMARK, out of time; 3 outlets, 966 rows, 10 Apr–24 Sep 2025):
+  engine as served −9.3% relative MASE against seasonal naive (CI −14.6 to −4.7); **Chronos-3 alone −9.9% against
+  the engine** (CI −14.9 to −5.0); intervals calibrated (0.819).
+- **Deviation:** origins started at the harness's 98 days of history, not the protocol's 56, so Ramadan and Eid
+  al-Fitr were not forecast; the dataset is now opened (any later use is `CONTAMINATED_REUSE`). Nothing was rerun
+  or changed because of the result. Details: `docs/plans/NEW_HOLDOUT_PROPOSAL.md`, `docs/review/PRE_LAUNCH_FINAL_REPORT.md`.
+
+### Independent review of this branch (22 Dec 2026): 7 findings, all fixed with a test that failed before
+- **History import + live POS excluded the branch (high; F10 + F7):** completeness took the earliest `data_until`
+  over every sales source, so a CSV history confirmed to June made every later day `partial` and F7 excluded the
+  branch. Now only LIVE sources count: a source more than `MAX_SOURCE_LAG_DAYS` (14) behind the most advanced has
+  ended and owes no later day. Two live sources with normal lag still give the earliest date (F10 kept).
+- **One future-dated line skipped the whole tenant (high; F7):** the snapshot's last day is the latest line of any
+  branch, so one line dated 30 days ahead put every branch "30 days behind". F7 now excludes only when the source
+  confirms completeness, measured against its own `data_until`; unconfirmed, it is `stale` with a warning (as the gap
+  rule). A branch that stopped selling is still excluded when its source confirms the days.
+- **A source without `data_until` switched off the partial-day protection (medium; F10):** it is now left out: it
+  neither confirms nor holds back completeness. Both kinds of left-out source are named in the run's warnings.
+- **Schedule versions were added up, never superseded (switch off):** each date now follows the latest-published
+  version covering it, as the Calendar Context Service does.
+- **Publication times read in their own UTC offset (switch off):** closures and promotions now use the branch's
+  business date (its zone); promotions are known to the end of the snapshot's last day in that zone.
+- **The Hijri country policy was missing from the config hash with the calendar switch off:** `calendar_policy`
+  added (the pooled model uses it whatever the switch says).
+- **A test claimed three years and checked one quarter:** the calendar parity test now covers 2025–2027 (1,095 days)
+  with an announced month.
+- Tests: `tests/test_hardening_review_fixes.py` (5), `tests/test_forecast_day_states.py` (3 rewritten, 1 new); all 8
+  fail on 6a11cc9. The reviewer's reproduction scripts give the corrected outcomes.
+
+### Decision 2 (Mohamed, 22 Dec 2026): the forecast's calendar inputs follow the Calendar Context Service; F8 fixed
+- `calendar_features.HIJRI_COUNTRIES` and the announcements that apply now come from `data/calendar_context.py`:
+  Saudi Arabia official, Egypt, the UAE, **Kuwait, Qatar, Bahrain, Oman and Jordan** on the unverified Umm al-Qura
+  fallback. The last five got no Ramadan or Eid in the forecast before (F8). A parity test shows the forecast's
+  Ramadan and Eid days equal the service's event days for all eight countries over 2025–2027.
+- **Numbers change** for branches in KW, QA, BH, OM and JO: the pooled LightGBM (on by default) gains their Ramadan and
+  Eid inputs, and so do the per-branch models when `BE_FORECAST_CALENDAR=1`. Saudi Arabia, Egypt and the UAE keep the
+  same inputs (same table, same announcements). Per-country before/after: next entry.
+- An announcement written without a UTC offset is read as Riyadh time (it stopped every forecast with an error in
+  the first service version; the date-only reader before accepted it).
+- Tests: `tests/test_calendar_context.py` (+10: the 8-country parity, a country outside the policy, the offset rule).
+
+### Tasks 10 and 11: planned promotions and weekly schedules, AI side, switches OFF (C-017, C-018)
+- `engines/forecast/schedules.py` (`BE_FORECAST_WEEKLY_CLOSURES=0`): reads the proposed `schedules` and `closures`
+  tables and turns every scheduled closed weekday, and every one-off closure, into a DATED declared closure from
+  its effective date, declared at its publication: the engine's existing point-in-time closure rules then apply
+  (a backtest before the publication never sees it; the forecast day says `declared_closed`). An `open` exception
+  removes that day's closure; a cancelled one-off removes nothing. Invalid rows are dropped with a warning.
+- `engines/forecast/promotions.py` (`BE_FORECAST_PROMOTIONS=0`): validates promotion versions, keeps per promotion the
+  latest version published by the origin (a cancellation removes it), never uses a backfilled promotion for its own
+  days, and gives daily known-future inputs; without the data the answer is unknown, never "no promotion". Even on,
+  **no model uses them yet** (in-process `data["promotions"]` only): that needs promotion data to evaluate.
+- Off: numerically identical output even when the snapshot carries the tables (same output hash and config hash,
+  test). On: the switch enters the config hash.
+- **Reproduction of the review's weekly inflation (SYNTHETIC_TEST_ONLY):** one synthetic branch with no sales on
+  Fridays, undeclared: the served model (`weekday_mean_4w`) forecast a normal Friday (15,471) and the 14-day total was
+  **16.9%** above the same run with the Friday declared closed (point 0, `declared_closed`). The review reported about
+  17% on 32 public retail shops; this reproduces the mechanism, not that figure.
+- The datasets are not in `contracts/data.py` yet (C-017 and C-018 are pending .NET); the consumers read the tables
+  when a snapshot carries them. Tests: `tests/test_forecast_schedules_promotions.py` (11),
+  `tests/test_forecast_schedules_promotions_engine.py` (3).
+
+### Task 9: forecast provenance and the original-issue rule for accuracy (C-020, additive)
+- `provenance.calendar_version` (C-020): the calendar tables' version, so a forecast says which calendar it used.
+- F13: `provenance.libraries` adds `torch`, `chronos-forecasting`, `tirex-2` when the foundation models are on.
+- **Live accuracy scored a replacement:** two results for the same branch and cutoff (a retry, a calendar re-run):
+  the last one in the store's list was scored. Now the forecast **originally issued** (earliest `run.created_at`)
+  is scored, whatever order the store returns; a result without an issue time never displaces a dated one. Live
+  accuracy is off by default, so default output is unchanged.
+- Every other provenance item already existed; `docs/handoff/FORECAST_PERSISTENCE.md` maps each one (run, tenant,
+  snapshot, issue time, watermarks, business date, horizon, model, engine, config hash, selection reason, quality,
+  calendar, contract) and gives .NET the persistence, lineage (`supersedes_run_id`) and actual-revision rules.
+  `DURABLE_SYNC.md` corrected: the backwards-`data_until` check is .NET's (it owns the run history).
+- Tests: `tests/test_forecast_provenance.py` (3; all fail on db21ed8): internal consistency of every provenance
+  item on a synthetic run (`date = training_cutoff + horizon_days`, ids and hashes agree, UTC issue time), the
+  foundation library versions, and the original-issue rule in both store orders.
+
+### Task 16: Calendar Context Service and the `get_calendar_context` tool (`calendar_context.v1`)
+- `data/calendar_context.py`: one deterministic, point-in-time answer per branch and date (contract
+  `docs/contracts/CALENDAR_CONTEXT.md`): local time and business date after the cutoff, ISO week, Hijri date with its
+  authority and status, `is_weekend` / `is_open` / `is_closed` kept apart (only a declared schedule or closure sets
+  the last two; POS data never does), events with phases, coverage with what is missing, `calendar_version`.
+- Saudi moon-sighting announcements count from their `announced_at` **timestamp** (data/calendar.py counted from the
+  date); an announcement adds a `confirmed` record and keeps the `expected` one (`superseded_by`).
+- Egypt, the UAE, Kuwait, Qatar, Bahrain, Oman, Jordan: Umm al-Qura as an unverified `expected` fallback
+  (`umm_al_qura_fallback`, coverage `partial`), the countries data/calendar.py already treats as Hijri-holiday
+  countries. Sharjah (`AE-SH`): `is_weekend` null until its rule is verified. Other countries: no Hijri date.
+- `maintenance_warnings`: an expected start that passed without a recorded announcement is flagged (on 22 Dec 2026
+  the three Saudi movable months of 1447; cleared on 23 Dec when their observed starts were entered); a missing expected date is flagged.
+- `run_tool` + `TOOL_SCHEMA`: the assistant's tool, validated arguments, the service output unchanged. The assistant
+  wires it into its Tool Gateway on `feat/assistant-agents`; tenant and allowed branches come from the session.
+- Consumers (forecast features, M3) are **not** moved yet: a parity test shows the service's Hijri dates and weekends
+  equal `build_calendar`'s for Saudi Arabia; the move, and F8 with it, is a separate approved step. No forecast
+  number changes.
+- Tests: `tests/test_calendar_context.py` (21).
+
+### Phase 8: interval diagnostics (measure only; the interval algorithm is unchanged)
+- `engines/forecast/interval_diagnostics.py`: coverage against 80% with a cluster-bootstrap 95% interval (branches
+  resampled, or origin blocks below 10 branches), above-upper and below-lower apart, width, error inside the interval,
+  bias, row statuses (no actual, no interval, closed) counted apart, per horizon / weekday / branch / cohort /
+  segment / origin month, and a verdict per group. `eval/interval_diagnostics.py` runs it on a benchmark development
+  run and refuses test-window runs.
+- Result on Sandwich, engine 0.14.0, development window (PUBLIC_BENCHMARK): overall calibrated (0.777, CI
+  0.743–0.804), but July–October over-covers (0.84–0.89) and November–December under-covers (0.66–0.68), and
+  holiday weeks are over-forecast by 8% (misses mostly below the lower bound); 30% of rows had no interval (rejected
+  by the acceptance rule). `docs/review/INTERVAL_DIAGNOSTICS.md`. No interval change proposed on this alone.
+- Tests: `tests/test_interval_diagnostics.py` (9).
+
+### Task 3: POS output parity (contract fixtures; not end-to-end verified)
+- `tests/pos_parity_fixtures.py` (`pos_parity_fixture.v1`): one set of synthetic business events (3 branches, one
+  past midnight, one in Dubai in AED reported in SAR, refunds on their own date, line discounts, voids, late
+  transactions) rendered as a Foodics-like, a Square-like (one line per unit) and a CSV-import source.
+- `tests/test_pos_parity.py` (9): the same canonical facts (exact), the same quality-gate result, the same
+  forecast-ready series and **the same forecasts** (every branch, point, interval, model and score) whatever the
+  source, before and after the late lines arrive. Two non-compliant renderings pin the contract: an order discount
+  sent as its own negative line changes the data checks (same numbers), and a void sent as a zero line turns a
+  genuine zero into unusable activity. The provider normalisers are .NET's (handoffs).
+
+### Task 2b: review findings F3, F4, F5, F6, F9, F15; Chronos-3 batch isolation measured and made explicit
+- **F3:** a torch that fails to import with something other than `ImportError` (a broken native library) stopped
+  every forecast; `foundation.unavailable_reason()` now reports it and the foundation candidates are left out with
+  the warning `... on but the foundation models cannot be used (<reason>): not used`.
+- **F4:** a foundation model failing while the parent redoes a branch made the whole target run again serially (a
+  large tenant ran twice, the second time on one core); the pass without the failed model now goes through the
+  workers again, repeated while a new failure appears (failures never clear, so it ends). Same output as serial.
+- **F5:** an optional target (orders, AOV) that fails, or whose result cannot be built, no longer discards the
+  finished net-sales forecast: warning `targets orders and aov not published: <error>`.
+- **F6:** a failure while scoring past forecasts (live accuracy) no longer discards the forecast: warning
+  `live accuracy: not scored (<error>)`; half-written accuracy notes are dropped.
+- **F9:** Saudi moon-sighting overrides apply to Saudi branches only, in the calendar features and in the Hijri
+  year-ago lag (`calendar_features.saudi_overrides`); Egypt and the UAE keep the Umm al-Qura table as a temporary,
+  unverified fallback (stated in `docs/contracts/CALENDAR_CONTEXT.md` rule 4). No number changes today (no override
+  rows exist).
+- **F14:** `data.calendar.calendar_version()` (hash of every calendar table and the hijridate release) is in the
+  config hash.
+- **F15:** the worker count respects a container CPU limit (cgroup v2 `cpu.max`, else v1 quota/period), rounded up;
+  before, a container limited to 2 CPUs on a 16-core host started 15 workers.
+- **Chronos-3 batch isolation (`eval/foundation_isolation.py`, synthetic series, real pinned weights):** with
+  `cross_learning` on (the library default 0.14.0 used) one branch's 14-day path moved by up to 1.1% when other
+  branches of the same tenant were added or removed (branch order: 1e-7; repeat: exact); with it off, 1e-7. TiRex-2:
+  identical (1e-7) across batches of 2 or more; a batch of exactly one branch takes another float32 kernel path
+  (1.5e-4 relative). Now stated, not defaulted: `BE_FORECAST_FOUNDATION_CROSS_LEARNING` (default `1`, as 0.14.0) and
+  `CHRONOS_BATCH_SIZE = 128` passed to the library and recorded in the config hash. **Decision for Mohamed:** keep
+  cross-learning (a branch's forecast depends on its tenant's other eligible branches, and above 128 branches on the
+  chunk it falls in) or turn it off (isolated; the review measured about 1% accuracy from it on Sandwich, to be
+  re-measured in Experiment 1).
+- **Benchmark harness:** the foundation forecast cache key now includes `cross_learning` and the Chronos batch size
+  when they are not the defaults the cache was written with (existing files stay valid): before, a run with
+  cross-learning off would have read the cached forecasts made with it on and reported no difference.
+- **Deferred:** F8 (Kuwait, Qatar, Bahrain, Oman, Jordan get no Ramadan/Eid) to Task 16: adding them now would use
+  another country's dates. F11 (hourly split ignores Ramadan): hourly is off and never published; it needs the
+  tenant's own Ramadan history (plan decision). F13 (torch/chronos versions in `provenance.libraries`) to Task 9.
+- **Tests:** `tests/test_forecast_review_findings.py` (16 cases, all 16 fail on 6589f21), plus the existing
+  foundation, target, accuracy and calendar tests.
+
+### Task 2: closure-day states are explicit; F7, F10, F12 fixed (contract C-015, additive)
+- **Forecast day status (`ForecastPoint.day_status`, C-015):** `declared_closed`, `suspected_closure`, `expected_open`,
+  `schedule_unknown`. An undeclared weekday that is usually empty was forecast as a normal day with no mark on the
+  point (only a branch warning); it now says `suspected_closure`. The number is still published: publishing none is
+  review decision 5, waiting for Mohamed. A declared closure date on a model-served branch said `method: model`
+  with point 0; it now says `declared_closure`.
+- **F7:** a branch whose last known day is 14+ days (the horizon) before the snapshot end forecast only past dates;
+  it is now excluded with the reason (also when lines keep arriving after a `data_until` that lags 14+ days: those
+  days are partial). A shorter lag still forecasts from its own cutoff, as before. `MAX_DAYS_BEHIND` is in the config
+  hash, so the default `config_hash` changes.
+- **F10:** with two sales sources on one branch, only the first source's `data_until` counted, so the other's
+  half-received days were trusted; now the earliest over the sources that declare `sales` (none when any of them
+  has none; a POS source that sends no sales does not count). Provenance now lists each source with its own
+  `data_until` (it paired the branch's date with its first source).
+- **F12:** with declared hours, a sale before opening no longer hides a late start from the short-day rule.
+- History states were already distinct (`closed` declared only, `zero_sales` needs declared hours and a complete
+  source, `missing` otherwise, `partial`, suspected closures reported with their days left `missing`): kept, and
+  pinned by tests. Unchanged numbers where none of these cases occur; the output hash changes (new field).
+- **Tests:** `tests/test_forecast_day_states.py` (14; 7 of the first 11 fail on b14d8d3, the 3 added in review pin
+  the provenance, a non-sales source and the partial-day lag), and mixed states through the serial and parallel paths
+  in `tests/test_forecast_parallel_faults.py`.
+
+### Task 1: one failing branch or a dead worker no longer stops a tenant's forecast (review findings F1, F2)
+- **Bug (confirmed, failing tests first):** from 8 branches up (`parallel.MIN_BRANCHES`), the worker called
+  `forecast_branch`, not `safe_forecast_branch`: one branch's unexpected error escaped `executor.map` and the whole
+  target failed, where the serial loop excludes only that branch. A killed worker (`BrokenProcessPool`) lost the
+  tenant's forecast too. The parent's redo loop and the no-cutoff path had the same gap.
+- **Fix (`engines/forecast/parallel.py`):** every branch, in a worker or in the parent, goes through
+  `safe_forecast_branch`; a dead worker's unreturned branches are forecast in the parent, each with a warning
+  ("a parallel worker stopped"); a pooled origin whose prefit fails is counted (`last_run["prefit_failed"]`) and left
+  to the branch that needs it, which fits it on demand as the serial run does. A failure shared by every branch (a
+  broken install) still fails every branch and so still fails the run ("every branch failed").
+- **Tests:** `tests/test_forecast_parallel_faults.py` (10, fault injection in `tests/forecast_faults.py`): 7, 8 and 9
+  branches with one failure; several failures; all failing; serial = parallel without failures, in sorted branch
+  order, same output hash; a dead worker; workers that cannot start; a dependency broken everywhere; a failed pooled
+  prefit. 8 of the 10 fail on b14d8d3. Output with no failure is unchanged (existing equivalence tests).
+- **Known limit:** a branch that kills its process every time (a native crash on its data) also kills the parent when
+  redone there: the run then fails, visibly, as before.
+
 ## Unreleased (branch `ai/main`)
 
 ### CI: temporary pip-audit exception for CVE-2026-92786 (lightgbm 4.7.0), approved by Mohamed, 22 Dec 2026

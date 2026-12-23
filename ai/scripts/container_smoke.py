@@ -29,7 +29,8 @@ from pathlib import Path
 
 import httpx
 
-KEY = {"X-Internal-Key": "dev-internal-key"}
+# the key the service was started with: production mode (the image's default) needs a real one (CI passes a random key)
+KEY = {"X-Internal-Key": os.environ.get("BE_INTERNAL_API_KEY", "dev-internal-key")}
 # The coffee_chain CSVs are git-ignored (public repo, README "Datasets"): an image built from a clean checkout has
 # none, so the smoke run then uses the multi-POS tenant, which the mock generates in code.
 _COFFEE = Path(__file__).resolve().parent.parent / "datasets" / "coffee_chain" / "02_sales_lines.csv"

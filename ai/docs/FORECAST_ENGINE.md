@@ -44,7 +44,33 @@ Code: `engines/forecast/`. Result kind: `forecasts` (`POST /ai/results/forecasts
 - The image also installs the **`foundation` extra** (CPU torch, Chronos-3, TiRex-2) and bakes their weights at the
   pinned revisions (engine 0.11.0); the build loads each model with `HF_HUB_OFFLINE=1` to prove the baked files are
   complete, and the container keeps `HF_HUB_OFFLINE=1`. `BE_FORECAST_FOUNDATION` is on by default since engine 0.14.0
-  (checked with `docker run --network none`).
+  (checked with `docker run --network none`). A broken install (torch failing to load with an error other than
+  `ImportError`) leaves the foundation candidates out with a warning naming the error, never a failed forecast (F3).
+- **Batch isolation (Task 2b, `python -m eval.foundation_isolation`, synthetic series, the pinned weights):** each
+  origin sends every eligible branch of the tenant to the model in one call. Chronos-3 with `cross_learning` on
+  (the library default, what 0.14.0 ran, and still the default: `BE_FORECAST_FOUNDATION_CROSS_LEARNING=1`) lets the
+  batch's series attend to each other: one branch's 14-day path moved by up to 1.1% when other branches of the same
+  tenant were added or removed (order 1e-7, repeat exact). Off, it is isolated (1e-7). The batch never mixes tenants.
+  Above `CHRONOS_BATCH_SIZE` (128) eligible branches the batch is cut in branch id order, so the chunk matters too.
+  TiRex-2 is identical across batches of 2 or more (1e-7); a batch of one branch takes another float32 kernel path
+  (1.5e-4 relative). Both settings are in the config hash. Keeping or dropping cross-learning is Mohamed's decision.
+- **Known issue, macOS development machines only (investigated 23 Dec 2026; not fixed in code):** a process that
+  uses both torch (the foundation models) and LightGBM (the pooled model) hangs or crashes on macOS. **Cause:** three
+  copies of the LLVM OpenMP runtime load into one process: torch's bundled `torch/lib/libomp.dylib`, scikit-learn's
+  bundled `sklearn/.dylibs/libomp.dylib`, and Homebrew's `libomp`, which LightGBM finds through its rpath
+  (`/opt/homebrew/opt/libomp/lib`). **Evidence** (torch 2.15.0, LightGBM 4.7.0, macOS 27.2 arm64, each case in a
+  fresh process): torch then LightGBM, LightGBM then torch, and alternating each hang past 90 s, while each library
+  alone finishes in under a second; the engine run serially at its production defaults (pooled + foundation)
+  segfaults after 6 s while the foundation weights load, in 0.14.0 and 0.15.0 alike. `OMP_NUM_THREADS=1` and
+  `KMP_DUPLICATE_LIB_OK=TRUE` do not help. **Workaround:** make every library load torch's copy by starting Python
+  with `DYLD_LIBRARY_PATH="$(python -c 'import os, torch; print(os.path.join(os.path.dirname(torch.__file__), "lib"))')"`
+  (dyld reads it only at process start; it works with the uv-managed Python, not with SIP-protected system
+  binaries). One runtime is then loaded and every case above passes, the serial engine run included (74 s). The
+  parallel path keeps the foundation models in the parent, but the parent can also run LightGBM (a branch redone in
+  the parent), so set it for any engine run on macOS. **Linux is not affected:** the image uses the GNU OpenMP
+  runtime (LightGBM links the system `libgomp.so.1`), and the serial 24-branch run in the image with the engine's
+  defaults (pooled + foundation models) completed (1460 s, engine 0.14.0). The CI smoke test is weaker evidence:
+  its demo tenant has 28 days per branch, too short to backtest, so it may not fit the pooled model.
 
 ## Data source of the research numbers (notebook 03)
 
@@ -104,7 +130,20 @@ to train and to score.
   with a negative amount are counted as they are (`negative_line_days`, `negative_line_amount`, sign kept); no
   amount is ever changed.
 - A weekday with no sales in ≥ 80% of its last 8 weeks is only **reported** as `possibly_closed_weekdays`, with
-  a warning. Its days stay `missing` until .NET declares the closure.
+  a warning. Its days stay `missing` until .NET declares the closure. Its **forecast** days carry
+  `day_status: suspected_closure` (C-015): the number is the model's, not a reliable demand figure. Whether to
+  publish no number on those days (review decision 5) waits for Mohamed.
+- **Forecast day status (C-015, `ForecastPoint.day_status`):** `declared_closed` (a declared weekly closed day or
+  closure date, point 0, method `declared_closed_weekday` / `declared_closure`), `suspected_closure` (above),
+  `expected_open` (declared hours, no closure), `schedule_unknown` (no declared hours: nothing is known about the
+  day). A declared closure date on a model-served branch now says `declared_closure`, not `model`.
+- **Several sales sources on one branch** (F10, corrected after the independent review): a day is confirmed complete
+  only when every LIVE source that declares `sales` has delivered it: the earliest `data_until` among sources within
+  14 days of the most advanced. A source further behind has ended (a history import) and owes no later day; a source
+  without `data_until` neither confirms nor holds back. Both are named in the run's warnings. Provenance lists each
+  source with its own `data_until`.
+- **Before opening** (F12): with declared hours, a sale before the opening hour does not count as the start of
+  trading, so a test sale at 07:00 cannot hide a late start for the short-day rule.
 - **Point in time:** each declared closure has a `declared_on` date (if unknown, it counts as known from its own
   date). The backtest uses a closure in a fold only if it was declared by that fold's origin. The actuals use
   every closure. Declared weekly closed days are assumed valid for the whole history (no schedule history yet).
@@ -124,6 +163,9 @@ Per branch, on its classified days up to the snapshot's last day:
 | Usable days | fewer than 14 `normal` + `zero_sales` days | branch **excluded** (`quality_status: excluded`) |
 | Usable days | fewer than 56 | `short_history`: baselines only (F2 will not try models) |
 | Recent sales | more than 7 days after the last **usable** day (a genuine zero is usable and resets the count) that are **open** (declared hours, not declared closed) and **complete**, with completeness **confirmed** by the source's `data_until` (`completeness_basis: source_data_until`) | branch **excluded** (closed, or sync broken) |
+| Days behind (F7) | 14 (the horizon) or more **open** days (declared closed days do not count) from the last day with **known sales** (usable, or set aside by the cleaning) to the source's confirmed `data_until` | branch **excluded**: no sales since |
+| Source behind the tenant (F7) | the source's confirmed `data_until` is 14 days or more before the tenant's present: the latest last-sold day over the tenant's branches, each capped at its own `data_until` and at the day after the snapshot was taken (`BranchMeta.tenant_until`) | branch **excluded**: every forecast day would already be past |
+| Days behind, unconfirmed (F7) | the same open-day gap against the tenant's present, without `data_until` (a line dated after the snapshot was taken is a wrong clock and moves nothing) | `quality_status: stale` + warning; still forecast |
 | Recent sales, unconfirmed | the same gap, but completeness only **observed**: other branches of the source have data up to that day (`completeness_basis: observed`), which does not prove this branch's data is complete | `quality_status: stale` + warning; still forecast |
 | Missing days | more than 20% of the branch's days | warning |
 | Possibly closed weekdays, zero-net / negative-net / partial days | any | warning |
@@ -139,8 +181,13 @@ time zones, so every date and hour comparison is in the branch's own local time.
 ## Result contract (`ForecastResult`, `contract_version: forecast.v1`)
 
 - **Money:** every value is in `currency` (the tenant's reporting currency, ISO 4217), with `unit: money`.
-- **Provenance:** tenant, snapshot, data window and POS sources (with `data_until`). Per branch: source,
-  `data_until`, `observed_until`, `completeness_basis`, training cutoff and history hash.
+- **Provenance:** tenant, snapshot, data window and POS sources (each with its own `data_until`), config hash,
+  library versions (with the foundation models on: torch, chronos-forecasting, tirex-2; F13) and, since C-020,
+  `calendar_version`. Per branch: source, `data_until` (the earliest of its sales sources, F10), `observed_until`,
+  `completeness_basis`, training cutoff and history hash. Where every provenance item lives, and the timestamp
+  semantics (`run.created_at` = issue time in UTC; business dates local, without a time zone):
+  `docs/handoff/FORECAST_PERSISTENCE.md` §3. Live accuracy scores the forecast **originally issued** for a branch
+  and cutoff (earliest `run.created_at`), never a re-issued replacement.
 - **Compatibility:** within v1, new optional fields and new enum values (a new `method` or day class) may be
   added. Clients must ignore unknown fields and accept unknown enum values. To make that safe for strict
   deserializers, every enum-like field is exported as a plain `string` with its current values listed in
@@ -267,10 +314,18 @@ closed weekday.
   other branches, served only where a tenant gate (the method replayed on other branches cut to the same length)
   beats seasonal naive. Model `cold_start_profile`, status `short_history`, no intervals. Proof:
   `python -m eval.cold_start_proof --dataset <d>`; it helps only the youngest branches (CHANGELOG).
-- **Hourly split (step 9, engine 0.13.0), off by default** (`engines/forecast/hourly.py`, `BE_FORECAST_HOURLY=1`):
+- **Hourly split (step 9, engine 0.13.0): UNSUPPORTED in 0.15.0, off by default** (`engines/forecast/hourly.py`,
+  `BE_FORECAST_HOURLY=1`):
   daily point x the branch's hour shares over its last 8 same-weekday usable days (fallback all normal days);
   Ramadan and Eid only from the branch's own such days, otherwise no split with the reason. In-process only
-  (`EngineOutput.data["hourly"]`) until `hourly_points` (C-004). Proof: `python -m eval.hourly_proof`.
+  (`EngineOutput.data["hourly"]`) until `hourly_points` (C-004); no engine consumes it. Proof: `python -m eval.hourly_proof`.
+  **Why unsupported (review finding F11, not fixed):** the split takes its Ramadan and Eid day classes from
+  `calendar_features.features_for` without `force`, so with the production setting `BE_FORECAST_CALENDAR=0` it gets
+  none and would split Ramadan and Eid days with normal-day hour shares, which D12 rules out (the iftar and suhoor
+  peaks cannot be guessed). Do not switch `BE_FORECAST_HOURLY` on for a client. It can become supported only when
+  (1) the split reads its day classes from the Calendar Context Service whatever `BE_FORECAST_CALENDAR` says, with a
+  test that a Ramadan day without the branch's own Ramadan history gets no split; (2) the tenant's own Ramadan and
+  Eid hourly history is present; (3) `hourly_points` (C-004) is agreed with .NET; (4) Mohamed approves.
 - **Live accuracy (step 10, engine 0.13.0), off by default** (`engines/forecast/accuracy.py`,
   `BE_FORECAST_ACCURACY=1`): scores the forecasts published before the run (read through `RunContext.results_reader`,
   the .NET client's `published_results`; the mock serves it, C-006 pending) on usable days only, with scale and
@@ -312,11 +367,26 @@ closed weekday.
   `forecast_branch` with those fits and the run's switches. A foundation origin a worker was not given is redone in
   the parent. The published result is the serial run's, field for field (test); not in the config hash. Runs with
   fewer than 8 branches stay serial. `auto`: one core left to the parent, 3 GB for the parent, 0.5 GB per worker (about 0.3 GB measured),
-  within the container's memory limit.
-- **A failing branch** (any run): an unexpected error in one branch excludes it with the reason `forecast failed: ...`
-  and a warning; the other branches finish. Every branch failing fails the engine.
+  within the container's memory limit and CPU limit (cgroup v2 `cpu.max`, else v1 quota/period, rounded up; F15).
+  A foundation model that fails while the parent redoes a branch sends every branch through the workers again
+  without it (F4; it ran serially before). An optional target (orders, AOV) or the live-accuracy step that fails
+  leaves the finished net-sales forecast published, with a warning (F5, F6).
+- **A failing branch** (serial and parallel; parallel fixed on `fix/pre-launch-hardening`, review finding F1): an
+  unexpected error in one branch excludes it with the reason `forecast failed: ...` and a warning; the other branches
+  finish. Every branch failing fails the engine. **A dead worker** (killed, out of memory; F2): the branches it had not
+  returned are forecast in the parent, each with the warning `a parallel worker stopped`. A pooled origin whose prefit
+  fails is fitted on demand by the branch that needs it, as in the serial run.
 - **Deterministic:** fixed search spaces chosen by AIC; LightGBM with a fixed seed, one thread,
   `deterministic=True`.
+- **Calendar inputs follow the Calendar Context Service (decision 2, 22 Dec 2026):** the countries with Ramadan and Eid
+  (Saudi Arabia official; Egypt, the UAE, Kuwait, Qatar, Bahrain, Oman, Jordan on the unverified Umm al-Qura fallback)
+  and the announcements that apply (Saudi only, from their timestamp) come from `data/calendar_context.py`. The pooled
+  model always takes these inputs; the per-branch models only with `BE_FORECAST_CALENDAR=1`.
+- **Weekly schedules and closures (Task 11, C-017, off: `BE_FORECAST_WEEKLY_CLOSURES=0`):** the proposed .NET tables
+  become dated declared closures (from the effective date, known from the publication), so the point-in-time closure
+  rules apply unchanged; on synthetic data an undeclared closing day inflated the 14-day total by 16.9%.
+- **Planned promotions (Task 10, C-018, off: `BE_FORECAST_PROMOTIONS=0`):** validated, point in time, known-future daily
+  inputs; no model uses them yet (in-process only). Missing data is unknown, never "no promotion".
 - **Cleaning (step 2b, off by default):** with `BE_FORECAST_CLEANING=1`, three kinds of day are flagged from canonical values and earlier days only, and left out of training:
   - outliers (robust z beyond 3.5 against the same weekday's previous 8 normal days, spread floored at 5%);
   - days before an abrupt, lasting level shift;

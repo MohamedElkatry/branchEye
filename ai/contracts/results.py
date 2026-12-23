@@ -60,12 +60,18 @@ ACCURACY_CONTRACT_VERSIONS = ("forecast_accuracy.v1",)
 DRIFT_METRICS = ("relative_mase", "interval_coverage")
 HORIZON_BUCKETS = ("all", "1-7", "8-14")
 RUN_STATUSES = ("completed", "skipped", "failed")
+# C-015: what is known about a forecast day's trading, so a number on a doubtful day is never read as a normal one.
+# declared_closed: a closure .NET declared (weekly or dated), point 0. suspected_closure: a weekday empty in most recent
+# weeks that nobody declared closed; the number is the model's, NOT a reliable demand figure (decision 5 pending).
+# expected_open: declared opening hours, no closure. schedule_unknown: no declared hours, so nothing is known.
+DAY_STATUSES = ("declared_closed", "suspected_closure", "expected_open", "schedule_unknown")
 
 QualityStatus = Annotated[str, *_open(QUALITY_STATUSES, "quality status")]
 CompletenessBasis = Annotated[str, *_open(COMPLETENESS_BASES, "completeness basis")]
 ClassificationBasis = Annotated[str, *_open(CLASSIFICATION_BASES, "classification basis")]
 Split = Annotated[str, *_open(SPLITS, "backtest split")]
 BranchStatus = Annotated[str, *_open(BRANCH_STATUSES, "branch status")]
+DayStatus = Annotated[str, *_open(DAY_STATUSES, "forecast day status")]
 Target = Annotated[str, *_open(TARGETS, "forecast target")]
 Unit = Annotated[str, *_open(UNITS, "unit")]
 Method = Annotated[str, *_open(METHODS, "forecast method")]
@@ -256,6 +262,7 @@ class ForecastPoint(Contract):
     lower: float | None = None  # prediction interval, only when branch.intervals.accepted
     upper: float | None = None
     interval_level: float | None = Field(default=None, gt=0, lt=1)
+    day_status: DayStatus | None = None  # C-015; None only from producers older than C-015
 
 
 class ForecastSource(Contract):
@@ -273,6 +280,7 @@ class ForecastProvenance(Contract):
     sources: list[ForecastSource] = []  # POS sources of the forecast branches
     config_hash: str | None = None  # sha256 of every rule / threshold used (F5)
     libraries: dict[str, str] = {}  # numeric library versions the models ran on
+    calendar_version: str | None = None  # C-020: hash of the calendar tables the run used (data.calendar)
 
 
 FORECAST_CONTRACT_VERSION: Final = "forecast.v1"

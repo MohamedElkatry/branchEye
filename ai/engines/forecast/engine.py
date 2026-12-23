@@ -23,8 +23,8 @@ to drive inventory, labour or recipe/BOM; those engines must not treat it as ite
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from dataclasses import dataclass, field
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from importlib import import_module
 from typing import Any, Final, Literal
@@ -47,12 +47,19 @@ from contracts.results import (
     ForecastSelection,
     ForecastSource,
 )
+from data.calendar import calendar_version
 from data.snapshot import Snapshot
 from engines.base import Engine, EngineOutput, RunContext, requires_package
 from engines.forecast.backtest import HORIZON_DAYS, BacktestPlan, plan_origins, run_backtest, summarize
 from engines.forecast.calendar_features import features_for, segment
-from engines.forecast.closures import BranchMeta, apply_declared_closures, branch_meta
-from engines.forecast.data_checks import branch_frame, check_branch, history_hash, trained_cutoff
+from engines.forecast.closures import (
+    BranchMeta,
+    apply_declared_closures,
+    branch_meta,
+    completeness_notes,
+    sales_sources,
+)
+from engines.forecast.data_checks import branch_frame, check_branch, history_hash, tenant_until, trained_cutoff
 from engines.forecast.baselines import InsufficientHistory, ModelError
 from engines.forecast.models import CANDIDATES, SERVED_MODEL, ForecastModel
 from engines.forecast import (
@@ -67,6 +74,8 @@ from engines.forecast import (
     hourly,
     parallel,
     pooled,
+    promotions,
+    schedules,
     targets,
     thief,
 )
@@ -94,10 +103,16 @@ def forecast_points(
     closed_weekdays: frozenset[int],
     quantiles: dict[int, float] | None = None,
     target: str = TARGET,
+    *,
+    closed_dates: frozenset[date] = frozenset(),
+    suspected_weekdays: frozenset[int] = frozenset(),
+    declared_hours: bool = False,
 ) -> list[ForecastPoint]:
     """Contract points (horizon 1 = the first forecast day). Seasonal naive is traced to a history day; any other
     served model's points have method "model" (branch.model names it), or the declared-closure method.
-    lower / upper only with accepted F4 quantiles (one per horizon)."""
+    lower / upper only with accepted F4 quantiles (one per horizon). day_status (C-015): declared_closed, else
+    suspected_closure on an undeclared weekday that is usually empty, else expected_open with declared hours, else
+    schedule_unknown."""
     out = []
     for h, (d, r) in enumerate(forecast.iterrows(), start=1):
         point = round(float(r.point), 2)
@@ -113,7 +128,15 @@ def forecast_points(
             method, src, val = r.method, r.source_date, r.source_value
         else:
             method = "declared_closed_weekday" if d.day_of_week in closed_weekdays else "model"
+            if d.date() in closed_dates:  # set to 0 by apply_declared_closures: say so, never "model"
+                method = "declared_closure"
             src, val = None, None
+        if method in ("declared_closed_weekday", "declared_closure"):
+            status = "declared_closed"
+        elif d.day_of_week in suspected_weekdays:
+            status = "suspected_closure"
+        else:
+            status = "expected_open" if declared_hours else "schedule_unknown"
         out.append(
             ForecastPoint(
                 branch_id=branch_id,
@@ -124,6 +147,7 @@ def forecast_points(
                 method=method,
                 source_date=None if pd.isna(src) else src,
                 source_value=None if pd.isna(val) else round(float(val), 2),
+                day_status=status,
                 **bounds,
             )
         )
@@ -187,8 +211,13 @@ def evaluation_status(served: list[ForecastBranch]) -> EvaluationStatus:
 
 
 def provenance(snap: Snapshot, served: list[ForecastBranch]) -> ForecastProvenance:
-    """Tenant, snapshot, data window and the POS sources (with data_until) the served branches came from."""
-    sources = {(b.source_id, b.data_until) for b in served if b.source_id}
+    """Tenant, snapshot, data window and the POS sources (with data_until) the served branches came from. Each source
+    with its OWN data_until: a branch's data_until is the earliest of its sales sources' (F10), so pairing it with
+    the branch's first source would misstate that source."""
+    by_branch = sales_sources(snap)
+    sources = {(s.source_id, s.data_until) for b in served for s in by_branch.get(b.branch_id, [])} | {
+        (b.source_id, b.data_until) for b in served if b.source_id and b.branch_id not in by_branch
+    }
     vendors = {s.source_id: s.vendor for s in snap.capabilities.sources}
     start, end = snap.window
     return ForecastProvenance(
@@ -250,9 +279,18 @@ def hourly_split(ctx: RunContext, served: ServedBranches) -> tuple[pd.DataFrame,
     return frame, notes
 
 
+def tenant_present(snap: Snapshot, metas: Mapping[str, BranchMeta]) -> date | None:
+    """data_checks.tenant_until over the snapshot's sales lines: each branch's last line, capped at its source's
+    data_until and at the day after the snapshot was taken."""
+    lines = snap.tables["sales-lines"]
+    last = pd.to_datetime(lines["business_date"]).groupby(lines["branch_id"].astype(str)).max().dropna()
+    cap = snap.created_at.date() + timedelta(days=1)
+    return tenant_until({str(b): t.date() for b, t in last.items()}, metas, cap)
+
+
 class ForecastEngine(Engine):
     name = "forecast"
-    version = "0.14.0"
+    version = "0.15.0"  # 0.14.0 + pre-launch hardening (CHANGELOG); not merged
     depends_on = ("metrics",)
     optional_deps = ()
     requires = ("sales",)
@@ -378,7 +416,17 @@ class ForecastEngine(Engine):
             intervals=intervals,
             **base,
         )
-        return branch, forecast_points(branch_id, forecast, meta.closed_weekdays, quantiles, target), warnings
+        points = forecast_points(
+            branch_id,
+            forecast,
+            meta.closed_weekdays,
+            quantiles,
+            target,
+            closed_dates=frozenset(meta.closed_dates(None)),
+            suspected_weekdays=frozenset(check.checks.possibly_closed_weekdays),
+            declared_hours=meta.has_declared_hours,
+        )
+        return branch, points, warnings
 
     def safe_forecast_branch(
         self,
@@ -418,12 +466,24 @@ class ForecastEngine(Engine):
                 import_module(package)
         snap = ctx.snapshot
         metas = branch_meta(snap)
-        warnings: list[str] = []
+        warnings: list[str] = completeness_notes(snap)
+        if schedules.ENABLED:  # Task 11 (C-017), off by default: declared schedules become dated closures
+            metas, notes = schedules.apply(metas, snap, HORIZON_DAYS)
+            warnings += notes
         self._loaded: dict[str, Any] = {}  # foundation predictors loaded in this run, shared by its targets
         ids = sorted(ctx.marts.branch_daily["branch_id"].astype(str).unique())
+        if (present := tenant_present(snap, metas)) is not None:  # F7's reference, the same for every branch
+            metas = {b: replace(metas.get(b, BranchMeta()), tenant_until=present) for b in sorted({*metas, *ids})}
         frames, branches, points, notes = self._forecast_target(ctx, TARGET, ids, metas)
         warnings += notes
-        live = self.live_accuracy(ctx, frames, metas, warnings) if self.use_accuracy else None
+        live = None
+        if self.use_accuracy:
+            scored: list[str] = []
+            try:  # F6: scoring past forecasts never fails the forecast itself (the read was already guarded)
+                live = self.live_accuracy(ctx, frames, metas, scored)
+                warnings += scored
+            except Exception as exc:  # noqa: BLE001 (reported in the run's warnings; partial notes dropped)
+                warnings.append(f"live accuracy: not scored ({type(exc).__name__}: {exc})")
         if not points:
             return EngineOutput(
                 status="skipped", warnings=["no branch has enough recent history to forecast", *warnings]
@@ -440,15 +500,29 @@ class ForecastEngine(Engine):
         others: list[tuple[str, list[ForecastBranch], list[ForecastPoint], list[str]]] = []
         target_warnings: list[str] = []
         if len(self.targets) > 1:  # step 5b / C-002: one ForecastResult per target
-            others, target_warnings = self._other_targets(ctx, ids, metas, branches, points)
+            try:  # F5: the finished net_sales forecast is published whatever happens to an optional target
+                others, target_warnings = self._other_targets(ctx, ids, metas, branches, points)
+            except Exception as exc:  # noqa: BLE001 (reported in the run's warnings; net_sales stands)
+                names = " and ".join(t for t in self.targets if t != TARGET)
+                target_warnings = [f"targets {names} not published: {type(exc).__name__}: {exc}"]
         origin, label = validation_label(snap.capabilities.data_origin)
+        extra: list[tuple[str, dict[str, Any]]] = []
+        for name, t_branches, t_points, t_notes in others:
+            try:  # F5: one target's result that cannot be built drops that target only
+                extra.append((self.result_kind, self._result(ctx, name, t_branches, t_points, [label, *t_notes])))
+            except Exception as exc:  # noqa: BLE001 (reported in the run's warnings)
+                target_warnings.append(f"target {name} not published: {type(exc).__name__}: {exc}")
         warnings = [label, *warnings, *target_warnings]
         published = self._result(ctx, TARGET, branches, points, warnings)
-        extra = [(self.result_kind, self._result(ctx, t, b, p, [label, *w])) for t, b, p, w in others]
         frame_out = pd.DataFrame([p.model_dump() for p in points])
         data: dict[str, Any] = {"daily": frame_out, "branches": branches}
         if hourly_out is not None:
             data["hourly"] = hourly_out
+        if promotions.ENABLED:  # Task 10 (C-018), off by default: inputs only, in-process, nothing published
+            promo, notes = promotions.horizon_inputs(snap, points)
+            warnings += notes
+            if promo is not None:
+                data["promotions"] = promo
         signals: list[Signal] = []
         if live is not None:
             summary, signals, alerts, read = live
@@ -481,7 +555,7 @@ class ForecastEngine(Engine):
         frames = {b: branch_frame(m.branch_daily, m.sales, b, target, metas.get(b, BranchMeta())) for b in ids}
         pools: list[Any] = [PooledLightGBM(frames, metas)] if self.use_pool else []
         if self.use_foundation or self.use_blend:
-            if foundation.available():
+            if foundation.available():  # F3: also False on a broken install, with the reason below
                 # one load per model and run: a second target reuses the weights the first one loaded
                 members = [FoundationForecasts(name, frames, metas, cache=self._loaded) for name in foundation.MODELS]
                 pools += members if self.use_foundation else []
@@ -492,7 +566,9 @@ class ForecastEngine(Engine):
             else:
                 on = [n for n, used in (("BE_FORECAST_FOUNDATION", self.use_foundation),
                                         ("BE_FORECAST_BLEND", self.use_blend)) if used]  # fmt: skip
-                warnings.append(f"{' and '.join(on)} on but the foundation extra is not installed: not used")
+                # the reason; the fallback only when a test forces available() off with the extra installed
+                why = foundation.unavailable_reason() or "the foundation extra is not installed"
+                warnings.append(f"{' and '.join(on)} on but the foundation models cannot be used ({why}): not used")
         if self.use_orders_aov and target == TARGET:
             daily = m.branch_daily
             if _has_orders(daily):
@@ -534,8 +610,14 @@ class ForecastEngine(Engine):
         if workers > 1 and parallel.model_names(self) is not None and parallel.picklable(pools, cold, frames, metas):
             # BE_FORECAST_WORKERS: the same branches, points and warnings as the loop below (parallel.py)
             results = parallel.forecast_branches(self, ctx, ids, metas, pools, cold, target, frames, workers)
-            if any(m.error and m.name not in failed_before for m in members):
-                first_failure = len(ids) - 1  # failed while redoing a branch here: every branch again, without it
+            seen = set(failed_before)
+            while new := {m.name for m in members if m.error} - seen:
+                # failed while redoing a branch here: every branch again without it, in the workers again (F4: this
+                # pass ran serially, so a large tenant ran twice, the second time on one core). The failure travels
+                # with the pools (FoundationForecasts.__getstate__ keeps `error`), so it raises at once there. A
+                # failure first seen in this pass gets one more pass; failures never clear, so this ends.
+                seen |= new
+                results = parallel.forecast_branches(self, ctx, ids, metas, pools, cold, target, frames, workers)
         else:
             for i, branch_id in enumerate(ids):
                 results.append(one(branch_id))
@@ -597,7 +679,9 @@ class ForecastEngine(Engine):
                 warnings=warnings,
             ),
             provenance=provenance(snap, served).model_copy(
-                update=dict(config_hash=config_hash(), libraries=library_versions())
+                update=dict(
+                    config_hash=config_hash(), libraries=library_versions(), calendar_version=calendar_version()
+                )
             ),
             forecast_version=f"{self.name}@{self.version}",
             data_origin=origin,
