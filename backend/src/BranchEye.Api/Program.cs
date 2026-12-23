@@ -1,5 +1,6 @@
 using BranchEye.Api.Admin;
 using BranchEye.Api.Auth;
+using BranchEye.Api.Companies;
 using BranchEye.Api.Email;
 using BranchEye.Api.Jobs;
 using BranchEye.Api.Users;
@@ -57,6 +58,7 @@ if (app.Environment.IsDevelopment())
 // Every customer endpoint goes in this group (Auth/ApiGroup.cs).
 var api = app.MapBranchEyeApi();
 api.MapUserEndpoints();
+api.MapCompanyEndpoints();
 
 app.ScheduleBranchEyeJobs();
 

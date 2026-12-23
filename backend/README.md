@@ -7,7 +7,7 @@ ASP.NET Core on .NET 10 (LTS) with PostgreSQL 18. This is Phase 1: the solution,
 ## Layout
 
 ```
-src/BranchEye.Api     HTTP host: /api/auth sign-in, /api/users, /health, background jobs, Swagger (Development), admin commands
+src/BranchEye.Api     HTTP host: /api/auth sign-in, /api/users, /api/company, /health, background jobs, Swagger (Development), admin commands
 src/BranchEye.Core    domain: companies, branches, users, roles, ITenantContext
 src/BranchEye.Data    EF Core DbContext, migrations, tenancy interceptor
 db/roles.sql          the three database roles
@@ -119,6 +119,20 @@ The Users page's API, in `src/BranchEye.Api/Users/`. Every endpoint needs `users
 - **Deactivated users** are kept, because the audit log refers to them. Signing in answers `invalid_credentials`, as if the account didn't exist. Their email stays taken.
 - **Error codes:** `invalid_request` (400), `user_not_found` (404), and with 409: `email_taken`, `own_account`, `last_admin`, `not_invited`, `changed_meanwhile`.
 - Every change adds a row to `audit_log`, with the admin as the user and the changed user as the entity.
+
+## Company profile
+
+In `src/BranchEye.Api/Companies/`. Both endpoints need `company.manage`, which only the Admin role has.
+
+| Endpoint | What it does |
+|---|---|
+| `GET /api/company` | `{ name, vatNumber, ownerName, ownerEmail, ownerPhone, fiscalYearStartMonth, country, currency, timeZone }` |
+| `PUT /api/company` | Replaces everything except `country`, `currency` and `timeZone`, which are read-only. Returns the saved profile. |
+
+- **Required:** `name`, `ownerName`, `ownerEmail` and `fiscalYearStartMonth` (1 to 12). An empty `vatNumber` or `ownerPhone` clears it.
+- **VAT number:** for a company in Saudi Arabia, 15 digits that start and end with 3.
+- **The owner** is contact details only. Changing them doesn't change who can sign in.
+- A field that can't be saved answers 400 `invalid_request`, with the reason in `message`. Each change adds a `company_update` row to `audit_log` with the old and new values.
 
 ## Email
 
