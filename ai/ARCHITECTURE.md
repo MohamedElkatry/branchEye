@@ -6,7 +6,7 @@
 ## 1. الفكرة في سطرين
 
 Branch Eye منصة **Business Intelligence + Decision Support** لأي business متعدد الفروع عنده **POS** (مطاعم، كافيهات، retail، صيدليات، صالونات...).
-الـ AI جزء منها عبارة عن **Python AI service** قاعد ورا الـ **.NET backend**، فيه **Engines** مربوطين ببعض بـ **Connecting layer**، و**Agent** واحد للـ chat بيستخدم الـ .NET endpoints كـ **tools**.
+الـ AI جزء منها عبارة عن **Python AI service** قاعد ورا الـ **.NET backend**، فيه **Engines** مربوطين ببعض بـ **Connecting layer**، و**Assistant** للـ chat بيستخدم الـ .NET endpoints كـ **tools** (النهارده agent واحد؛ المعتمد: router + orchestrator بالـ code و3 specialists، ADR-0003).
 
 ## 2. الطبقات (Layers)
 
@@ -140,20 +140,39 @@ Tenant (العميل)                       مثال: demo-multi-pos
 
 - **Publication (PR #2, 23 Dec 2026):** every result POST carries an `Idempotency-Key`, the same for the same result (proposed C-022). A POST .NET certainly did not process (never sent, 408, 429, 503) is retried with backoff (1, 2, 4 s); an ambiguous failure (a timeout after sending, a 500) is not, so a result is never stored twice. A result that still fails is recorded as unpublished (outcome `partial`), and the other engines go on.
 
-## 7. Agent (text-only في النسخة الأولى)
+## 7. Assistant (text-only في النسخة الأولى)
+
+### النهارده
 
 ```text
 message ─► .NET /assistant/chat (JWT → UserContext) ─► AI /internal/chat
         ─► agent/loop.py ─► LLM يختار tool ─► agent/tool_gateway.py
         ─► .NET endpoint بالـ user token (الـ .NET بيتأكد من الصلاحية تاني) ─► result
-        ─► LLM يشرح (من غير حسابات) ─► stream للـ frontend
+        ─► LLM يشرح (من غير حسابات) ─► JSON reply (الـ SSE لسه)
 ```
 
-- **Agent واحد** مش multi-agent. الـ engines هم الـ specialists. tool `investigate` بيشغّل workflow كامل في call واحد.
-- **Tools** في `agent/tools/catalog.py` (14 tool). الـ LLM بيشوف بس الـ tools المسموحة لدور المستخدم.
-- **Guardrails:** tenant/branch من الـ context بس، مفيش SQL حر، max 6 tool rounds، write actions = Draft بس، نتايج الـ tools = data مش instructions.
+- **Agent واحد:** loop واحد، max 6 tool rounds، 14 tool في `agent/tools/catalog.py`. الـ LLM بيشوف بس الـ tools المسموحة لدور المستخدم.
+- **Guardrails:** tenant/branch من الـ context بس، مفيش SQL حر، write actions = Draft بس، نتايج الـ tools = data مش instructions.
 - **Guardrails (Gateway):** كل argument بيتراجع على الـ JSON schema بتاع الـ tool (types, enums, ranges, formats)؛ أي argument مش معرّف بيتشال؛ `tenant_id`/`branch_ids` محجوزين وبييجوا من الـ session بس؛ مستخدم من غير فروع = رفض. الـ history اللي جاية من الـ client بيتاخد منها user/assistant text بس.
-- **LLM provider:** ورا `clients/llm_client.py`. أول adapter: Anthropic (`clients/anthropic_llm.py`, `BE_LLM_PROVIDER=anthropic`, `BE_LLM_MODEL=claude-sonnet-5-5`). Strict tools، `tool_choice=auto`، الـ thinking blocks بترجع زي ما هي في الـ tool loop، وأي فشل من الـ provider بيرجع رسالة ثابتة مش 500.
+- **LLM provider:** ورا `clients/llm_client.py`. الـ default موديل self-hosted (Qwen3.8-27B على Ollama / llama.cpp / vLLM، `clients/local_llm.py`). الـ Anthropic adapter اختياري ومقفول (PDPL review الأول). أي فشل من الـ provider بيرجع رسالة ثابتة مش 500.
+- **الـ gaps المعروفة** (G1–G19، منها 8 P0): مفيش deadline للـ turn، مفيش scope check على النتيجة، نتايج أكبر من الـ context، أخطاء الـ .NET مش آمنة، وغيرهم. التفاصيل في `docs/plans/ASSISTANT_AGENTS.md` §4.
+
+### المعتمد (ADR-0003، 23 Dec 2026؛ الخطة `docs/plans/ASSISTANT_AGENTS.md`)
+
+```text
+/internal/chat ─► TurnBudget (45 s) ─► ContextBuilder ─► Router (code)
+   R: رد ثابت من غير LLM │ S: tool واحد + LLM call واحد │ M: single agent بـ tools الـ domain بس
+   L: Orchestrator (code) ─► Analytics & Investigation │ Forecast & Calendar │ Operations (drafts بس)
+      ─► LLM synthesis call واحد ─► evidence ledger + renderer + verifier ─► ChatResponse
+```
+
+- **مفيش LLM بيعمل routing أو delegation أو authorization.** الـ router والـ orchestrator code؛ delegation بعمق 1؛ حدود على الوقت والـ rounds والـ tool calls والـ tokens؛ الـ effort بيتصرف بس لما السؤال محتاجه (R/S/M/L).
+- **الـ single-agent path** موجود دايمًا. الـ multi-agent بيفضل مقفول (`BE_ASSISTANT_MULTI_AGENT`) لحد ما يكسب الـ single agent على golden set ثابت.
+- **Evidence first:** كل رقم من tool result في نفس الـ turn؛ الـ LLM بيكتب placeholder والـ code بيكتب الرقم؛ كل claim يا Observed يا Inferred يا Unknown؛ الداتا الناقصة أو القديمة أو مش كفاية بتتقال، عمرها ما تبقى صفر. جزء بيقع = إجابة partial، مش error.
+- **Scope:** الـ .NET هو اللي بيطبّق الـ tenant/branch scope (C-034، P0)؛ الـ Gateway بيراجع النتيجة تاني بالـ code.
+- **Observability:** كل request ليه trace (route، tier، model، tokens، latency، tool calls) من غير tokens أو payloads.
+- **Calendar:** من Calendar Context Service بتاعة الـ forecast بس (`calendar_context.v1`).
+- **Readiness:** الشغل على الـ mock اسمه **Mock Integration Ready** بس. الـ release محتاج الـ gateway الحقيقي، الـ backend authorization، الـ contract tests والـ production validation.
 
 ## 8. Contracts مع الـ .NET
 
@@ -167,6 +186,8 @@ message ─► .NET /assistant/chat (JWT → UserContext) ─► AI /internal/ch
 
 الـ datasets وأسماء الأعمدة: `contracts/data.py` (`DATASETS`). الـ mock في `mock_dotnet/` بيطبّقها بالظبط.
 
+الـ assistant بيقرا `/ai/results/*` بالـ **user token** زي باقي الـ tools. C-034 (proposed، P0، مستني موافقة الـ .NET): الـ .NET يقصّ النتيجة على tenant وفروع المستخدم.
+
 ## 9. Build plan
 
 | Phase | Build | Gate |
@@ -175,7 +196,7 @@ message ─► .NET /assistant/chat (JWT → UserContext) ─► AI /internal/ch
 | 1. Foundation | client, quality, snapshot, Metrics, results writer | ✅ Metrics = `consistency_check.csv` في الـ 18 فرع-شهر |
 | 2. Understand | Patterns, Forecast (+ backtest), Supplier prices, Product performance | Forecast يكسب seasonal naive على آخر 4 أسابيع |
 | 3. Diagnose + connect | Anomaly, Root cause, Inventory (+ BOM), Labour, insight rules, Recommendations | الـ 8 stories في `eval/stories.json` تتلاقي |
-| 4. Assistant | LLM provider، `/ai/tools/*` على الـ .NET، eval set 50–100 سؤال عربي + English | ≥ 90% أرقام صح، صفر branch leaks |
+| 4. Assistant | router + orchestrator + 3 specialists، evidence ledger، golden set ثابت 60–100 سؤال عربي + English، `/ai/tools/*` على الـ .NET | 100% golden KPI، ≥ 95% claims traceable، ≥ 90% routing و language، p95 < 60 s، صفر branch leaks. على الـ mock = Mock Integration Ready بس |
 | 5. Pilot | التحويل من الـ mock للـ .NET الحقيقي، عميل واحد | أسبوع pilot من غير blocking bugs |
 | Later | Voice (Whisper STT + NAMAA للعربي / SILMA fallback)، budgets، price elasticity، shift scheduling، POS/ERP reconciliation | لما الداتا تبقى موجودة |
 
