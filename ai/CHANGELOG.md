@@ -2,6 +2,27 @@
 
 Changes to `.NET`-facing contracts are recorded separately in `docs/dotnet/CONTRACTS_CHANGELOG.md`.
 
+## Chronos-3 in shadow, unreleased (branch `feat/chronos3-shadow`; switched off; nothing published or merged)
+Mohamed's 23 Dec 2026 decisions on Chronos-3 for all branches. Production forecasting and Rule 7 are unchanged;
+Chronos-3 stays off for clients until a separate, explicit production approval.
+- **Acceptance criteria frozen** before any final evaluation (`docs/plans/CHRONOS3_SHADOW_PLAN.md` §7): macro MASE at
+  least 5% better; macro and micro WAPE no more than 1% worse; no adequately sampled cohort (at least 3 branches and
+  84 branch-days) more than 5% worse; 80% coverage in 75–85% and at most 3 points below the incumbent; absolute bias
+  within 2% (no worse than the incumbent when the incumbent itself is outside it); paired, cluster or block bootstrap;
+  insufficient evidence is INCONCLUSIVE and Chronos-3 stays in shadow (the default until the live shadow reaches the
+  minimum, if the 25-month history does not arrive). A preview on the Sandwich development window (public data, not
+  an evaluation) passes every gate measurable there when B is judged as served, as Mohamed decided: macro MASE
+  −7.97%, bias +1.00% after the production bias correction (raw points: +2.41%, which would fail).
+- **Shadow runtime** (`engines/forecast_shadow/`, `BE_FORECAST_CHRONOS3_SHADOW=0`, registered only when on): a
+  separate engine after the forecast engine, so the production forecast is published before it starts; the candidate
+  runs in its own process with a 10-minute budget per tenant and a 15-minute hard timeout; a timeout or failure stops
+  only the candidate, recorded per branch with its reason; every night's coverage (scored share) is kept with the
+  results. Kept in the run only until C-021 exists. Tests: `tests/test_forecast_shadow.py`.
+- **Benchmark, not an SLA** (`eval/shadow_runtime.py`, `docs/review/SHADOW_RUNTIME.md`): 5 to 200 synthetic branches
+  in 2.8 to 9.3 s on a development Mac, real model included.
+- **Handoffs:** shadow storage owned by .NET, contract C-021 proposed (`docs/handoff/FORECAST_SHADOW.md`); the
+  25-month history request, preferred and not required, Chronos-3 staying pretrained (`docs/handoff/HISTORY_REQUEST.md`).
+
 ## Engine 0.15.0, unreleased (branch `fix/pre-launch-hardening`, from `ai/main` b14d8d3; pull request for review, not merged)
 
 **What changes in the output, against 0.14.0** (defaults unchanged: foundation + bias on, weekday intervals on,

@@ -1,10 +1,9 @@
-# Plan: Chronos-3 for all branches, in shadow first (proposal for approval)
+# Plan: Chronos-3 for all branches, in shadow first
 
-**Status: PROPOSAL, nothing implemented** (23 Dec 2026). Branch `feat/chronos3-shadow`, separate from
-`fix/pre-launch-hardening`. Mohamed's condition: the promotion and rollback criteria are defined **before**
-implementation, so this plan stops here for his approval. Chronos-3 stays off for every customer-facing forecast until
-the criteria below pass on the client's own data and Mohamed approves. Nothing here changes the engine, the published
-contract or any switch.
+**Status: CRITERIA FROZEN (Mohamed, 23 Dec 2026); shadow runtime built, switched off** on branch
+`feat/chronos3-shadow`, separate from `fix/pre-launch-hardening`. Chronos-3 stays off for every customer-facing
+forecast; production forecasting and Rule 7 are unchanged. Promotion needs a separate, explicit production approval
+from Mohamed after the criteria below pass on the client's own data. Nothing is merged or deployed.
 
 ## 1. The decision this implements
 Mohamed approved serving Chronos-3 for all branches (23 Dec 2026) **with these conditions**: a separate, isolated PR;
@@ -65,42 +64,52 @@ nights, Eid al-Fitr and Eid al-Adha windows, public holidays), per horizon bucke
   resident memory of the forecast process, CPU seconds, failures (branch-runs where B could not be produced);
 - uncertainty: 95% cluster bootstrap over branches when at least 10 are eligible, otherwise over 4-week origin blocks.
 
-## 7. Promotion criteria (proposed numbers; all must hold)
-| ID | Stage | Criterion |
+## 7. Promotion criteria: FROZEN (Mohamed, 23 Dec 2026), before any final evaluation
+Frozen here, before Stage 1 or Stage 2 is run on any client, and never tuned against a final holdout. Each gate
+compares B with the incumbent (A: the current production selection strategy) on the same rows (paired).
+
+| ID | Gate (Mohamed's words in bold) | How it is judged |
 |---|---|---|
-| P1 | 1 | **Magnitude:** tenant WAPE change of B against A ≤ **−5%**, with the 95% CI entirely below 0 |
-| P2 | 1 | **Breadth:** B has the lower WAPE on **≥ 70%** of eligible branches |
-| P3 | 1 + 2 | **Branch guard:** a branch where B's WAPE is **> 10% worse** than A's over both stages keeps A (listed by name); more than 30% of branches guarded out means no promotion |
-| P4 | 1 (+2) | **Ramadan and Eid:** on Ramadan and Eid days, B's WAPE change ≤ 0 with the CI upper bound below +10%. If the history holds no Ramadan with 56 usable days before it, no promotion before Stage 2 has scored every Ramadan 1448 day from launch and Eid al-Fitr, and the report says how little that is |
-| P5 | 1 and 2 | **Bias:** B's tenant bias within **±5%**, and no more than 2 points worse than A's |
-| P6 | 1 and 2 | **Intervals:** B's 80% coverage between **0.75 and 0.85** tenant-wide, and at least 0.70 on Ramadan and Eid days |
-| P7 | 2 | **Live confirmation (≥ 4 full weeks):** tenant WAPE change below 0 with the CI upper bound below **+2%**, and B better on **≥ 70%** of eligible branches |
-| P8 | 2 | **Reliability:** B produced for **≥ 99%** of eligible branch-runs |
-| P9 | 2 | **Runtime:** shadow adds **≤ 10%** to the nightly run's p95 wall time and **≤ 1 GB** to its peak memory; the run ends inside the nightly window agreed with .NET |
-| P10 | after 2 | **Approval:** Mohamed approves in writing after reading the validation report; the serving switch is then turned on **for that tenant only** |
+| G1 | **At least 5% relative improvement in macro MASE** over the current production selection strategy | macro MASE = the mean over eligible branches of each branch's MASE (scaled by its seasonal-naive error); PASS if the change is ≤ −5% and its 95% CI lies below 0; FAIL if the whole CI lies above −5%; else INCONCLUSIVE |
+| G2 | **Macro and micro WAPE must not regress by more than 1% relative** | each: PASS if the change is ≤ +1%; FAIL if the whole CI lies above +1%; else INCONCLUSIVE |
+| G3 | **No adequately sampled branch cohort may regress by more than 5%** (macro MASE) | cohorts: size (scale at or above the origin's median: large, else small) × history (young: short history at the origin, else mature), as in the experiments. **Adequately sampled (fixed now, note b): at least 3 branches and at least 84 distinct scored branch-days** (3 × 4 weeks); smaller cohorts are reported, not gated. Each sampled cohort: PASS if ≤ +5%; FAIL if the whole CI lies above +5%; else INCONCLUSIVE |
+| G4 | **Nominal 80% interval coverage between 75% and 85%, no more than 3 points worse than the incumbent** | B's interval as a user would see it (the engine's interval method on B's errors); PASS if B's coverage ∈ [0.75, 0.85] and A's coverage − B's ≤ 0.03; FAIL otherwise |
+| G5 | **Absolute bias within 2%** | PASS if \|bias(B)\| ≤ 2%. **Note a:** if the incumbent itself is outside ±2% on the same rows (it was −5.7% on the Sandwich test window in 0.13.0 and v0.7.1, a level shift), the gate becomes **no worse than the incumbent**, \|bias(B)\| ≤ \|bias(A)\|, with ≤ 2% kept as the target; the report says which form applied |
+| G6 | **Paired, cluster/block-aware uncertainty** | every interval above: paired (A and B on the same rows), 95%, a cluster bootstrap over branches with at least 10 eligible branches, otherwise a moving-block bootstrap over weekly origin blocks; seeded, 4,000 resamples |
+| G7 | **Insufficient evidence is INCONCLUSIVE, and Chronos-3 stays in shadow** | minimum for any verdict other than INCONCLUSIVE: Stage 1 with at least 12 weekly origins on at least 3 eligible branches, and Stage 2 with at least 4 full weeks of scored days on at least 3 eligible branches |
 
-**Why two stages, calibrated on development data** (Sandwich development window only, never the holdout;
-PUBLIC_BENCHMARK; replaying strategy B against A over consecutive 4-week windows of target dates):
+**Verdict:** PROMOTION-ELIGIBLE only when every gate passes in both stages (then Mohamed's separate, explicit
+production approval is still needed); FAIL when any gate fails (stays in shadow, the report says why); otherwise
+INCONCLUSIVE (stays in shadow, keeps collecting).
 
-| 4-week window (2012) | Tenant WAPE change (95% CI) | Stores better | Stores ≥5% better | Strict rule | P1 + P2 shape |
-|---|---|---|---|---|---|
-| 10 Jul–6 Aug (young branches) | −29.5% (−34.4..−23.7) | 10/10 | 10/10 | pass | pass |
-| 7 Aug–3 Sep | −5.4% (−14.6..+3.1) | 6/10 | 3/10 | fail | fail |
-| 4 Sep–1 Oct | −7.5% (−15.0..−1.4) | 8/10 | 5/10 | fail | pass |
-| 2 Oct–29 Oct | +0.7% (−5.8..+7.4) | 2/10 | 1/10 | fail | fail |
-| 30 Oct–26 Nov | +0.3% (−2.3..+2.8) | 7/10 | 1/10 | fail | fail |
-| 27 Nov–24 Dec | −8.8% (−16.3..−3.0) | 9/10 | 4/10 | fail | pass |
-| whole period (24 weeks) | −8.6% (−11.3..−5.6) | 10/10 | 8/10 | pass | pass |
+**Note c, the default verdict until data accumulates:** on 19 Dec Mohamed said no client sales data exists before
+launch. If the 25-month history (§12, decision 4) does not arrive, Stage 1 cannot run, the evaluation rests on the
+live shadow after 1 March 2027, and **the verdict is INCONCLUSIVE until G7's minimum is met**, whatever the early
+numbers look like.
 
-Over the whole period Chronos-3 is better on every store, yet within 4 weeks the result moves a lot: two windows show
-no gain at all. The strict rule ("≥ 5% better on ≥ 70% of branches over 4 weeks") passes 1 window in 6, and that is the
-young-branch window; for mature branches it would never promote a model that is better on every store overall. So the
-long Stage 1 carries the magnitude test (P1, P2), and the 4 live weeks are a confirmation that B is not worse and is
-better on most branches (P7), not a fresh 5% proof. P7's shape passes 3 of the 6 windows and fails both windows
-without a gain. **Alternative, if Mohamed prefers it:** the strict rule for Stage 2, knowing it may hold Chronos-3 back
-for months even when it is better.
+**Preview on public development data (illustration only, not an evaluation; Sandwich development window, 10
+stores, never the holdout; B = raw Chronos-3 points):**
 
-## 8. Rollback (after promotion)
+| Gate | B vs A | Would be |
+|---|---|---|
+| G1 macro MASE | −7.80% (95% CI −10.30 to −5.46) | PASS |
+| G2 micro / macro WAPE | −8.62% / −8.18% | PASS |
+| G3 cohorts | large/mature (6 branches, 885 branch-days) −6.11%; small/mature (5, 862) −7.56% | PASS |
+| G4 coverage | B has no interval in these rows | not measurable |
+| G5 bias | A +0.99%, **B +2.41%** | **FAIL** (A is inside ±2%, so the absolute form applies) |
+
+**Decided (Mohamed, 23 Dec 2026): B is judged as served**, its point multiplied by the production bias correction
+(`engines/forecast/bias.py`: per branch, actual / forecast over its own last 8 fully realised origins, shrunk by
+n/(n+4), capped to ±10%, 1.0 with fewer than 2 origins), replayed per origin from B's own errors known at that origin.
+Raw, B failed G5 (+2.41%); **as served it passes every gate measurable here**: macro MASE −7.97%, micro WAPE
+−8.65%, bias +1.00% (incumbent +0.99%). The shadow keeps Chronos-3's raw points and quantiles; the evaluation applies
+the factor, so the gate is judged on what a client would see.
+
+**Background (from the first draft):** per-branch rules over 4-week windows are noisy. On the same data the rule
+"≥ 5% better on ≥ 70% of branches over 4 weeks" passed 1 window in 6 although Chronos-3 was better on every store
+over the whole period; the frozen gates are tenant-level with intervals instead.
+
+## 8. Rollback (after promotion; still a proposal, not part of the 23 Dec decisions)
 A keeps running in shadow after promotion, so a rollback is a switch, effective at the next nightly run.
 | ID | Trigger | Action | Calibration (Sandwich development window) |
 |---|---|---|---|
@@ -113,43 +122,43 @@ A keeps running in shadow after promotion, so a rollback is a switch, effective 
 | R7 | any change of the chronos-forecasting version, the weights revision, the batch size or cross-learning | back to shadow until P7 passes again (4 weeks) | — |
 Every revert is logged with its trigger and reported; going back to B needs P7 again and Mohamed's approval.
 
-## 9. Where shadow forecasts are kept: proposed contract C-021 (needs .NET agreement; nothing built on the .NET side)
-- A new **internal** result kind `forecast_shadow` (`POST /ai/results/forecast-shadow`): the `ForecastResult` shape plus
-  `role: "shadow"`, the model, the engine key and the step's timings; stored per tenant; **never** returned by a
-  user-facing endpoint, the dashboard, an export or the assistant's tools; read back only by the AI for scoring
-  (`GET /ai/results/forecast-shadow?branch_id=&issued_from=&issued_to=`). A separate result kind rather than a field
-  in `ForecastResult`, so no user-facing path can show it by accident.
-- **Until .NET stores it, Stage 2 cannot be as issued.** Fallback: a retrospective replay (Chronos-3 rerun on the data
-  as known at each nightly origin) labelled RETROSPECTIVE_SHADOW, weaker because late corrections leak in.
-  Recommendation: agree C-021 with .NET **before 1 Mar 2027**, so the Ramadan days at launch are kept as issued.
-- The implementation PR adds `docs/handoff/FORECAST_SHADOW.md` (HANDOFF_PREPARED) and logs C-021 as proposed.
+## 9. Where shadow forecasts are kept: .NET owns it (decided 23 Dec 2026), contract C-021 proposed
+Mohamed's decision: .NET owns durable shadow storage, in a separate contract and table isolated from customer-facing
+production forecasts, holding the model version, run id, tenant and branch ids, snapshot id, issue timestamp,
+configuration hash, predictions, quantiles and selection-strategy metadata, linked later to finalized actuals for
+the evaluation. Shadow results never replace or appear as production forecasts. Handoff:
+`docs/handoff/FORECAST_SHADOW.md` (HANDOFF_PREPARED; nothing built on the .NET side). Until .NET stores them, the
+shadow results live in the run only (`EngineOutput.data`), and Stage 2 cannot be as issued (a retrospective replay
+would be labelled RETROSPECTIVE_SHADOW).
 
-## 10. Implementation, once the criteria are approved (this branch; every switch off by default)
-1. `BE_FORECAST_CHRONOS3_SHADOW=0`: when on, the engine keeps B for every eligible branch at the forward origin, with
-   its wall time, peak memory and failures, in `EngineOutput.data["chronos3_shadow"]`; it is published as
-   `forecast_shadow` only once C-021 exists. Cost: Chronos-3 already runs for every branch at every origin as a Rule 7
-   candidate (in the parallel path the forward origin is prefitted too), so shadow adds at most one batched Chronos-3
-   call per run.
-2. `BE_FORECAST_CHRONOS3_SERVE=0`: the serving rule B, with A as the fallback per branch (not eligible, guarded out, or
-   failed). Never switched on by this work.
-3. `eval/chronos3_validation.py`: Stage 1 (frozen rolling origin on a tenant's history: per-branch rows, bootstrap,
-   P1–P6) and Stage 2 (scores stored shadow forecasts: P3, P5–P9); a report with every criterion PASS or FAIL, the
-   numbers behind it and the evidence label.
-4. Tests: the published `ForecastResult` is byte-identical with shadow on and off; both switches default off; a batch
-   never mixes tenants; the per-branch fallback; the criteria and rollback evaluators on synthetic data with known
-   answers; the runtime and memory fields are present.
-5. Docs in the same PR: `FORECAST_ENGINE.md`, `CHANGELOG.md`, `CONTRACTS_CHANGELOG.md` (C-021 proposed), the handoff.
-6. Review: `/code-review` and a security review in this session; Mohamed or a teammate reviews before any merge.
+## 10. Implementation (this branch; every switch off by default)
+1. **Shadow runtime (built, `engines/forecast_shadow/`, `BE_FORECAST_CHRONOS3_SHADOW=0`):** a separate engine that
+   runs after the forecast engine. The orchestrator publishes each engine's result as soon as it completes, so the
+   production forecast is already published before the shadow starts: the shadow never blocks or delays it. B is
+   computed in its own spawned process: **budget 10 minutes per tenant** (no new batch starts after it), **hard
+   timeout 15 minutes** (the process is stopped). A timeout or failure stops only the candidate: it is recorded per
+   branch with its reason, the incumbent's result is untouched, and the engine itself still completes. **Coverage per
+   night (note d):** which branches were scored, timed out, failed or were not eligible, and the scored share, in the
+   run's warnings, the log and `EngineOutput.data["chronos3_shadow"]`: timeouts that hit only large tenants would
+   bias the evaluation, so coverage is reported with every result.
+2. **Benchmark, not an SLA (built, `eval/shadow_runtime.py`):** the shadow's wall time and coverage for synthetic
+   tenants of different branch counts, results in `docs/review/SHADOW_RUNTIME.md`. The 10/15-minute limits become
+   production SLAs only after a benchmark in the production image.
+3. Still to build (after the open point in §7 is decided): `BE_FORECAST_CHRONOS3_SERVE=0` (the serving rule with
+   the incumbent as the fallback, never switched on by this work), `eval/chronos3_validation.py` (Stage 1 and Stage 2
+   with the frozen gates and verdicts), the C-021 publication once .NET agrees.
+4. Review: `/code-review` and a security review in this session; Mohamed or a teammate reviews before any merge.
 
 ## 11. Readiness states
 NOT_READY (today) → SHADOW (Stage 1 passed, collecting Stage 2) → VALIDATED (Stage 2 passed) → SERVING (Mohamed's
 written approval, per tenant). No claim of production readiness before VALIDATED on the client's own data.
 
-## 12. Decisions for Mohamed
-1. **Criteria:** approve the two-stage criteria above (recommended), or the strict rule for Stage 2.
-2. **C-021:** approve proposing shadow storage to .NET, needed before 1 Mar 2027 to keep the launch Ramadan days.
-3. **Nightly window:** the time limit P9 and R6 refer to (with .NET).
-4. **History:** confirm the 25-month history request, so Stage 1 includes Ramadan 1446 and 1447.
+## 12. Decisions (23 Dec 2026) and what is still open
+Decided by Mohamed: (1) the acceptance criteria (§7, frozen with notes a to c); (2) .NET owns shadow storage (§9,
+handoff); (3) a provisional shadow budget of 10 minutes per tenant with a 15-minute hard timeout, never delaying the
+production forecast, benchmarked before any SLA (§10); (4) a 25-month history request as a preferred evaluation
+dataset, not an onboarding requirement; Chronos-3 stays pretrained (`docs/handoff/HISTORY_REQUEST.md`).
+Decided after: B is judged as served (§7). Still open: the rollback triggers (§8).
 
 ## 13. Out of scope
 Serving Chronos-3 to any client; any .NET change; production deployment; any change to Rule 7 for the current model.

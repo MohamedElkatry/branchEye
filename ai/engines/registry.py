@@ -6,6 +6,7 @@ from connect.insight_builder import InsightBuilder
 from engines.anomaly.engine import AnomalyEngine
 from engines.base import Engine
 from engines.forecast.engine import ForecastEngine
+from engines.forecast_shadow.engine import engines_when_enabled as shadow_engines
 from engines.inventory.engine import InventoryEngine
 from engines.labour.engine import LabourEngine
 from engines.metrics.engine import MetricsEngine
@@ -31,4 +32,5 @@ def all_engines() -> list[Engine]:
         LabourEngine(),
         InsightBuilder(),
         RecommendationsEngine(),
+        *shadow_engines(),  # Chronos-3 in shadow: only with BE_FORECAST_CHRONOS3_SHADOW=1, after every other engine
     ]

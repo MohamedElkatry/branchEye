@@ -456,7 +456,7 @@ It pulls every dataset, runs the quality gate (16 business checks) and the engin
 1. Which POS / ERP systems do the first clients use (and do they send recipes / BOM)?
 2. Business-day cut-off time per tenant (for late-night sales)?
 3. How are returns, voids and discounts represented in the POS data?
-4. How many months of history can we get per client? **We need at least 25 months of daily history, from February 2025**, so Ramadan 2025 and 2026 are inside: the first client forecasts fall in Ramadan 2027 (CONTRACTS_CHANGELOG, data request under C-002 to C-010). With less, a branch still gets a forecast, but with no Ramadan effect (factor 1), wider intervals and a clear label.
+4. How many months of history can we get per client? **We prefer 25 consecutive months per branch, from February 2025** (preferred, not required: `docs/handoff/HISTORY_REQUEST.md`), so Ramadan 2025 and 2026 are inside: the first client forecasts fall in Ramadan 2027 (CONTRACTS_CHANGELOG, data request under C-002 to C-010). With less, a branch still gets a forecast, but with no Ramadan effect (factor 1), wider intervals and a clear label.
 5. Do clients have staff schedules / clock-in data (for `labour-hours`), or only payroll totals?
 6. Public holidays and local events: can you provide a per-tenant calendar?
 7. Data residency: must data stay in a specific country (e.g. KSA)? This decides which LLM provider we can use.

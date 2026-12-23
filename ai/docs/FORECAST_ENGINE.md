@@ -54,6 +54,11 @@ Code: `engines/forecast/`. Result kind: `forecasts` (`POST /ai/results/forecasts
   Above `CHRONOS_BATCH_SIZE` (128) eligible branches the batch is cut in branch id order, so the chunk matters too.
   TiRex-2 is identical across batches of 2 or more (1e-7); a batch of one branch takes another float32 kernel path
   (1.5e-4 relative). Both settings are in the config hash. Keeping or dropping cross-learning is Mohamed's decision.
+- **Chronos-3 in shadow (branch `feat/chronos3-shadow`, `BE_FORECAST_CHRONOS3_SHADOW=0`):** `engines/forecast_shadow/`
+  runs after the forecast engine (whose result is already published), computes Chronos-3's forecast for every
+  eligible branch in its own process (budget `BE_FORECAST_SHADOW_BUDGET_S`=600 s per tenant, hard timeout
+  `BE_FORECAST_SHADOW_TIMEOUT_S`=900 s) and records per branch scored, timeout, failed or not eligible with the night's
+  coverage. Nothing is served or published from it (C-021 pending); criteria: `docs/plans/CHRONOS3_SHADOW_PLAN.md`.
 - **Known issue, macOS development machines only (investigated 23 Dec 2026; not fixed in code):** a process that
   uses both torch (the foundation models) and LightGBM (the pooled model) hangs or crashes on macOS. **Cause:** three
   copies of the LLVM OpenMP runtime load into one process: torch's bundled `torch/lib/libomp.dylib`, scikit-learn's
