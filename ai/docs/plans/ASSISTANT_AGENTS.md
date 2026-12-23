@@ -289,3 +289,10 @@ Open:
 
 Defaults kept: one local branch with a commit per phase, no push; tools with no backend hidden from the LLM (eval
 stories that used them expect an honest "not available yet"); Western digits in Arabic answers, as tools return them.
+
+## D5 resolved (23 Dec 2026)
+
+`branches` in the Calendar Context Service are structured `BranchCalendarProfile` objects; its tool entry takes
+`branch_ids` (ids) plus the session's profiles. Nothing is renamed: `agent/calendar_tool.py` maps the trusted scope
+(`UserContext.branch_ids`, sorted) to profiles, and the model may only name one `branch_id`. The tool is wired to the
+stub and hidden by default until the forecast branch merges; then swap the import and remove it from `NO_BACKEND`.

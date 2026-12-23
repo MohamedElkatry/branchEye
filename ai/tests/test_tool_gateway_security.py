@@ -83,6 +83,8 @@ def test_unauthorized_branch_denied_on_every_branch_tool():
             "metric": "net_sales",
             "by": "product",
             "lines": [{"item_id": "milk", "qty": 1}],
+            "start_date": "2027-02-08",
+            "end_date": "2027-02-14",
         }
         if t.name == "get_root_causes":
             args["compare_to"] = "previous_period"

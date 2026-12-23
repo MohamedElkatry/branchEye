@@ -36,7 +36,8 @@ MONEY_KEYS = frozenset(
 COUNT_KEYS = frozenset({"orders", "qty", "units_now", "units_before", "units", "n", "days", "window_days"})
 PCT_KEYS = frozenset({"share_pct", "wape", "mape", "holdout_wape", "selection_wape"})
 FRACTION_KEYS = frozenset({"interval_level", "level"})  # 0.8 is stated as 80%
-STRUCTURAL_KEYS = frozenset({"horizon_days", "rank", "hour"})  # positions, not measures
+# positions, not measures (a calendar's weekday and week numbers would otherwise vouch for almost any small number)
+STRUCTURAL_KEYS = frozenset({"horizon_days", "rank", "hour", "weekday", "iso_year", "iso_week"})
 ROW_KINDS = {"branches": "branch", "ranking": "branch", "insights": "insight", "alerts": "insight"}
 TEXT_KEYS = frozenset({"note", "text", "reason", "reasons", "cause", "driver", "description", "message"})
 DATE_KEYS = frozenset(
@@ -160,6 +161,7 @@ class EvidenceLedger:
     def __init__(self) -> None:
         self.entries: dict[int, Evidence] = {}
         self.dates: set[str] = set()
+        self.phrases: set[str] = set()  # Hijri dates exactly as the calendar service gave them ("1 Ramadan 1448")
         self.identifiers: set[str] = set()
         self.counts: dict[str, set[int]] = {"branch": set(), "insight": set()}  # rows shown ("3 branches")
         self.day_counts: set[int] = set()  # forecast horizons
@@ -170,6 +172,12 @@ class EvidenceLedger:
 
     def _walk(self, node: Any, ctx: _Context, key: str, path: str) -> Any:
         if isinstance(node, dict):
+            if key == "hijri":  # a date, not measures: only the whole date (or month and year) may be quoted
+                year, day = node.get("year"), node.get("day")
+                for month in (node.get("month_en"), node.get("month_ar")):
+                    if month and year and day:
+                        self.phrases.update({f"{day} {month} {year}", f"{month} {year}", f"{day} {month}"})
+                return node
             inner = ctx.within(node)
             return {k: self._walk(v, inner, str(k), f"{path}/{k}" if path else str(k)) for k, v in node.items()}
         if isinstance(node, list):

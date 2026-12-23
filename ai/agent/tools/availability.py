@@ -10,7 +10,8 @@ from agent.tools.catalog import TOOLS
 
 # root_cause, inventory and labour are PlannedEngine; no engine publishes `waste`; `investigate` has no endpoint. The
 # anomaly and product_performance engines are real but publish SIGNALS only, never an `alerts` or `products` result
-# (their findings reach users through `insights`), so those two tools would answer "none" when findings exist.
+# (their findings reach users through `insights`), so those two tools would answer "none" when findings exist. The
+# calendar tool is wired to a stub (no holidays, Hijri dates or events) until the forecast branch merges.
 # tests/test_tool_availability.py fails if an offered tool reads a kind a run does not publish.
 NO_BACKEND = frozenset(
     {
@@ -21,6 +22,7 @@ NO_BACKEND = frozenset(
         "investigate",
         "get_alerts",
         "get_product_matrix",
+        "get_calendar_context",
     }
 )
 ALL_TOOLS = frozenset(t.name for t in TOOLS)

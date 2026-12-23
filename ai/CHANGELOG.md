@@ -2,6 +2,10 @@
 
 Changes to `.NET`-facing contracts are recorded separately in `docs/dotnet/CONTRACTS_CHANGELOG.md`.
 
+## Unreleased: assistant calendar tool (23 Dec 2026)
+
+- `get_calendar_context`: thin adapter from the user's branch scope to the Calendar Context Service input (stub; hidden until it merges). Hijri dates are quoted only as the service gave them.
+
 ## Assistant, unreleased (branch `feat/assistant-agents`, from `ai/main` b14d8d3; not merged, not pushed)
 
 ### Models: registry and native Ollama (23 Dec 2026, Phase 8 brought forward; approved by Mohamed)
