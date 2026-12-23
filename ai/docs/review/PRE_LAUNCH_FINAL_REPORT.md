@@ -52,7 +52,7 @@ nothing of it is in this PR. The evidence behind the decision:
 | 17 grouped Ramadan effects | code + SYNTHETIC tests only | `32fa68e` |
 | Independent review of the hardening branch | done: 7 findings, all fixed with failing tests first | `54c1c61` |
 | In-session `/code-review high` and security review (23 Dec) | code review: 10 findings, all confirmed and fixed with a failing test first; security review: no high or medium vulnerability, one hygiene note fixed | `b303152` |
-| PR #2 review (Graphify) and service hardening (23 Dec) | 12 review findings, all real, fixed with failing tests (none changes a production number; the holdout's amounts were checked: all plain decimals, the result stands); plus the CI fix, the dev key refused outside dev, publication retries, .NET client errors | the PR head |
+| PR #2 review (Graphify) and service hardening (23 Dec) | 12 review findings, all real, fixed with failing tests (none changes a production number; the holdout's amounts were checked: all plain decimals, the result stands); plus the CI fix, the dev key refused outside dev, publication retries, .NET client errors; Graphify's second review (duplicate results on a retry, 429/408, smoke tests in production mode) fixed too | the PR head |
 | New final holdout (decision 3) | **run once** (23 Dec 2026), with a protocol deviation (§4) | `1668224`, `a2547d5`, `9f1e51f`, `6e7d58b`, `c461769` |
 
 The 15 review findings (`FORECAST_ANY_POS_PLAN.md` §7, 22 Dec 2026): F1–F7, F9, F10, F12–F15 fixed; F8 fixed with

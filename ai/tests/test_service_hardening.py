@@ -63,7 +63,7 @@ def _snapshot():
 
 
 def test_a_failed_publication_is_retried_then_recorded_and_the_other_engines_go_on():
-    pub = _Publisher({"a": [DotNetError("503", status=503)] * 9, "b": [DotNetError("no answer")]})
+    pub = _Publisher({"a": [DotNetError("503", status=503)] * 9, "b": [DotNetError("refused", sent=False)]})
     waits: list[float] = []
     orch = Orchestrator([_Engine("ea", "a"), _Engine("eb", "b")], publisher=pub, publish_backoff=(1, 2, 4),
                         sleep=waits.append)  # fmt: skip
@@ -95,10 +95,13 @@ def test_no_answer_a_timeout_or_a_bad_body_is_a_dotnet_error():
 
     cases = [
         (down, None, True),
-        (slow, None, True),
+        (slow, None, False),  # sent, then no answer: .NET may have stored it, so it is not retried
         (lambda r: httpx.Response(200, text="<html>"), 200, False),
         (lambda r: httpx.Response(503, text="busy"), 503, True),
         (lambda r: httpx.Response(404, text="nope"), 404, False),
+        (lambda r: httpx.Response(429, text="slow down"), 429, True),
+        (lambda r: httpx.Response(408, text="timeout"), 408, True),
+        (lambda r: httpx.Response(500, text="boom"), 500, False),
     ]
     for handler, status, retryable in cases:
         with pytest.raises(DotNetError) as e:
@@ -116,3 +119,51 @@ def test_the_client_closes_only_the_connection_pool_it_opened():
         pass
     assert not injected.is_closed
     injected.close()
+
+
+# ---------------------------------------------------------------- Graphify's second review (71b7fbf)
+def test_an_ambiguous_failure_is_never_retried_so_no_result_is_stored_twice():
+    """A timeout after sending, or a 500, may have been stored by .NET: retrying could store it twice."""
+    for error in (DotNetError("read timeout"), DotNetError("500", status=500)):
+        pub = _Publisher({"a": [error]})
+        report = Orchestrator([_Engine("ea", "a")], publisher=pub, sleep=lambda s: None).run(_snapshot(), publish=True)
+        assert pub.calls == ["a"] and "ea" in report.unpublished
+
+
+def test_a_result_post_carries_the_same_idempotency_key_for_the_same_result():
+    keys: list[str] = []
+
+    def capture(request):
+        keys.append(request.headers.get("Idempotency-Key", ""))
+        return httpx.Response(200, json={"stored": True})
+
+    client = _client(capture)
+    client.post_result("forecasts", {"run": {"run_id": "r1"}, "x": 1})
+    client.post_result("forecasts", {"x": 1, "run": {"run_id": "r1"}})  # the same result, keys in another order
+    client.post_result("forecasts", {"run": {"run_id": "r2"}, "x": 1})
+    assert keys[0] and keys[0] == keys[1] != keys[2]
+
+
+def test_the_mock_stores_a_repeated_result_once(mock_http):
+    client = DotNetClient("http://mock", "multi-pos-token", http=mock_http, tenant_id="demo-multi-pos")
+    kind = "idempotency-test"
+    body = {"target": "net_sales", "run": {"created_at": "2026-12-01T08:00:00+00:00"}}
+    first, second = client.post_result(kind, body), client.post_result(kind, body)
+    assert first["stored"] is True and second.get("duplicate") is True
+    assert len(client.published_results(kind)) == 1
+
+
+def test_the_image_smoke_tests_run_in_production_mode():
+    import importlib
+    import os
+
+    workflow = (Path(__file__).resolve().parents[2] / ".github" / "workflows" / "ai.yml").read_text()
+    smoke = [line for line in workflow.splitlines() if "container_smoke" in line or "brancheye-ai" in line]
+    assert "BE_ENVIRONMENT=dev" not in workflow and any("BE_INTERNAL_API_KEY" in line for line in smoke)
+    os.environ["BE_INTERNAL_API_KEY"] = STRONG
+    try:
+        import scripts.container_smoke as smoke_script
+
+        assert importlib.reload(smoke_script).KEY == {"X-Internal-Key": STRONG}
+    finally:
+        del os.environ["BE_INTERNAL_API_KEY"]

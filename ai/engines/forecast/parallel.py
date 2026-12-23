@@ -63,14 +63,14 @@ def _cgroup_cpu_limit() -> float | None:
     """The container's CPU limit in CPUs (docker --cpus, a Kubernetes limit), or None when there is none (F15)."""
     for path in CPU_MAX_FILES:
         try:
-            parts = open(path).read().split()  # noqa: SIM115 (one read)
+            parts = open(path).read(256).split()  # noqa: SIM115 (one read, bounded: a one-line kernel file)
         except OSError:
             continue
         if len(parts) == 2 and parts[0].isdigit() and parts[1].isdigit() and int(parts[1]) > 0:
             return int(parts[0]) / int(parts[1])
         return None  # "max": no limit, or a line we do not understand
     try:
-        quota, period = (int(open(p).read().strip()) for p in CPU_V1_FILES)  # noqa: SIM115
+        quota, period = (int(open(p).read(64).strip()) for p in CPU_V1_FILES)  # noqa: SIM115 (bounded)
     except (OSError, ValueError):
         return None
     return quota / period if quota > 0 and period > 0 else None

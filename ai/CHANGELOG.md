@@ -59,8 +59,12 @@ suite 903 passed, 22 skipped, 0 failed (95.72%).
   fails is recorded (`RunReport.unpublished`, a warning, outcome `partial`) and the other engines go on, where one
   failure used to stop the run.
 - **The .NET client:** a timeout, a network failure, an HTTP error or a body that is not JSON is a `DotNetError` with
-  its status (`retryable` for no answer or a 5xx); the client closes the connection pool it opened (the run and chat
-  endpoints use it as a context manager).
+  its status; the client closes the connection pool it opened (the run and chat endpoints use it as a context
+  manager).
+- **Graphify's second review (71b7fbf), fixed:** a retry could store a result twice (a timeout after .NET stored it):
+  only failures .NET certainly did not process are retried now (never sent, 408, 429, 502–504; 429 and 408 were
+  treated as permanent before), and every result POST carries an `Idempotency-Key` (proposed C-022; the mock honours
+  it). The image smoke tests run in production mode with a random key, as shipped. The cgroup reads are bounded.
 
 ### In-session code review (high) and security review (23 Dec 2026): 10 findings, all fixed with a failing test
 Each finding was reproduced by a test in `tests/test_hardening_code_review.py` that failed before its fix.

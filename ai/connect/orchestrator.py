@@ -3,9 +3,10 @@
 - Order comes from each engine's depends_on + optional_deps (a DAG, sorted with graphlib).
 - An engine is skipped if its data capability is missing, or a hard dependency did not complete.
 - One engine failing never stops the others; the failure is recorded in the run report.
-- Signals go to the Signal Store; results can be published to .NET. A publication that gets no answer or a 5xx is
-  retried with backoff; one that still fails is recorded (`unpublished`, outcome `partial`) and the run goes on: one
-  engine's undelivered result never stops the others (PR #2, 23 Dec 2026).
+- Signals go to the Signal Store; results can be published to .NET. A publication .NET certainly did not process
+  (never sent, 408, 429, 502-504) is retried with backoff; an ambiguous failure (a timeout after sending, a 500) is
+  not, so a result is never stored twice; one that still fails is recorded (`unpublished`, outcome `partial`) and
+  the run goes on: one engine's undelivered result never stops the others (PR #2, 23 Dec 2026).
 Start with plain function calls in one process. Move to a queue only when runs get slow.
 """
 
@@ -80,7 +81,8 @@ class Orchestrator:
         self.publisher = publisher
 
     def _publish(self, kind: str, payload: dict) -> str | None:
-        """Post one result; retry no answer or a 5xx with backoff. None when delivered, else why it was not."""
+        """Post one result; retry only what .NET certainly did not process (DotNetError.retryable), with backoff.
+        None when delivered, else why it was not."""
         assert self.publisher is not None
         waits = (0.0, *self.publish_backoff)
         for attempt, wait in enumerate(waits):
