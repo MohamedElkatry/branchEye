@@ -3,7 +3,8 @@
 Status: **Phase 0 approved by Mohamed on 23 Dec 2026, with conditions (§0); Phase 0 done (`ASSISTANT_PHASE_0.md`).
 Phases 1, 2 and 3 approved the same day ("continue Phase 1", "start Phase 2", "start Phase 3"): code done, every code
 gate green, reports `docs/review/ASSISTANT_PHASE_1.md` to `_3.md`; golden set v1 frozen; calendar tool
-wired (D5, §6.4) and hidden until the forecast branch merges; eval gates wait for the local model.** Each later phase starts after Mohamed's review of the one before. Local Qwen eval: **pending, runs tonight**
+wired (D5, §6.4) and hidden until the forecast branch merges; eval gates wait for the local model.** Each later phase starts after Mohamed's review of the one before. Local Qwen eval: **not run**
+(download stopped by Mohamed, 23 Dec). On 23 Dec he also approved Phases 5-9 in one go: done, `docs/review/ASSISTANT_REPORT.md`
 (§2.1).
 Worktree `../brancheye-ai-assistant`, local branch `feat/assistant-agents`, from `ai/main` at `b14d8d3`. No push, no
 merge. Decision record: `docs/adr/0003-assistant-orchestrator-and-specialists.md`.
@@ -201,10 +202,10 @@ code path (the gateway refuses any `ToolSpec.kind` other than `read`/`draft`; a 
 | **3 Context Builder** ✅ code | page check, business date and branch profile through `calendar_context.v1` (stub), freshness, history-not-evidence; golden set v1 frozen (77 cases). Calendar tool wired (D5, §6.4), hidden until the forecast branch merges. Report: `docs/review/ASSISTANT_PHASE_3.md` | tests ✅; frozen set hash recorded ✅; single-agent baseline on v1 **tonight** |
 | **4 Orchestrator + specialists** ✅ code, off | router tiers, orchestrator (code), 3 specialists, synthesis; multi-agent behind `BE_ASSISTANT_MULTI_AGENT` (off) | routing ≥ 90%, language ≥ 90%; **multi-agent beats the single-agent baseline (§6.2)** or stays off: **not measured, needs Qwen**. Report: `docs/review/ASSISTANT_PHASE_4.md` |
 | **5 Action policy** ✅ | tiers, explicit intent, idempotency, one draft per turn | zero unauthorized actions |
-| **6 Reports/files** | design only until a .NET file contract exists | **own gate: stop for Mohamed** |
-| **7 SSE** | progress events + the verified final answer only | same answer as JSON; deadline held |
+| **6 Reports/files** ✅ design: `ASSISTANT_FILES.md` | design only until a .NET file contract exists | **own gate: stop for Mohamed** |
+| **7 SSE** ✅ | progress events + the verified final answer only | same answer as JSON; deadline held |
 | **8 Models** ✅ (brought forward, 23 Dec) | registry `config/models.yaml`, `python -m tools.models list|test|use`, `python -m eval.compare` on the frozen set → `eval/results/leaderboard.md` | brief's gates; any security failure rejects a model |
-| **9 Handoff** | .NET docs after agreement, `make contracts`, review, `docs/review/ASSISTANT_REPORT.md` | **stop** |
+| **9 Handoff** ✅ | .NET docs after agreement, `make contracts`, review, `docs/review/ASSISTANT_REPORT.md` | **stop** |
 
 ### 6.1 Acceptance criteria and readiness labels
 

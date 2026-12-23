@@ -21,14 +21,14 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from agent.actions import DraftPolicy
 from agent.budget import TurnBudget
 from agent.calendar_tool import run_calendar
 from agent.context import FactsSource, StaticFacts, TurnContext, build_context, safe_page
 from agent.errors import ErrorCode
-from agent.evidence import EvidenceLedger
+from agent.evidence import Evidence, EvidenceLedger
 from agent.router import Route, route
 from agent.tool_gateway import TRANSIENT, ToolGateway, ToolOutcome
 from agent.tools.catalog import BY_NAME
@@ -36,8 +36,19 @@ from agent.trace import TurnTrace, conversation_hash
 from agent.verify import Outcome, Verification, compose, verify
 from clients.dotnet_client import DotNetClient
 from clients.llm_client import LLMClient, LLMError, LLMReply
-from contracts.tools import ChatRequest, ChatResponse, ToolCall, ToolSpec
+from contracts.tools import (
+    ChatProgress,
+    ChatRequest,
+    ChatResponse,
+    ChatResponseDetails,
+    EvidenceItem,
+    ProposedAction,
+    ToolCall,
+    ToolSpec,
+)
 
+Stage = Literal["reading", "tool", "thinking", "merging", "checking"]
+Status = Literal["ok", "partial", "refused", "unavailable"]
 PROMPTS = Path(__file__).parent / "prompts"
 log = logging.getLogger(__name__)
 MAX_TOOL_ROUNDS = 6
@@ -118,6 +129,7 @@ class AgentConfig:
     stale_data_days: int = 3  # a branch whose data ends earlier than this is flagged
     # Router and specialists (plan §5.1). Off until the benchmark rule of plan §6.2 is met
     multi_agent: bool = False
+    response_details: bool = False  # C-031 fields in the reply; off until .NET agrees
     domain_rounds: int = 3  # rounds of tool calls for a one-domain turn and for each specialist
     domain_calls: int = 4
     specialist_workers: int = 3  # specialists at a time; 1 for a runtime that serves one request at a time
@@ -168,6 +180,16 @@ class Turn:
     history: list[dict[str, Any]]
     drafts: DraftPolicy
     calls: list[ToolCall] = field(default_factory=list)
+    progress: Callable[[ChatProgress], None] | None = None
+
+    def tell(self, stage: Stage, part: str = "", tool: str = "") -> None:
+        """Report progress to whoever listens. A listener that fails never costs the answer."""
+        if self.progress is not None:
+            try:
+                self.progress(ChatProgress(stage=stage, part=part or None, tool=tool or None))
+            except Exception as exc:
+                log.warning("progress listener failed: %s", type(exc).__name__)
+                self.progress = None
 
     def draft_note(self, text: str) -> str:
         """What became of the draft, when `text` doesn't already say it. The model's words can't settle that."""
@@ -213,7 +235,7 @@ class Agent:
         self.now = now or (lambda: datetime.now(timezone.utc))
         self.last_trace: TurnTrace | None = None
 
-    def chat(self, req: ChatRequest) -> ChatResponse:
+    def chat(self, req: ChatRequest, progress: Callable[[ChatProgress], None] | None = None) -> ChatResponse:
         cfg = self.config
         budget = TurnBudget(cfg.deadline_s, reserve=cfg.reserve_s, clock=self.clock)
         trace = TurnTrace(
@@ -224,24 +246,78 @@ class Agent:
         )
         self.last_trace = trace
         try:
-            resp = self._turn(req, budget, trace)
+            resp = self._turn(req, budget, trace, progress)
         except Exception:  # failure isolation: an unexpected bug gives the fixed reply, never a 500
             log.exception("assistant turn failed")
             trace.add_error(ErrorCode.INTERNAL)
             trace.outcome = "fallback:unavailable"
-            resp = ChatResponse(
-                conversation_id=req.conversation_id, text=FALLBACK_TEXT["unavailable"][req.user.language]
-            )
+            resp = self._respond(req, trace, FALLBACK_TEXT["unavailable"][req.user.language])
         trace.total_ms = budget.elapsed_ms()
         trace.emit()
         return resp
 
-    def _turn(self, req: ChatRequest, budget: TurnBudget, trace: TurnTrace) -> ChatResponse:
+    def _respond(
+        self,
+        req: ChatRequest,
+        trace: TurnTrace,
+        text: str,
+        *,
+        turn: Turn | None = None,
+        used: list[Evidence] | None = None,
+        partial: bool = False,
+    ) -> ChatResponse:
+        """The reply; with `response_details`, also the C-031 fields."""
+        base = ChatResponse(
+            conversation_id=req.conversation_id,
+            text=text,
+            tool_calls=turn.calls if turn else [],
+            evidence_refs=[e.ref_string() for e in used or []],
+        )
+        if not self.config.response_details:
+            return base
+        kind = trace.outcome.removeprefix("fallback:")
+        refused = kind in ("refused", "scope", "access", "too_long")
+        status: Status = (
+            "partial" if partial else "ok" if kind == "answered" else "refused" if refused else "unavailable"
+        )
+        code = trace.error_codes[0] if trace.error_codes else None if kind == "answered" else kind
+        drafts = turn.drafts if turn else None
+        actions = []
+        if drafts and (drafts.draft_id or drafts.uncertain):
+            actions = [ProposedAction(id=drafts.draft_id, state="created" if drafts.draft_id else "uncertain")]
+        return ChatResponseDetails(
+            **dict(base),
+            status=status,
+            error_code=None if status == "ok" else code,
+            evidence=[
+                EvidenceItem(
+                    value=e.value,
+                    unit=e.unit or "",
+                    currency=e.currency,
+                    branch_id=e.branch_id,
+                    period=e.period,
+                    as_of=e.as_of,
+                    tool=e.tool,
+                    source=e.source,
+                )
+                for e in used or []
+            ],
+            proposed_actions=actions,
+            model=" / ".join(x for x in (trace.profile, trace.model) if x),
+        )
+
+    def _turn(
+        self,
+        req: ChatRequest,
+        budget: TurnBudget,
+        trace: TurnTrace,
+        progress: Callable[[ChatProgress], None] | None = None,
+    ) -> ChatResponse:
         cfg = self.config
         lang = req.user.language
         if len(req.message) > cfg.message_max_chars:
             trace.outcome = "fallback:too_long"
-            return ChatResponse(conversation_id=req.conversation_id, text=FALLBACK_TEXT["too_long"][lang])
+            return self._respond(req, trace, FALLBACK_TEXT["too_long"][lang])
         now = self.now()
         try:
             context = build_context(req, self.facts, now, stale_data_days=cfg.stale_data_days)
@@ -252,6 +328,8 @@ class Agent:
         turn = Turn(
             req, context, now, budget, trace, safe_history(req.history, cfg.history_max_chars), DraftPolicy.of(req)
         )
+        turn.progress = progress
+        turn.tell("reading")
         system = system_prompt(req, context)
         if not cfg.multi_agent:
             return self._single(turn, system)
@@ -295,7 +373,7 @@ class Agent:
         text = FALLBACK_TEXT[kind][turn.req.user.language]
         if turn.drafts.sent:  # "try again" after a draft exists would order twice
             text = "\n".join(t for t in (text, turn.draft_note(text)) if t)
-        return ChatResponse(conversation_id=turn.req.conversation_id, tool_calls=turn.calls, text=text)
+        return self._respond(turn.req, turn.trace, text, turn=turn)
 
     def check(self, turn: Turn, work: Work, text: str) -> Verification:
         return verify(
@@ -314,6 +392,7 @@ class Agent:
     ) -> ChatResponse:
         """The reply: verified text, what code knows is missing (`unknown`, `limitations`), and the evidence."""
         trace, lang = turn.trace, turn.req.user.language
+        turn.tell("checking")
         trace.numbers_rendered += checked.rendered
         trace.numbers_retyped += checked.retyped
         trace.numbers_removed += checked.untraced
@@ -329,12 +408,10 @@ class Agent:
         if not text:
             return self.fallback(turn, "empty")
         trace.outcome = "answered"
-        return ChatResponse(
-            conversation_id=turn.req.conversation_id,
-            tool_calls=turn.calls,
-            text=text,
-            evidence_refs=[e.ref_string() for e in checked.used],
-        )
+        answered = {o.tool for o in work.outcomes if o.ok}
+        gaps = any(o.status != "ok" if o.ok else o.tool not in answered for o in work.outcomes)
+        partial = bool(gaps or unknown or limitations or checked.segments_removed)
+        return self._respond(turn.req, trace, text, turn=turn, used=checked.used, partial=partial)
 
     def _single(self, turn: Turn, system: str, chosen: Route | None = None) -> ChatResponse:
         """One agent: with every tool and today's limits, or a route's tools and tighter limits."""
@@ -375,7 +452,7 @@ class Agent:
         messages = [*turn.history, {"role": "user", "content": question}]
         if first is not None:
             messages.append({"role": "assistant", "content": "", "tool_calls": [first.model_dump()]})
-            messages.append(self._tool_message(turn, work, gateway, first, 0, budget, max_calls))
+            messages.append(self._tool_message(turn, work, gateway, first, 0, budget, max_calls, role))
         for _ in range(rounds):
             kind, reply = self.ask(turn, llm, system, messages, tools, budget, role)
             if reply is None:
@@ -391,7 +468,7 @@ class Agent:
                 }
             )
             for index, call in enumerate(reply.tool_calls):
-                messages.append(self._tool_message(turn, work, gateway, call, index, budget, max_calls))
+                messages.append(self._tool_message(turn, work, gateway, call, index, budget, max_calls, role))
         return "limit", ""
 
     def ask(
@@ -407,6 +484,7 @@ class Agent:
         """One model call within the budget: (None, its reply), or (why there is none, None)."""
         trace = turn.trace
         tag = {"role": role} if role else {}
+        turn.tell("merging" if role == "synthesis" else "thinking", "" if role == "synthesis" else role)
         limit = budget.call_limit(self.config.llm_call_cap_s)
         if limit is None:
             trace.add_error(ErrorCode.TURN_DEADLINE)
@@ -441,10 +519,12 @@ class Agent:
         index: int,
         budget: TurnBudget,
         max_calls: int,
+        role: str = "",
     ) -> dict[str, Any]:
         """Run one call through the gateway (or reuse its answer) and return it as DATA for the model."""
         cfg, trace = self.config, turn.trace
         turn.calls.append(call)
+        turn.tell("tool", role, call.name if call.name in BY_NAME else "")  # a made-up name is the model's text
         work.calls.append(call)
         key = json.dumps([call.name, call.arguments], sort_keys=True, default=str)
         content = None

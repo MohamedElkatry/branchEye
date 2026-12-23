@@ -40,7 +40,18 @@ from contracts.results import (
     MetricsResult,
 )
 from contracts.signals import Insight, InsightsResult, Signal
-from contracts.tools import ChatRequest, ChatResponse, PageContext, ToolCall, ToolResult, UserContext
+from contracts.tools import (
+    ChatProgress,
+    ChatRequest,
+    ChatResponse,
+    ChatResponseDetails,
+    EvidenceItem,
+    PageContext,
+    ProposedAction,
+    ToolCall,
+    ToolResult,
+    UserContext,
+)
 from data.snapshot import DATASET_CAPABILITY
 
 OUT = Path(__file__).resolve().parent.parent / "docs" / "dotnet"
@@ -72,6 +83,10 @@ EXTRA: dict[str, type[BaseModel]] = {
     "PageContext": PageContext,
     "ChatRequest": ChatRequest,
     "ChatResponse": ChatResponse,
+    "ChatResponseDetails": ChatResponseDetails,  # proposed: C-031
+    "EvidenceItem": EvidenceItem,
+    "ProposedAction": ProposedAction,
+    "ChatProgress": ChatProgress,  # proposed: C-036
     "ToolCall": ToolCall,
     "ToolResult": ToolResult,
 }
@@ -192,6 +207,10 @@ def main() -> None:
     assistant: tuple[type[BaseModel], ...] = (ChatRequest, UserContext, PageContext, ChatResponse, ToolCall, ToolResult)
     for m in assistant:
         md += [f"### {m.__name__}", "", *table(m), ""]
+    md += ["### Proposed, not agreed and off (CONTRACTS_CHANGELOG.md C-031, C-036)", ""]
+    proposed: tuple[type[BaseModel], ...] = (ChatResponseDetails, EvidenceItem, ProposedAction, ChatProgress)
+    for m in proposed:
+        md += [f"#### {m.__name__}", "", *table(m), ""]
     (OUT / "DATA_CONTRACTS.md").write_text("\n".join(md) + "\n")
     print("wrote", OUT / "contracts.schema.json", "and", OUT / "DATA_CONTRACTS.md")
 

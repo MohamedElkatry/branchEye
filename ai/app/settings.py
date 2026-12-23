@@ -53,6 +53,8 @@ class Settings(BaseSettings):
     assistant_history_max_chars: int = 6000
     # Router, orchestrator and specialists (plan Phase 4). Off until the benchmark rule in plan §6.2 is met
     assistant_multi_agent: bool = False
+    # C-031 fields (status, error_code, evidence, proposed_actions, model) in /internal/chat; off until .NET agrees
+    assistant_response_details: bool = False
     assistant_specialist_workers: int = (
         3  # specialists at a time; 1 when the model server handles one request at a time
     )

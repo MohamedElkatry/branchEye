@@ -559,3 +559,49 @@ Every result carries an `EngineRun` so any number can be traced to its data and 
 | `data` | any | no | default `null` |
 | `error` | string \| null | no | default `null` |
 
+### Proposed, not agreed and off (CONTRACTS_CHANGELOG.md C-031, C-036)
+
+#### ChatResponseDetails
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `conversation_id` | string | yes |  |
+| `text` | string | yes |  |
+| `tool_calls` | list[ToolCall] | no | default `[]` |
+| `evidence_refs` | list[string] | no | default `[]` |
+| `suggestions` | list[string] | no | default `[]` |
+| `status` | `ok` \| `partial` \| `refused` \| `unavailable` | no | default `"ok"` |
+| `error_code` | string \| null | no | default `null` |
+| `evidence` | list[EvidenceItem] | no | default `[]` |
+| `proposed_actions` | list[ProposedAction] | no | default `[]` |
+| `model` | string | no | default `""` |
+
+#### EvidenceItem
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `value` | decimal | yes |  |
+| `unit` | string | no | default `""` |
+| `currency` | string \| null | no | default `null` |
+| `branch_id` | string \| null | no | default `null` |
+| `period` | string \| null | no | default `null` |
+| `as_of` | string \| null | no | default `null` |
+| `tool` | string | yes |  |
+| `source` | string | no | default `""` |
+
+#### ProposedAction
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `type` | string | no | default `"purchase_request_draft"` |
+| `id` | string | no | default `""` |
+| `state` | `created` \| `uncertain` | no | default `"created"` |
+
+#### ChatProgress
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `stage` | `reading` \| `tool` \| `thinking` \| `merging` \| `checking` | yes |  |
+| `part` | string \| null | no | default `null` |
+| `tool` | string \| null | no | default `null` |
+
