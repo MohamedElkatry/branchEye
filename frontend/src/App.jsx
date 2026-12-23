@@ -4,6 +4,7 @@ import Icon from "./components/Icon";
 import AlertsView from "./components/AlertsView";
 import BudgetsView from "./components/BudgetsView";
 import BranchesView from "./components/BranchesView";
+import CompanyView from "./components/CompanyView";
 import PeakHoursView from "./components/PeakHoursView";
 import MenuEngineeringView from "./components/MenuEngineeringView";
 import InsightsView from "./components/InsightsView";
@@ -22,6 +23,8 @@ import PerformanceView from "./components/PerformanceView";
 import ReportsView from "./components/ReportsView";
 import SalesView from "./components/SalesView";
 import SettingsView from "./components/SettingsView";
+import UsersView from "./components/UsersView";
+import { Icon as KitIcon } from "./components/kit";
 import { navIcons } from "./auth/navIcons";
 import { pages, sections } from "./auth/pages";
 import {
@@ -46,7 +49,9 @@ const alertTabs = [
   { id: "Weekly Alerts", label: "Weekly Alrets" },
 ];
 
-function NavIcon({ id }) {
+function NavIcon({ id, icon }) {
+  // Pages that aren't in the Figma sidebar yet use a kit icon.
+  if (icon) return <KitIcon name={icon} className="size-5" stroke={1.5} />;
   return (
     <svg viewBox={`26 ${navIcons[id].y} 20 20`} className="size-5 shrink-0 overflow-visible" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
       {navIcons[id].paths.map(([d, flags]) => (
@@ -118,7 +123,7 @@ function initials(name) {
   return [words[0], words.length > 1 ? words.at(-1) : ""].map((word) => word.charAt(0).toUpperCase()).join("");
 }
 
-export default function App({ user, onLogout }) {
+export default function App({ user, onUserChange, onLogout }) {
   const isDesktop = useMediaQuery("(min-width: 1024px)");
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
@@ -164,6 +169,8 @@ export default function App({ user, onLogout }) {
   // Like the Figma sidebar: every page, grouped in its three sections.
   const activeNav = selectedNav;
   const current = pages.find((item) => item.id === activeNav);
+  const visiblePages = pages.filter((item) => !item.permission || user.permissions?.includes(item.permission));
+  const visibleSections = sections.filter((section) => visiblePages.some((item) => item.section === section));
 
   useEffect(() => {
     document.title = activeNav === "performance" ? "Branches Performance" : "BranchEye";
@@ -256,14 +263,14 @@ export default function App({ user, onLogout }) {
             )}
           </div>
           <nav className={`flex min-h-0 flex-col gap-1.5 overflow-y-auto px-3 pb-2 ${sidebarCollapsed ? "items-center" : "w-full"}`}>
-            {sections.map((section, index) => (
+            {visibleSections.map((section, index) => (
               <div key={section} className={`flex flex-col gap-0.5 ${sidebarCollapsed ? "items-center" : ""}`}>
                 {sidebarCollapsed ? (
                   index > 0 && <span aria-hidden="true" className="my-1 h-px w-8 bg-line" />
                 ) : (
                   <p className="px-3 pt-1 text-[12px] font-medium leading-[1.5] text-muted">{section}</p>
                 )}
-                {pages.filter((item) => item.section === section).map((item) => {
+                {visiblePages.filter((item) => item.section === section).map((item) => {
               const active = item.id === activeNav && !settingsOpen;
               return (
                 <button
@@ -279,7 +286,7 @@ export default function App({ user, onLogout }) {
                     sidebarCollapsed ? "w-10 justify-center px-0" : "w-full"
                   } ${active ? "bg-[#E3ECF2] text-primary" : "text-[#4E505A] hover:bg-[#F6F6F6]"}`}
                 >
-                  <NavIcon id={item.id} />
+                  <NavIcon id={item.id} icon={item.icon} />
                   {!sidebarCollapsed && <span className="min-w-0">{item.label}</span>}
                 </button>
               );
@@ -465,6 +472,10 @@ export default function App({ user, onLogout }) {
               setBranch={setBranch}
               menusRef={menusRef}
             />
+          ) : activeNav === "users" ? (
+            <UsersView currentUser={user} onCurrentUserChange={onUserChange} openMenu={openMenu} setOpenMenu={setOpenMenu} menusRef={menusRef} />
+          ) : activeNav === "company" ? (
+            <CompanyView onSaved={(company) => onUserChange({ ...user, companyName: company.name })} />
           ) : activeNav === "alerts" ? (
             <AlertsView />
           ) : activeNav === "reports" ? (

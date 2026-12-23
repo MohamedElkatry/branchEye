@@ -73,7 +73,7 @@ function Session() {
   }
 
   if (status === "loading") return <div className="min-h-screen" role="status" aria-label="Loading BranchEye" />;
-  if (status === "signed-in" && !user.mustChangePassword) return <App user={user} onLogout={signOut} />;
+  if (status === "signed-in" && !user.mustChangePassword) return <App user={user} onUserChange={setUser} onLogout={signOut} />;
 
   return (
     <AuthLayout>

@@ -1,4 +1,4 @@
-// The sign-in endpoints of the .NET API (backend/README.md, "Sign-in").
+// The .NET API (backend/README.md, "Sign-in", "Users" and "Company profile").
 
 export class ApiError extends Error {
   constructor(status, code, message, details) {
@@ -9,10 +9,16 @@ export class ApiError extends Error {
   }
 }
 
+// What to show for a failed request on a signed-in page. After a 401 the session is over: a fresh load shows the sign-in page.
+export function messageOf(error) {
+  if (error.status === 401) window.location.reload();
+  return [error.message, ...(error.details ?? [])].join(" ");
+}
+
 async function request(method, path, body) {
   let response;
   try {
-    response = await fetch(`/api/auth/${path}`, {
+    response = await fetch(`/api/${path}`, {
       method,
       headers: body ? { "Content-Type": "application/json" } : undefined,
       body: body ? JSON.stringify(body) : undefined,
@@ -27,9 +33,22 @@ async function request(method, path, body) {
   throw new ApiError(response.status, data?.error ?? "unexpected", data?.message ?? "Something went wrong on our side. Please try again.", data?.details);
 }
 
-export const login = (email, password) => request("POST", "login", { email, password });
-export const logout = () => request("POST", "logout");
-export const getMe = () => request("GET", "me");
-export const forgotPassword = (email) => request("POST", "forgot-password", { email });
-export const resetPassword = (email, token, newPassword) => request("POST", "reset-password", { email, token, newPassword });
-export const changePassword = (currentPassword, newPassword) => request("POST", "change-password", { currentPassword, newPassword });
+export const login = (email, password) => request("POST", "auth/login", { email, password });
+export const logout = () => request("POST", "auth/logout");
+export const getMe = () => request("GET", "auth/me");
+export const forgotPassword = (email) => request("POST", "auth/forgot-password", { email });
+export const resetPassword = (email, token, newPassword) => request("POST", "auth/reset-password", { email, token, newPassword });
+export const changePassword = (currentPassword, newPassword) => request("POST", "auth/change-password", { currentPassword, newPassword });
+
+// Admin only (the users.manage permission). Each change returns the user as saved.
+export const getUsers = () => request("GET", "users");
+export const getRoles = () => request("GET", "roles");
+export const inviteUser = (user) => request("POST", "users", user);
+export const updateUser = (id, user) => request("PUT", `users/${id}`, user);
+export const resendInvitation = (id) => request("POST", `users/${id}/resend-invitation`);
+export const deactivateUser = (id) => request("POST", `users/${id}/deactivate`);
+export const reactivateUser = (id) => request("POST", `users/${id}/reactivate`);
+
+// Admin only (the company.manage permission).
+export const getCompany = () => request("GET", "company");
+export const updateCompany = (company) => request("PUT", "company", company);

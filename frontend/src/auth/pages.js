@@ -1,5 +1,6 @@
 // Sidebar pages, in the same sections, order and names as the Figma sidebar.
-export const sections = ["Analytics & Operations", "Supply Chain & Inventory", "Finance & Control"];
+// Administration isn't in Figma yet. permission: only users who have it see the page. icon: a kit icon.
+export const sections = ["Analytics & Operations", "Supply Chain & Inventory", "Finance & Control", "Administration"];
 
 export const pages = [
   { id: "overview", section: sections[0], label: "Overview" },
@@ -21,4 +22,6 @@ export const pages = [
   { id: "budgets", section: sections[2], label: "Budgets", title: "Sales Budgets" },
   { id: "alerts", section: sections[2], label: "Alerts" },
   { id: "reports", section: sections[2], label: "Reports" },
+  { id: "users", section: sections[3], label: "Users", permission: "users.manage", icon: "users" },
+  { id: "company", section: sections[3], label: "Company", title: "Company Profile", permission: "company.manage", icon: "store" },
 ];
