@@ -1,42 +1,43 @@
-"""Does the local LLM runtime really keep a long prompt? (plan docs/plans/ASSISTANT_AGENTS.md G8)
+"""Does the model in use keep a long prompt? (plan docs/plans/ASSISTANT_AGENTS.md G8)
 
-Ollama's OpenAI-compatible endpoint ignores a per-request context size, and its default (4,096 tokens on a 24 GB Mac)
-silently cuts long prompts from the front: the system rules and tool definitions go first. Run this once after the
-runtime starts, before an eval or a demo. Exit code 1 when the runtime cuts the prompt.
+Ollama's context size is set per request by the assistant's native adapter; this confirms the loaded model really keeps
+a long prompt (some models have a smaller maximum). Run it once after switching models or starting the runtime, before
+an eval or a demo. Exit code 1 when the prompt is cut.
 
-  python -m scripts.check_llm_context                 # uses BE_LLM_* settings, BE_LLM_MIN_CONTEXT_TOKENS (8192)
-  python -m scripts.check_llm_context --min-tokens 12000
+  python -m scripts.check_llm_context                      # the profile in use (config/models.yaml, BE_LLM_PROFILE)
+  python -m scripts.check_llm_context --profile ollama:llama3.3 --min-tokens 12000
 """
 
 from __future__ import annotations
 
 import argparse
 import sys
+from dataclasses import replace
 
 from app.settings import Settings
-from clients.llm_client import LOCAL_PROVIDERS
-from clients.local_llm import LocalLLM
+from clients.llm_client import LLMError
+from clients.registry import build_llm, load_registry, models_path, resolve
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     s = Settings()
     ap = argparse.ArgumentParser()
+    ap.add_argument("--profile", default="", help="a profile name or ollama:<model> (default: the one in use)")
     ap.add_argument("--min-tokens", type=int, default=s.llm_min_context_tokens)
-    a = ap.parse_args()
-    if s.llm_provider not in LOCAL_PROVIDERS:
-        print(f"BE_LLM_PROVIDER={s.llm_provider!r} is not a local runtime: nothing to check")
+    a = ap.parse_args(argv)
+    registry = load_registry(models_path(s))
+    profile = registry.get(a.profile) if a.profile else resolve("default", s, registry)
+    llm = build_llm(replace(profile, timeout_s=max(profile.timeout_s, 300.0)), s)  # one long prefill
+    check_context = getattr(llm, "check_context", None)
+    if check_context is None:
+        print(f"{profile.name}: not a self-hosted runtime (or blocked): nothing to check")
         return 0
-    llm = LocalLLM(model=s.llm_model, base_url=s.llm_base_url, api_key=s.llm_api_key, timeout=max(s.llm_timeout_s, 300))
-    check = llm.check_context(min_tokens=a.min_tokens)
-    verdict = "OK" if check.ok else "CUT"
-    print(
-        f"{verdict}: the runtime processed {check.prompt_tokens} prompt tokens (needs >= {check.min_tokens}; "
-        f"sent {check.sent_chars} characters) on {llm.base_url} model {llm.model}"
-    )
-    if not check.ok:
-        print(
-            "Fix: start Ollama with OLLAMA_CONTEXT_LENGTH=16384 (or a Modelfile with num_ctx; vLLM: --max-model-len)."
-        )
+    try:
+        check = check_context(min_tokens=a.min_tokens)
+    except LLMError as exc:
+        print(f"FAIL {profile.name}: {exc}")
+        return 1
+    print(f"{'OK' if check.ok else 'CUT'} {profile.name}: {check.detail()} (sent {check.sent_chars} characters)")
     return 0 if check.ok else 1
 
 

@@ -1,0 +1,36 @@
+# Model profiles (docs/LOCAL_MODELS.md "Choosing a model"). Pick one with a single setting:
+#   BE_LLM_PROFILE=<name>                     all roles
+#   BE_LLM_PROFILE_ANALYTICS=<name>           one role (master, analytics, forecast, operations; used from Phase 4)
+#   python -m tools.models use <name> [--role R]   same, saved for this machine in models.local.yaml
+#   ollama:<model>                            any installed Ollama model, no profile needed
+# A profile's fields: provider (ollama | vllm | llamacpp | openai_compatible | anthropic), model, base_url, context,
+# temperature, max_tokens, thinking, timeout_s, max_retries, tool_calling, arabic, api_key_env (name of the variable
+# holding the key, never the key). External models stay blocked unless BE_LLM_ALLOW_EXTERNAL=true (PDPL review first).
+default_profile: qwen-local
+roles: {}  # role: profile; unset roles use the default profile
+profiles:
+  qwen-local:
+    provider: ollama
+    model: hf.co/unsloth/Qwen3.8-27B-GGUF:UD-Q3_K_XL
+    context: 16384
+  llama-small:  # for smoke tests only: not good enough for answers
+    provider: ollama
+    model: hf.co/bartowski/Llama-3.2-1B-Instruct-GGUF:latest
+    arabic: false
+  gemma-small:
+    provider: ollama
+    model: gemma2:2b
+    tool_calling: false
+  qwen-vllm:  # production GPU
+    provider: vllm
+    model: Qwen/Qwen3.8-27B-FP8
+    base_url: http://localhost:8000/v1
+    context: 32768
+  llamacpp:
+    provider: llamacpp
+    model: qwen3.8-27b
+    base_url: http://localhost:8080/v1
+  claude:  # external: blocked unless BE_LLM_ALLOW_EXTERNAL=true, synthetic data only until the PDPL review
+    provider: anthropic
+    model: claude-sonnet-5-5
+    api_key_env: ANTHROPIC_API_KEY
