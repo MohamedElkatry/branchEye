@@ -102,6 +102,8 @@ def test_no_answer_a_timeout_or_a_bad_body_is_a_dotnet_error():
         (lambda r: httpx.Response(429, text="slow down"), 429, True),
         (lambda r: httpx.Response(408, text="timeout"), 408, True),
         (lambda r: httpx.Response(500, text="boom"), 500, False),
+        (lambda r: httpx.Response(502, text="bad gateway"), 502, False),  # a gateway may answer after .NET stored it
+        (lambda r: httpx.Response(504, text="gateway timeout"), 504, False),
     ]
     for handler, status, retryable in cases:
         with pytest.raises(DotNetError) as e:
@@ -153,17 +155,28 @@ def test_the_mock_stores_a_repeated_result_once(mock_http):
     assert len(client.published_results(kind)) == 1
 
 
-def test_the_image_smoke_tests_run_in_production_mode():
+def test_the_image_smoke_tests_run_in_production_mode(monkeypatch):
     import importlib
-    import os
+
+    import scripts.container_smoke as smoke_script
 
     workflow = (Path(__file__).resolve().parents[2] / ".github" / "workflows" / "ai.yml").read_text()
     smoke = [line for line in workflow.splitlines() if "container_smoke" in line or "brancheye-ai" in line]
     assert "BE_ENVIRONMENT=dev" not in workflow and any("BE_INTERNAL_API_KEY" in line for line in smoke)
-    os.environ["BE_INTERNAL_API_KEY"] = STRONG
+    monkeypatch.setenv("BE_INTERNAL_API_KEY", STRONG)  # restored (or removed) by monkeypatch afterwards
     try:
-        import scripts.container_smoke as smoke_script
-
         assert importlib.reload(smoke_script).KEY == {"X-Internal-Key": STRONG}
     finally:
-        del os.environ["BE_INTERNAL_API_KEY"]
+        monkeypatch.undo()
+        importlib.reload(smoke_script)  # the module goes back to the environment as it was
+
+
+def test_concurrent_repeats_of_one_result_are_stored_once(mock_http):
+    from concurrent.futures import ThreadPoolExecutor
+
+    client = DotNetClient("http://mock", "multi-pos-token", http=mock_http, tenant_id="demo-multi-pos")
+    kind, body = "idempotency-race-test", {"target": "net_sales", "run": {"created_at": "2026-12-02T08:00:00+00:00"}}
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        answers = list(pool.map(lambda _: client.post_result(kind, body), range(16)))
+    assert sum(a.get("stored") is True for a in answers) == 1
+    assert len(client.published_results(kind)) == 1

@@ -20,6 +20,7 @@ Run:  uvicorn mock_dotnet.main:app --port 8001 --reload
 from __future__ import annotations
 
 import os
+import threading
 from datetime import date
 from typing import Any
 
@@ -138,6 +139,7 @@ def get_data(
 
 
 _RESULT_KEYS: dict[tuple[str, str], set[str]] = {}  # Idempotency-Key values seen per tenant and kind (C-022)
+_RESULTS_LOCK = threading.Lock()  # FastAPI runs sync endpoints in a thread pool: check and store as one step
 
 
 @app.post("/ai/results/{kind}")
@@ -150,12 +152,13 @@ def post_result(
     run = body.get("run") or {}
     if run.get("tenant_id") not in (None, tenant):
         raise HTTPException(status_code=403, detail="result belongs to another tenant")
-    seen = _RESULT_KEYS.setdefault((tenant, kind), set())
-    if idempotency_key and idempotency_key in seen:  # a repeat of a stored result: answered, never stored twice
-        return {"stored": False, "duplicate": True, "kind": kind, "count": len(_RESULTS.get((tenant, kind), []))}
-    if idempotency_key:
-        seen.add(idempotency_key)
-    _RESULTS.setdefault((tenant, kind), []).append(body)
+    with _RESULTS_LOCK:
+        seen = _RESULT_KEYS.setdefault((tenant, kind), set())
+        if idempotency_key and idempotency_key in seen:  # a repeat of a stored result: answered, never stored twice
+            return {"stored": False, "duplicate": True, "kind": kind, "count": len(_RESULTS.get((tenant, kind), []))}
+        if idempotency_key:
+            seen.add(idempotency_key)
+        _RESULTS.setdefault((tenant, kind), []).append(body)
     return {"stored": True, "kind": kind, "count": len(_RESULTS[(tenant, kind)])}
 
 

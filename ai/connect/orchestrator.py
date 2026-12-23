@@ -4,7 +4,7 @@
 - An engine is skipped if its data capability is missing, or a hard dependency did not complete.
 - One engine failing never stops the others; the failure is recorded in the run report.
 - Signals go to the Signal Store; results can be published to .NET. A publication .NET certainly did not process
-  (never sent, 408, 429, 502-504) is retried with backoff; an ambiguous failure (a timeout after sending, a 500) is
+  (never sent, 408, 429, 503) is retried with backoff; an ambiguous failure (a timeout after sending, a 500) is
   not, so a result is never stored twice; one that still fails is recorded (`unpublished`, outcome `partial`) and
   the run goes on: one engine's undelivered result never stops the others (PR #2, 23 Dec 2026).
 Start with plain function calls in one process. Move to a queue only when runs get slow.

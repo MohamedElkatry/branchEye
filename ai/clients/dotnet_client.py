@@ -18,7 +18,8 @@ import pandas as pd
 from contracts.data import DATASETS, Capabilities
 
 
-RETRY_STATUSES = (408, 429, 502, 503, 504)  # .NET (or its gateway) did not process the request: safe to send again
+# .NET did not process the request: safe to send again. Not 502/504: a gateway can answer them after .NET stored it
+RETRY_STATUSES = (408, 429, 503)
 
 
 def result_key(kind: str, payload: Mapping[str, Any]) -> str:
@@ -38,7 +39,8 @@ class DotNetError(RuntimeError):
     @property
     def retryable(self) -> bool:
         """Safe to send again without storing anything twice: the request never left, or .NET answered that it did
-        not process it (408, 429, 502, 503, 504). A timeout after sending, a 500 or any other error is not retried:
+        not process it (408, 429, 503). A timeout after sending, a 500, a gateway's 502 or 504, or any other error is
+        not retried:
         the first attempt may have been stored (PR #2 review, 23 Dec 2026)."""
         return (self.status is None and not self.sent) or self.status in RETRY_STATUSES
 

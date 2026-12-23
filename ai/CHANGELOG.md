@@ -62,7 +62,7 @@ suite 903 passed, 22 skipped, 0 failed (95.72%).
   its status; the client closes the connection pool it opened (the run and chat endpoints use it as a context
   manager).
 - **Graphify's second review (71b7fbf), fixed:** a retry could store a result twice (a timeout after .NET stored it):
-  only failures .NET certainly did not process are retried now (never sent, 408, 429, 502–504; 429 and 408 were
+  only failures .NET certainly did not process are retried now (never sent, 408, 429, 503; 429 and 408 were
   treated as permanent before), and every result POST carries an `Idempotency-Key` (proposed C-022; the mock honours
   it). The image smoke tests run in production mode with a random key, as shipped. The cgroup reads are bounded.
 
