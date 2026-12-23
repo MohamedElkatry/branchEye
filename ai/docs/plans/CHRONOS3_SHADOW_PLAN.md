@@ -28,7 +28,7 @@ the last 8 days of Ramadan, inside the last ten nights, then Eid al-Fitr. So:
 ## 3. Evidence so far (none on client data)
 | Evidence | Chronos-3 for all vs the engine as served | Label |
 |---|---|---|
-| Sandwich development window (10 US stores, Jul–Dec 2012) | relative MASE −6.56% (95% CI −8.01 to −5.23); WAPE −8.6% (−11.3 to −5.6); better on 10/10 stores | PUBLIC_BENCHMARK |
+| Sandwich development window (10 US stores, Jul–Dec 2012) | relative MASE −6.56% (95% CI −8.01 to −5.23); WAPE −7.0% (−8.5 to −5.4); better on 10/10 stores | PUBLIC_BENCHMARK |
 | New holdout, run once (3 Indonesian outlets, Apr–Sep 2025, out of time) | relative MASE −9.9% (−14.9 to −5.0) | PUBLIC_BENCHMARK |
 
 Limits: 13 stores in total; **no Ramadan or Eid al-Fitr scored** (holdout deviation); cross-learning on (off costs
@@ -92,18 +92,22 @@ stores, never the holdout; B = raw Chronos-3 points):**
 
 | Gate | B vs A | Would be |
 |---|---|---|
-| G1 macro MASE | −7.80% (95% CI −10.30 to −5.46) | PASS |
-| G2 micro / macro WAPE | −8.62% / −8.18% | PASS |
-| G3 cohorts | large/mature (6 branches, 885 branch-days) −6.11%; small/mature (5, 862) −7.56% | PASS |
+| G1 macro MASE | −6.56% (95% CI −8.01 to −5.29) | PASS |
+| G2 micro / macro WAPE | −7.03% / −6.61% | PASS |
+| G3 cohorts | large/mature (6 branches, 885 branch-days) −4.89%; small/mature (5, 862) −6.22% | PASS |
 | G4 coverage | B has no interval in these rows | not measurable |
-| G5 bias | A +0.99%, **B +2.41%** | **FAIL** (A is inside ±2%, so the absolute form applies) |
+| G5 bias | A +1.02%, **B +2.15%** | **FAIL** raw (A is inside ±2%, so the absolute form applies) |
 
 **Decided (Mohamed, 23 Dec 2026): B is judged as served**, its point multiplied by the production bias correction
 (`engines/forecast/bias.py`: per branch, actual / forecast over its own last 8 fully realised origins, shrunk by
 n/(n+4), capped to ±10%, 1.0 with fewer than 2 origins), replayed per origin from B's own errors known at that origin.
-Raw, B failed G5 (+2.41%); **as served it passes every gate measurable here**: macro MASE −7.97%, micro WAPE
-−8.65%, bias +1.00% (incumbent +0.99%). The shadow keeps Chronos-3's raw points and quantiles; the evaluation applies
+Raw, B failed G5 (+2.15%); **as served it passes every gate measurable here**: macro MASE −6.52%, micro WAPE
+−6.80%, bias +0.95% (incumbent +1.02%). The shadow keeps Chronos-3's raw points and quantiles; the evaluation applies
 the factor, so the gate is judged on what a client would see.
+
+Every number above is from the production-default run `0.15.0-789a9cc6-7b1a86a3` (cross-learning on). The first
+version of this preview used the cross-learning-off run by mistake (corrected 23 Dec 2026); the conclusions did not
+change.
 
 **Background (from the first draft):** per-branch rules over 4-week windows are noisy. On the same data the rule
 "≥ 5% better on ≥ 70% of branches over 4 weeks" passed 1 window in 6 although Chronos-3 was better on every store
@@ -113,10 +117,10 @@ over the whole period; the frozen gates are tenant-level with intervals instead.
 A keeps running in shadow after promotion, so a rollback is a switch, effective at the next nightly run.
 | ID | Trigger | Action | Calibration (Sandwich development window) |
 |---|---|---|---|
-| R1 | any full week where B's tenant WAPE is **≥ 15% worse** than A's | revert the tenant | worst week +5.9%; no week ≥ +10% in 24 |
-| R2 | a rolling 4-week window where B is worse with the 95% CI entirely above 0 | revert the tenant | never in any window |
-| R3 | a rolling 4-week window where B is **≥ 20% worse** than A on one branch | that branch returns to A automatically | worst store-window +17%; weekly branch triggers would be noise (8.4% of store-weeks are ≥ 15% worse) |
-| R4 | rolling 4-week tenant bias beyond **±10%** and more than 3 points worse than A's | revert the tenant | B's window bias ranged −4.9% to +7.0% |
+| R1 | any full week where B's tenant WAPE is **≥ 15% worse** than A's | revert the tenant | worst week +7.0%; no week ≥ +10% in 24 |
+| R2 | a rolling 4-week window where B is worse with the 95% CI entirely above 0 | revert the tenant | would have fired once in 6 windows (2–29 Oct 2012: +3.8%, CI +0.9 to +8.0), a real dip, not noise |
+| R3 | a rolling 4-week window where B is **≥ 20% worse** than A on one branch | that branch returns to A automatically | worst store-window +15.5%; weekly branch triggers would be noise (7.2% of store-weeks are ≥ 15% worse) |
+| R4 | rolling 4-week tenant bias beyond **±10%** and more than 3 points worse than A's | revert the tenant | B's window bias ranged −4.7% to +6.6% |
 | R5 | rolling 4-week 80% coverage below **0.70** | revert the tenant | — |
 | R6 | B fails on more than 1% of branch-runs in a week; two nightly runs in a week over the window; peak memory above 85% of the container limit | revert the tenant | — |
 | R7 | any change of the chronos-forecasting version, the weights revision, the batch size or cross-learning | back to shadow until P7 passes again (4 weeks) | — |

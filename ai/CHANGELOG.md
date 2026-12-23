@@ -12,7 +12,8 @@ Chronos-3 stays off for clients until a separate, explicit production approval.
   insufficient evidence is INCONCLUSIVE and Chronos-3 stays in shadow (the default until the live shadow reaches the
   minimum, if the 25-month history does not arrive). A preview on the Sandwich development window (public data, not
   an evaluation) passes every gate measurable there when B is judged as served, as Mohamed decided: macro MASE
-  −7.97%, bias +1.00% after the production bias correction (raw points: +2.41%, which would fail).
+  −6.52%, bias +0.95% after the production bias correction (raw points: +2.15%, which would fail); from the
+  production-default run (an earlier draft used the cross-learning-off run by mistake).
 - **Shadow runtime** (`engines/forecast_shadow/`, `BE_FORECAST_CHRONOS3_SHADOW=0`, registered only when on): a
   separate engine after the forecast engine, so the production forecast is published before it starts; the candidate
   runs in its own process with a 10-minute budget per tenant and a 15-minute hard timeout; a timeout or failure stops
