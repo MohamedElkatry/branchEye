@@ -34,7 +34,7 @@ single agent is unknown until Qwen runs the benchmark; it stays off until the ru
 - Routing reads word lists. It is right on every golden case, but the v2 cases and the lists have the same author, so
   that says little about real users. Wrong guesses cost quality, not safety: scope and permissions stay in the gateway.
 - With one model server slot (Ollama here) specialists effectively queue: set `BE_ASSISTANT_SPECIALIST_WORKERS=1`.
-- The single agent (the default path) can still answer "unavailable" after creating a draft: Phase 5 (G12).
+- Drafts on the default path (G12) were fixed in Phase 5.
 - A 5-case smoke run on Llama 3.2 1B proved the wiring on Ollama, nothing about quality (0 of 3 multi-domain cases
   passed in either arm).
 

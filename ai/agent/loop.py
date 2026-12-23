@@ -23,6 +23,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from agent.actions import DraftPolicy
 from agent.budget import TurnBudget
 from agent.calendar_tool import run_calendar
 from agent.context import FactsSource, StaticFacts, TurnContext, build_context, safe_page
@@ -76,6 +77,20 @@ FALLBACK_TEXT = {
     "access": {
         "en": "Your role doesn't have access to that information.",
         "ar": "دورك لا يملك صلاحية الوصول إلى هذه المعلومات.",
+    },
+}
+DRAFT_STATE = {
+    "made": {
+        "en": "A purchase request draft was created ({id}). Confirm it in the app; don't ask for it again.",
+        "ar": "تم إنشاء مسودة طلب شراء ({id}). أكّدها في التطبيق ولا تطلبها مرة أخرى.",
+    },
+    "uncertain": {
+        "en": "The purchase request draft may have been created: check your drafts in the app before asking again.",
+        "ar": "ربما تم إنشاء مسودة طلب الشراء: راجع المسودات في التطبيق قبل أن تطلبها مرة أخرى.",
+    },
+    "none": {
+        "en": "No purchase request draft was created.",
+        "ar": "لم يتم إنشاء مسودة طلب شراء.",
     },
 }
 LIMITATIONS = {
@@ -151,7 +166,19 @@ class Turn:
     budget: TurnBudget
     trace: TurnTrace
     history: list[dict[str, Any]]
+    drafts: DraftPolicy
     calls: list[ToolCall] = field(default_factory=list)
+
+    def draft_note(self, text: str) -> str:
+        """What became of the draft, when `text` doesn't already say it. The model's words can't settle that."""
+        d = self.drafts
+        if d.draft_id:
+            state = "" if d.draft_id in text else "made"
+        elif d.uncertain:
+            state = "uncertain"
+        else:
+            state = "none" if d.requested else ""
+        return DRAFT_STATE[state][self.req.user.language].format(id=d.draft_id) if state else ""
 
 
 @dataclass
@@ -222,7 +249,9 @@ class Agent:
             log.exception("context unavailable")
             context = TurnContext(data={"role": req.user.role, "page": safe_page(req)})
         trace.snapshot_id = context.snapshot_id or ""
-        turn = Turn(req, context, now, budget, trace, safe_history(req.history, cfg.history_max_chars))
+        turn = Turn(
+            req, context, now, budget, trace, safe_history(req.history, cfg.history_max_chars), DraftPolicy.of(req)
+        )
         system = system_prompt(req, context)
         if not cfg.multi_agent:
             return self._single(turn, system)
@@ -258,15 +287,15 @@ class Agent:
             now=now,
             stale_after_hours=cfg.stale_after_hours,
             local={"get_calendar_context": lambda args: run_calendar(args, req.user, turn.context.facts, now)},
+            drafts=turn.drafts,
         )
 
     def fallback(self, turn: Turn, kind: str) -> ChatResponse:
         turn.trace.outcome = f"fallback:{kind}"
-        return ChatResponse(
-            conversation_id=turn.req.conversation_id,
-            tool_calls=turn.calls,
-            text=FALLBACK_TEXT[kind][turn.req.user.language],
-        )
+        text = FALLBACK_TEXT[kind][turn.req.user.language]
+        if turn.drafts.sent:  # "try again" after a draft exists would order twice
+            text = "\n".join(t for t in (text, turn.draft_note(text)) if t)
+        return ChatResponse(conversation_id=turn.req.conversation_id, tool_calls=turn.calls, text=text)
 
     def check(self, turn: Turn, work: Work, text: str) -> Verification:
         return verify(
@@ -290,7 +319,13 @@ class Agent:
         trace.numbers_removed += checked.untraced
         trace.segments_removed += checked.segments_removed
         text = compose(checked, work.ledger, work.outcomes, lang=lang, stale_data=turn.context.stale)
-        text = "\n".join([t for t in (text, *(unknown or []), *(LIMITATIONS[k][lang] for k in limitations)) if t])
+        text = "\n".join(
+            [
+                t
+                for t in (text, turn.draft_note(text), *(unknown or []), *(LIMITATIONS[k][lang] for k in limitations))
+                if t
+            ]
+        )
         if not text:
             return self.fallback(turn, "empty")
         trace.outcome = "answered"

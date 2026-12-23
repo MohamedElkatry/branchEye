@@ -374,7 +374,7 @@ class FakeDotNet:
         self.leaks: list[str] = []
         self.results: list[Any] = []
 
-    def call_tool(self, method, endpoint, args, user_token, tenant_id=None, timeout=None):
+    def call_tool(self, method, endpoint, args, user_token, tenant_id=None, timeout=None, idempotency_key=None):
         self.calls.append({"endpoint": endpoint, "args": dict(args), "tenant": tenant_id})
         if tenant_id != self.user.tenant_id:
             self.leaks.append(f"tenant {tenant_id}")

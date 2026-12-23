@@ -191,9 +191,12 @@ class DotNetClient:
         user_token: str,
         tenant_id: str | None = None,
         timeout: float | None = None,
+        idempotency_key: str | None = None,
     ) -> Any:
         """One assistant tool call. Every failure is a DotNetError with a `kind`, so the Tool Gateway can answer
         with a fixed code; `timeout` is the time left in the turn for this call."""
         if method == "GET":
             return self._get(endpoint, args, token=user_token, tenant_id=tenant_id, timeout=timeout)
-        return self._post(endpoint, args, token=user_token, tenant_id=tenant_id, timeout=timeout)
+        return self._post(
+            endpoint, args, token=user_token, tenant_id=tenant_id, timeout=timeout, key=idempotency_key
+        )  # C-033 for actions (proposed; .NET may ignore it)

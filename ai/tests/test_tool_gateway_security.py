@@ -6,6 +6,7 @@ and every argument is validated before anything reaches .NET.
 
 import pytest
 
+from agent.actions import DraftPolicy
 from agent.loop import safe_history
 from agent.tool_gateway import RESERVED_ARGS, ToolGateway
 from agent.tools.catalog import TOOLS
@@ -16,7 +17,7 @@ class FakeDotNet:
     def __init__(self):
         self.calls = []
 
-    def call_tool(self, method, endpoint, args, user_token, tenant_id=None, timeout=None):
+    def call_tool(self, method, endpoint, args, user_token, tenant_id=None, timeout=None, idempotency_key=None):
         self.calls.append(
             {"method": method, "endpoint": endpoint, "args": args, "token": user_token, "tenant": tenant_id}
         )
@@ -39,9 +40,9 @@ def user(**kw):
     return UserContext(**{**base, **kw})
 
 
-def run(name, args, **user_kw):
+def run(name, args, drafts=None, **user_kw):
     fake = FakeDotNet()
-    res = ToolGateway(fake, user(**user_kw)).execute(ToolCall(id="1", name=name, arguments=args))
+    res = ToolGateway(fake, user(**user_kw), drafts=drafts).execute(ToolCall(id="1", name=name, arguments=args))
     return res, fake
 
 
@@ -148,7 +149,10 @@ def test_error_does_not_echo_the_raw_value():
 def test_valid_custom_period_and_draft_pass():
     res, fake = run("get_kpis", {"period": "2024-01-01..2024-01-31"})
     assert res.ok
-    res, fake = run("create_purchase_request_draft", {"branch_id": "3", "lines": [{"item_id": "milk", "qty": 2.5}]})
+    draft = {"branch_id": "3", "lines": [{"item_id": "milk", "qty": 2.5}]}
+    res, fake = run(
+        "create_purchase_request_draft", draft, drafts=DraftPolicy("Create a purchase request: 2.5 of milk")
+    )
     assert res.ok and fake.calls[0]["method"] == "POST"
 
 
