@@ -66,6 +66,6 @@ really forecast; CI (`.github/workflows/ai.yml`, only for changes under `ai/`) r
 pip-audit, bandit, gitleaks, trivy and both container smoke tests. Without the Kaggle files 20 Rossmann tests skip;
 any other skip fails CI (`tests/skip_guard.py`). Branch protection (D4) and GitHub Pages (D5) wait on other people.
 Assistant track (23 Dec 2026), branch `feat/assistant-agents`: Phase 0 (baseline + plan, `docs/plans/ASSISTANT_PHASE_0.md`,
-`docs/review/ASSISTANT_BASELINE.md`) and Phase 1 (P0 fixes + traces, `docs/review/ASSISTANT_PHASE_1.md`) done in code;
-the local Qwen eval has not run yet. Before any local eval: `OLLAMA_CONTEXT_LENGTH=16384 ollama serve` and
+`docs/review/ASSISTANT_BASELINE.md`), Phase 1 (P0 fixes + traces, `docs/review/ASSISTANT_PHASE_1.md`) and Phase 2
+(evidence-first answers, `docs/review/ASSISTANT_PHASE_2.md`) done in code; the local Qwen eval has not run yet. Before any local eval: `OLLAMA_CONTEXT_LENGTH=16384 ollama serve` and
 `python -m scripts.check_llm_context` (Ollama's /v1 ignores a per-request context size).

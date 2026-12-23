@@ -33,6 +33,7 @@ class Shaped:
     notes: list[str] = field(default_factory=list)
     dropped: int = 0  # rows outside the user's scope that .NET sent and the gateway removed
     error: ErrorCode | None = None
+    missing: list[str] = field(default_factory=list)  # asked branches with no forecast
 
 
 def scope_scan(obj: Any, allowed: frozenset[str], tenant: str) -> tuple[int, bool]:
@@ -184,7 +185,7 @@ def _forecast(args: dict[str, Any], data: Any, user: UserContext) -> Shaped:
     }
     shaped = {k: v for k, v in head.items() if v is not None}
     shaped["branches"], shaped["points"] = branches, points
-    return Shaped(data=shaped, status=status, notes=notes, dropped=out_of_scope)
+    return Shaped(data=shaped, status=status, notes=notes, dropped=out_of_scope, missing=without)
 
 
 def shape(tool: str, args: dict[str, Any], data: Any, user: UserContext) -> Shaped:

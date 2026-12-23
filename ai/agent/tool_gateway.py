@@ -93,12 +93,14 @@ class ToolOutcome:
     bytes_out: int = 0
     scope_dropped: int = 0
     attempts: int = 0
+    missing: list[str] = field(default_factory=list)  # asked branches with no forecast
 
-    def for_llm(self) -> str:
-        """The tool message content: data and its status, or a fixed error code and sentence."""
+    def for_llm(self, data: Any = None) -> str:
+        """The tool message content: data and its status, or a fixed error code and sentence. `data` replaces the
+        result's data with the copy the model should see (evidence tags, agent/evidence.py)."""
         body: dict[str, Any]
         if self.result.ok:
-            body = {"ok": True, "status": self.status, "data": self.result.data}
+            body = {"ok": True, "status": self.status, "data": self.result.data if data is None else data}
             if self.notes:
                 body["notes"] = self.notes
         else:
@@ -199,6 +201,7 @@ class ToolGateway:
             result=ToolResult(call_id=call.id, name=call.name, ok=True, data=shaped.data),
             status=shaped.status,
             notes=shaped.notes,
+            missing=shaped.missing,
             bytes_out=size,
             scope_dropped=shaped.dropped,
             attempts=attempts,
