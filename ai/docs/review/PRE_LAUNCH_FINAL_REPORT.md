@@ -26,7 +26,7 @@ with the live-accuracy alert (C-005) as the guard, built as its own PR behind a 
 - Repository: `MohamedElkatry/branchEye` (remote `brancheye`), worktree `/Users/mohamedfouda/Desktop/brancheye-ai`
   on `ai/main`. `Branch Eye-AI` (Desktop) is not a repository: it holds the 22 Dec review's materials.
 - `BASE_SHA` = `b14d8d3` (`ai/main`, engine 0.14.0). The remote `ai/main` is still at `b14d8d3`.
-- `fix/pre-launch-hardening` (worktree `../brancheye-ai-hardening`): 16 local commits, engine **0.15.0**,
+- `fix/pre-launch-hardening` (worktree `../brancheye-ai-hardening`): 19 local commits, engine **0.15.0**,
   final SHA: the commit holding this report (HEAD of the branch; see `git log`).
 - `feat/forecast-accuracy-experiments` (worktree `../brancheye-ai-experiments`): cut from `HARDENED_BASE_SHA` =
   `6a11cc9`; 4 local commits; final SHA `6a74484`.
@@ -61,7 +61,7 @@ tenant's own Ramadan history). Full table: `docs/plans/PRE_LAUNCH_HARDENING.md`.
 | b14d8d3 (baseline, no data) | 648 passed, 124 skipped, 0 failed, coverage 92.18% |
 | 6a11cc9 (with the demo data linked) | 857 passed, 22 skipped, 0 failed, coverage 95.53% |
 | 54c1c61 (final engine code, demo data) | **867 passed, 22 skipped, 0 failed, coverage 95.65%** |
-| final HEAD (engine unchanged; holdout code, docs) | FINAL_HEAD_SUITE |
+| 7d5f780 (final; engine unchanged since 54c1c61) | **872 passed, 22 skipped, 0 failed, coverage 95.65%**; ruff, format, mypy, contract docs and bandit clean |
 Ruff, ruff format and mypy clean at every commit; contract docs regenerated (`make contracts`) with C-015 and C-020.
 The 22 skips are the Rossmann and public-benchmark files deliberately kept out of test runs (Rossmann licence; the
 spent test windows). Every fix has a test that fails on the commit before it (red runs recorded in the CHANGELOG).
