@@ -6,9 +6,9 @@ evidence is supplied. Contract request **C-018** in `docs/dotnet/CONTRACTS_CHANG
 
 ## 1. Problem and scope
 A promotion known in advance changes demand on known future days. The review of 22 Dec 2026
-(`FORECAST_ANY_POS_PLAN.md` §1) reports, on 45 Rossmann stores (licence: competition use only, so research evidence
-only), WAPE 12.31% for the tenant-wide Chronos-3 rule and 8.19% with known promotions added, replayed on saved
-forecasts, not a full engine run. Its artifacts were not found in the repo, so the number is **UNVERIFIED**
+(`FORECAST_ANY_POS_PLAN.md` §1) reports a large accuracy gain from adding known promotions on a competition
+dataset whose licence allows research use only, so its numbers are not quoted here; they were replayed on saved
+forecasts, not a full engine run, and their artifacts were not found in the repo: **UNVERIFIED**
 **PUBLIC_BENCHMARK** retail evidence and says nothing yet about restaurants. The gain exists only if the promotion was
 entered **before** it started; a promotion entered or edited afterwards must never reach a historical backtest.
 
