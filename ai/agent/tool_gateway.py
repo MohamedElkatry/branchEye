@@ -27,7 +27,7 @@ from jsonschema import Draft202012Validator
 
 from agent.errors import ErrorCode, message
 from agent.tools.catalog import BY_NAME, TOOLS
-from agent.tools.shaping import shape
+from agent.tools.shaping import shape, size_of
 from clients.dotnet_client import DotNetClient, DotNetError
 from contracts.tools import ToolCall, ToolResult, ToolSpec, UserContext
 
@@ -194,29 +194,36 @@ class ToolGateway:
         if branch is None:  # every tool, even ones without a branch_id argument (e.g. branch ranking)
             args["branch_ids"] = ",".join(self.user.branch_ids)
         handler = self.local.get(spec.name)
+        detail = None
         if handler is not None:
-            data, failed, attempts = handler(args), None, 1
-            if isinstance(data, dict) and "error" in data:
-                failed = LOCAL_ERRORS.get(str((data["error"] or {}).get("code")), ErrorCode.BAD_RESULT)
+            data, failed, detail = self._call_local(spec.name, handler, args)
+            attempts = 1
         elif spec.endpoint.startswith("local:"):
             return self.refuse(call, ErrorCode.NOT_AVAILABLE)
         else:
             data, failed, attempts = self._call(spec, args, time_limit, started)
         if failed is not None:
-            detail = None
             if spec.kind == "draft" and failed in TRANSIENT:  # .NET may have created it before the failure
                 detail = f"{message(failed)}; the draft may have been created: check drafts in the app before retrying"
             out = self.refuse(call, failed, detail)
             out.attempts = attempts
             return out
-        shaped = shape(spec.name, args, data, self.user, now=self.now, stale_after_hours=self.stale_after_hours)
+        shaped = shape(
+            spec.name,
+            args,
+            data,
+            self.user,
+            now=self.now,
+            stale_after_hours=self.stale_after_hours,
+            max_bytes=self.max_result_bytes,
+        )
         if shaped.dropped:
             log.warning("result of %s held %d rows outside the user's scope (C-034)", spec.name, shaped.dropped)
         if shaped.error is not None:
             out = self.refuse(call, shaped.error)
             out.scope_dropped, out.attempts = shaped.dropped, attempts
             return out
-        size = len(json.dumps(shaped.data, default=str, ensure_ascii=False))
+        size = size_of(shaped.data)
         if size > self.max_result_bytes:
             out = self.refuse(call, ErrorCode.RESULT_TOO_LARGE)
             out.scope_dropped, out.attempts = shaped.dropped, attempts
@@ -231,6 +238,25 @@ class ToolGateway:
             scope_dropped=shaped.dropped,
             attempts=attempts,
         )
+
+    def _call_local(
+        self, name: str, handler: Callable[[dict[str, Any]], Any], args: dict[str, Any]
+    ) -> tuple[Any, ErrorCode | None, str | None]:
+        """(result, error, what to tell the model) of an in-process tool. A crash is this tool's failure, not the
+        turn's, and its text stays in here."""
+        try:
+            data = handler(args)
+        except Exception as exc:  # any bug or missing table in the service
+            log.warning("in-process tool %s failed: %s", name, type(exc).__name__)
+            return None, ErrorCode.INTERNAL, None
+        error = data.get("error") if isinstance(data, dict) else None
+        if error is None:
+            return data, None, None
+        error = error if isinstance(error, dict) else {}
+        failed = LOCAL_ERRORS.get(str(error.get("code")), ErrorCode.BAD_RESULT)
+        # a wrong argument: the service's reason (the model's own values and its limits), so it can correct itself
+        detail = str(error.get("message") or "")[:200] if failed is ErrorCode.INVALID_ARGUMENTS else ""
+        return None, failed, detail or None
 
     def _call(
         self, spec: ToolSpec, args: dict[str, Any], time_limit: float | None, started: float

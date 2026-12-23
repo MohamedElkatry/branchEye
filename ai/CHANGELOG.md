@@ -400,11 +400,17 @@ Each finding was reproduced by a test in `tests/test_hardening_code_review.py` t
   prefit. 8 of the 10 fail on b14d8d3. Output with no failure is unchanged (existing equivalence tests).
 - **Known limit:** a branch that kills its process every time (a native crash on its data) also kills the parent when
   redone there: the run then fails, visibly, as before.
-## Unreleased: assistant calendar tool (23 Dec 2026)
-
-- `get_calendar_context`: thin adapter from the user's branch scope to the Calendar Context Service input (stub; hidden until it merges). Hijri dates are quoted only as the service gave them.
-
 ## Assistant, unreleased (branch `feat/assistant-agents`, from `ai/main` b14d8d3; not merged, not pushed)
+
+### Calendar tool (23 Dec 2026, D5 decided by Mohamed; hidden until the forecast branch merges)
+- `get_calendar_context`: a thin adapter from the user's branch scope to the Calendar Context Service's branch
+  profiles; nothing renamed. Same output as the service on the real code of `b303152` (trial merge tree).
+- Long answers are cut to the tool limit in two stated steps (no daily rows, then branches grouped); a crash in an
+  in-process tool is one failed tool. Unannounced dates get a note unless the answer already says "expected".
+- **Verifier fix (since Phase 2):** a comma after a number was read as part of it, so an answer opening with a date
+  ("On 2023-06-30, net sales were ...") was deleted. It failed closed: no wrong number was ever shown.
+  Also kept now: branch lists ("branches 3 and 5"), date ranges ("1-30 June 2023") and table cells under a "Branch" or
+  "Rank" header, only for the user's branches, known dates and the row's own place.
 
 ### Models: registry and native Ollama (23 Dec 2026, Phase 8 brought forward; approved by Mohamed)
 - **Any Ollama model by name** and other runtimes as profiles (`config/models.yaml`, a choice per role);

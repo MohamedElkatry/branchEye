@@ -2,7 +2,7 @@
 
 Approved by Mohamed on 23 Dec 2026 ("start Phase 3") after Phase 2. Branch `feat/assistant-agents`, local commits, no
 push. Plan: `docs/plans/ASSISTANT_AGENTS.md` §6. Status: **code done, every code gate green, golden set v1 frozen; the
-calendar tool is blocked on D5; the single-agent baseline on v1 waits for tonight's model run.** At most this moves
+calendar tool was blocked on D5 (resolved later the same day: plan §6.4); the single-agent baseline on v1 waits for tonight's model run.** At most this moves
 toward **Mock Integration Ready**.
 
 ## 1. Context Builder (`agent/context.py`)
@@ -29,7 +29,7 @@ Also in this phase:
 the forecast branch at `10c4de3`), computes only local time and business date from the branch profile, and reports
 coverage `none`. It is replaced by the real module when that branch merges.
 
-**Blocked: the `get_calendar_context` tool is not wired (D5).** The published tool takes `branch_ids`, which the Tool
+**Update, 23 Dec: resolved, see plan §6.4. At the time of this report: the `get_calendar_context` tool was not wired (D5).** The published tool takes `branch_ids`, which the Tool
 Gateway reserves and strips, so every call would fail. It needs the forecast side to rename that argument (proposal:
 `branches`). Dates, Hijri dates, holidays, Ramadan and Eid questions therefore get no calendar answer yet.
 
