@@ -29,8 +29,8 @@ Branch `feat/assistant-agents`, local commits only, nothing pushed or merged.
 
 ## Action policy (Phase 5), in short
 
-A purchase request draft needs the user's current message to ask for it, with the quantities in digits; one per message,
-never retried. A request in unusual words or with "twenty" spelled out is refused with an example of how to ask. The
+A purchase request draft needs the user's current message to ask for it, with the quantities in digits or words; one per
+message, never retried. A request in unusual wording is refused with an example of how to ask. The
 model's item code is not checked by us: .NET must reject unknown items, and the user confirms the draft.
 
 ## Assumptions (Mohamed agreed on 23 Dec; can change)
@@ -44,7 +44,7 @@ model's item code is not checked by us: .NET must reject unknown items, and the 
 1. **Benchmark on a real model:** `make assistant-benchmark` (resumes the Qwen download, then 93 cases twice; can be
    stopped and continued). Speed is the open risk: a 27B model on a 24 GB Mac may not answer inside the 45 s turn.
 2. **.NET agreement** on C-030..C-036. C-034 (results trimmed to the user's branches) is a release blocker.
-3. **Merge with the forecast branch**: `../plans/merge/README.md`, checked against `a4a8be2` (five conflicts, resolved in
+3. **Merge with the forecast branch**: `../plans/merge/README.md`, checked against `9ddaa44` (five conflicts, resolved in
    a tested patch).
 4. Staging: contract tests against real endpoints, load test (one Ollama slot serves one request at a time).
 5. PDPL review before any external model or file upload.

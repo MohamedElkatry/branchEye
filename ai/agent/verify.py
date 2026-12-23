@@ -20,6 +20,7 @@ from typing import Any
 from agent.actions import DRAFT
 from agent.evidence import Evidence, EvidenceLedger, identifiers_in
 from agent.render import LABEL_AR, render
+from agent.words import NumberWord, normalize, number_words
 
 _BASE, _BAD = 0xE000, "\uf8ff"  # private-use characters stand in for tags while numbers are checked
 _OPEN, _CLOSE = "\x02", "\x03"  # around written numbers, so two never fuse into one ("6,120" "29.81")
@@ -58,6 +59,9 @@ CURRENCY_CODES = {  # which data currencies a written currency word may stand fo
 }
 _NUM = re.compile(r"\d(?:[\d,]*\d)?(?:\.\d+)?")  # never a comma after it: "on 2027-02-08, sales were ..."
 _SUFFIX = re.compile(r"\s?(?:(?P<k>[kK](?![A-Za-z])|ألف|thousand\b)|(?P<m>M(?![A-Za-z])|مليون|million\b))")
+_SCALE_AFTER = re.compile(
+    rf"{_SKIP}(?:[kKM](?![A-Za-z])|(?:hundred|thousand|million|billion|مئة|مائة|ألف|الف|آلاف|مليون|ملايين|مليار)(?!\w))"
+)
 _IDENT = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9_-]*[A-Za-z0-9])?")
 _CODE = re.compile(r"[A-Za-z]")  # starts with a letter: MILK-1L, PR-DRAFT-1042, Q1 ("5K" does not)
 _LONG_NUMBER = re.compile(r"\d{5}")  # "Olaya 7" is a name; a name with 999999 in it is not protected
@@ -413,6 +417,35 @@ def _units(seg: str, start: int, end: int, e: Evidence) -> tuple[list[tuple[int,
     return edits, written
 
 
+_TIME_NOUN = re.compile(
+    r"\s*(?:days?|weeks?|months?|years?|hours?|يوم|ايام|اسبوع|اسابيع|شهر|شهور|اشهر|سنه|سنوات|ساعه|ساعات)(?!\w)"
+)
+_BRANCH_NOUN = re.compile(r"\s*(?:of (?:your|the|my) )?(?:branch|branches|فرع|فروع)(?!\w)")
+_MONTH_NOUN = re.compile(
+    rf"\s*(?:of\s+)?({'|'.join(sorted({normalize(m) for m in MONTHS}, key=len, reverse=True))})(?!\w)"
+)
+_MONTH_BY_WORD = {normalize(name): number for name, number in MONTHS.items()}
+
+
+def _word_supported(word: NumberWord, ledger: EvidenceLedger, allowed: _Allowed) -> bool:
+    """A number written out in words needs the same source as its digits. Small ones without a unit ("one of them",
+    "the two branches") are plain language."""
+    value, whole = word.value, float(word.value).is_integer()
+    if not word.unit:
+        if value <= 10:
+            return True
+        if whole and (month := _MONTH_NOUN.match(word.after)):
+            return _date_known(allowed, int(value), _MONTH_BY_WORD[month[1]], None)
+        if whole and _TIME_NOUN.match(word.after):
+            return int(value) in allowed.small | allowed.day_counts
+        if whole and _BRANCH_NOUN.match(word.after):
+            return int(value) in allowed.counts["branch"] | {len(allowed.branch_ids)}
+    for scale in (1_000_000.0, 1_000.0, 1.0):  # "two hundred thousand" is rounded to thousands, like "200K"
+        if value >= scale and (value / scale).is_integer():
+            return _match(ledger, value / scale, 0, scale, word.unit == "percent", word.unit == "money") is not None
+    return _match(ledger, value, 1, 1.0, word.unit == "percent", word.unit == "money") is not None
+
+
 def _check(
     seg: str, ledger: EvidenceLedger, allowed: _Allowed, lang: str, table: _Table | None = None
 ) -> tuple[str | None, list[Evidence], int, int, int]:
@@ -463,7 +496,7 @@ def _check(
         retyped += 1
     for m in _SENTINEL.finditer(seg):
         e = None if m.group() == _BAD else ledger.entries.get(ord(m.group()) - _BASE)
-        if e is None:
+        if e is None or _SCALE_AFTER.match(seg, m.end()):  # "{{ev:1}} million" would say another number
             untraced += 1
             continue
         unit_edits, written = _units(seg, m.start(), m.end(), e)
@@ -471,6 +504,9 @@ def _check(
         edits.append((m.start(), m.end(), render(e, lang, with_unit=not written)))
         used.append(e)
         rendered += 1
+    for word in number_words(seg):
+        if not _word_supported(word, ledger, allowed):
+            untraced += 1
     if untraced:
         return None, [], 0, 0, untraced
     return _apply(seg, edits), used, rendered, retyped, 0

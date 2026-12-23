@@ -4,6 +4,11 @@ Changes to `.NET`-facing contracts are recorded separately in `docs/dotnet/CONTR
 
 ## Assistant, unreleased (branch `feat/assistant-agents`, from `ai/main` b14d8d3; not merged, not pushed)
 
+### Independent review fixes (24 Dec 2026)
+- Numbers written in words ("عشرين بالمئة", "two hundred thousand riyals") need a source like digits, and a value followed
+  by "million" is removed (`agent/words.py`). Draft quantities may be written in words.
+- Asking about, cancelling or not wanting a purchase request is no longer read as asking for one.
+
 ### Review fixes (23 Dec 2026, `docs/review/ASSISTANT_REVIEW_2026-12-23.md`)
 - Drafts: a short id is always reported; a draft .NET rejected (4xx) is "not created", not "may have been"; a crash after
   sending still reports it; ordinary requests such as "5 لاتيه", "لـ20" and "show sales, then create ..." are recognised.
