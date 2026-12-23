@@ -7,7 +7,7 @@ ASP.NET Core on .NET 10 (LTS) with PostgreSQL 18. This is Phase 1: the solution,
 ## Layout
 
 ```
-src/BranchEye.Api     HTTP host: /api/auth sign-in, /health, Swagger (Development), admin commands
+src/BranchEye.Api     HTTP host: /api/auth sign-in, /health, background jobs, Swagger (Development), admin commands
 src/BranchEye.Core    domain: companies, branches, users, roles, ITenantContext
 src/BranchEye.Data    EF Core DbContext, migrations, tenancy interceptor
 db/roles.sql          the three database roles
@@ -98,3 +98,16 @@ With the API and the web app (`npm run dev` in `frontend/`) running, open that l
 - **Permissions** are a product-wide catalog, `app.permissions`, seeded from `Permissions.All` in `src/BranchEye.Core/Access/Permission.cs`, so a new permission needs a migration. `admin_only` permissions (`users.manage`, `roles.manage`, `company.manage`) belong to the Admin role alone. `app.role_permissions` holds what each company gives its other roles; the database refuses rows for the Admin role or for admin-only permissions.
 - **The check:** mark an endpoint in `app.MapBranchEyeApi()` with `.RequirePermission(Permissions.X)`. The group's one filter (`Access/RequirePermission.cs`) answers 403 `forbidden` when the user lacks it. An endpoint with no permission is open to every signed-in user.
 - **The branch filter:** get the user's `UserAccess` from `AccessService` and filter branch data in the query with `.VisibleTo(access)` (branches) or `.InBranchesOf(access)` (rows that implement `IBranchScoped`). Admins and users with `all_branches` see every branch; anyone else sees the branches in `user_branch_scope`.
+
+## Background jobs
+
+[Hangfire](https://www.hangfire.io) runs scheduled work inside the API, so there is no extra service to deploy. The code is in `src/BranchEye.Api/Jobs/`.
+
+- **Database:** the `BackgroundJobs` migration creates the `hangfire` schema, and Hangfire creates its own tables there when the API starts. Apply the migration before starting the API.
+- **One run per company:** on schedule, `CompanyJobRunner` queues the job once for each open company. Each run sets that company as its `TenantContext`, so row-level security applies as it does to a request. The list of companies comes from `app.open_company_ids()`, which returns only ids.
+- **Failures:** a failed run is retried up to 3 times, without affecting other companies. If a company's previous run of the same job hasn't finished, the new one is skipped.
+- **Schedules** are cron expressions in UTC, in `Jobs:Schedules`. A job with no schedule there doesn't run.
+- **Dashboard:** <http://localhost:5080/hangfire>, in Development only.
+- **Test job:** `audit-test` adds a `job_test` row to each company's `audit_log` every 5 minutes. It is scheduled in Development only.
+
+To add a job, implement `ICompanyJob`, add its name and registration in `JobsSetup.cs`, and give it a schedule. A run can be retried, so running it twice must be safe.

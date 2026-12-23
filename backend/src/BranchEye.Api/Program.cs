@@ -1,6 +1,8 @@
 using BranchEye.Api.Admin;
 using BranchEye.Api.Auth;
+using BranchEye.Api.Jobs;
 using BranchEye.Data;
+using Hangfire;
 using Serilog;
 
 // `dotnet run -- create-company ...` runs an admin command (Admin/AdminCommands.cs) instead of the API.
@@ -20,6 +22,8 @@ var connectionString = builder.Configuration.GetConnectionString(connectionName)
     ?? throw new InvalidOperationException($"ConnectionStrings:{connectionName} is not set.");
 builder.Services.AddBranchEyeData(connectionString);
 builder.Services.AddBranchEyeAuth(builder.Configuration, builder.Environment);
+if (!isAdminCommand)
+    builder.Services.AddBranchEyeJobs(connectionString);
 
 builder.Services.AddHealthChecks().AddDbContextCheck<BranchEyeDbContext>("postgres");
 builder.Services.AddEndpointsApiExplorer();
@@ -44,7 +48,12 @@ app.UseAuthorization();
 
 app.MapHealthChecks("/health");
 app.MapAuthEndpoints();
+// Development only: Hangfire's dashboard shows every company's jobs, and customers must never reach it.
+if (app.Environment.IsDevelopment())
+    app.MapHangfireDashboard("/hangfire");
 // Customer endpoints go in the group from app.MapBranchEyeApi() (Auth/ApiGroup.cs).
+
+app.ScheduleBranchEyeJobs();
 
 app.Run();
 return 0;
