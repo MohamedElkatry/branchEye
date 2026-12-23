@@ -427,3 +427,9 @@ C-020, unmerged). Plan: `docs/plans/ASSISTANT_AGENTS.md` §6.3; decision record:
 | C-031 | `ChatResponse` gains optional fields: `status` (`ok`, `partial`, `refused`, `unavailable`), `error_code`, `evidence` (value, unit, source, as-of per item, matching `evidence_refs`), `proposed_actions` (draft references), `model` (profile + model id) | additive; .NET must ignore unknown fields until it uses them | before the chat gateway (23 Apr 2027) |
 | C-032 | Branch context for chat (IANA timezone, country, business-day cutoff) | may be withdrawn: the AI side first tries the branch profile from the tenant's latest snapshot (the forecast branch's C-016 fields) | with the Context Builder |
 | C-033 | `Idempotency-Key` header on `POST /purchase-requests/drafts` (conversation + request hash): a retried request returns the same draft, never a second one | optional header | before drafts go live (2 Apr 2027) |
+
+Status on 23 Dec 2026 (assistant Phase 1): none of these is built on the .NET-facing side. Two AI-internal changes need
+no .NET change and are in place: the assistant's own forecast tool now asks for at most 14 days (a subset of what the
+endpoint accepts; the §5 text changes with C-030 once agreed), and the Tool Gateway checks every result against the
+user's tenant and branches in code (a second layer; it does not replace C-034). `ToolResult` and `ChatResponse` are
+unchanged.

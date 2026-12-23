@@ -1,0 +1,43 @@
+"""Request-level trace of one assistant turn (plan ASSISTANT_AGENTS.md §5.4).
+
+One JSON line per turn on the `brancheye.assistant.trace` logger: route, tier, model, tokens, latency, tool calls and
+error codes. Never the user token, the message text, the raw conversation id or any tool payload.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import uuid
+from dataclasses import asdict, dataclass, field
+from typing import Any
+
+log = logging.getLogger("brancheye.assistant.trace")
+
+
+def conversation_hash(conversation_id: str) -> str:
+    return hashlib.sha256(conversation_id.encode()).hexdigest()[:12]
+
+
+@dataclass
+class TurnTrace:
+    tenant_id: str
+    conversation: str  # sha256 prefix of the conversation id
+    request_id: str = field(default_factory=lambda: uuid.uuid4().hex)
+    route: str = "single_agent"
+    tier: str = "M"  # R/S/M/L effort tiers arrive with the router (Phase 4); today every turn is the single agent
+    model: str = ""
+    llm_calls: list[dict[str, Any]] = field(default_factory=list)
+    tool_calls: list[dict[str, Any]] = field(default_factory=list)
+    error_codes: list[str] = field(default_factory=list)
+    outcome: str = ""
+    total_ms: int = 0
+
+    def add_error(self, code: str) -> None:
+        value = str(code)  # ErrorCode is a StrEnum: keep the plain string
+        if value not in self.error_codes:
+            self.error_codes.append(value)
+
+    def emit(self) -> None:
+        log.info("assistant_turn %s", json.dumps(asdict(self), ensure_ascii=False, sort_keys=True))

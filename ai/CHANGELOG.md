@@ -402,6 +402,29 @@ Each finding was reproduced by a test in `tests/test_hardening_code_review.py` t
   redone there: the run then fails, visibly, as before.
 ## Assistant, unreleased (branch `feat/assistant-agents`, from `ai/main` b14d8d3; not merged, not pushed)
 
+### Phase 1: P0 fixes and request traces (23 Dec 2026; approved by Mohamed; report `docs/review/ASSISTANT_PHASE_1.md`)
+- **Turn budget (G1):** 45 s per turn (`BE_ASSISTANT_DEADLINE_S`); every LLM and .NET call gets only the time left; a
+  turn out of time answers a fixed reply.
+- **Safe failures (G4):** .NET failures become fixed error codes (`agent/errors.py`); the LLM never sees upstream text;
+  reads retry once on a transient failure, drafts never; a failing tool, turn or chat request answers the fixed reply,
+  never a 500.
+- **Result scope and size (G2, G3, G5):** tool results are checked in code against the user's tenant and branches;
+  generic results with another branch's rows are refused, forecasts are trimmed to the user's branches, the latest run,
+  the asked horizon (≤ 14, the engine's) and < 12 KB; each result has a status (`ok`, `partial`, `insufficient`,
+  `no_data`). Prompts: missing is never zero; forecasts show their validation label and are never added up.
+- **Runtime context (G8):** the ignored `options.num_ctx` is gone; `python -m scripts.check_llm_context` and the eval
+  refuse a runtime that cuts long prompts; LOCAL_MODELS explains `OLLAMA_CONTEXT_LENGTH=16384`.
+- **Guards:** tools with no published data hidden (`BE_ASSISTANT_TOOLS`), including `get_alerts` and
+  `get_product_matrix`: their engines publish signals only, never an `alerts` / `products` result (corrects the Phase 0
+  table); insights keep the latest run and the user's branches; a draft is sent at most once per turn; page context
+  checked against scope, 4 tool calls per
+  round and 8 per turn, a repeated call reaches .NET once, external LLM providers blocked unless
+  `BE_LLM_ALLOW_EXTERNAL=true`.
+- **Traces:** one redacted JSON line per turn (`brancheye.assistant.trace`): model, tokens, latency, tool calls, codes.
+- **Eval:** stricter scorer (no free small numbers, rounding by written decimals, other branches' numbers fail
+  security), contract-shaped fake forecast, context pre-check, golden set v1 started (`eval/golden/v1/`, 21 cases).
+- Tests: 8 new test files, 45 new tests; full suite 693 passed / 124 skipped, coverage 92.60%. No contract changed. The local Qwen eval is pending.
+
 ### Phase 0: plan, decision record and baseline (23 Dec 2026, docs only; approved by Mohamed with conditions)
 - **Plan** `docs/plans/ASSISTANT_AGENTS.md` and **Phase 0 plan** `docs/plans/ASSISTANT_PHASE_0.md`: the approved
   architecture (code router with effort tiers R/S/M/L, code orchestrator, three bounded specialists, a direct

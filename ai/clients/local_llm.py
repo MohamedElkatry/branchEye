@@ -21,6 +21,7 @@ import json
 import logging
 import re
 import time
+from dataclasses import dataclass
 from typing import Any
 
 import httpx
@@ -33,7 +34,19 @@ log = logging.getLogger(__name__)
 DEFAULT_BASE_URL = "http://localhost:11434/v1"
 # 3-bit Unsloth GGUF of Qwen/Qwen3.8-27B (13.1 GB): fits a 24 GB Mac's GPU budget with room for context.
 DEFAULT_MODEL = "hf.co/unsloth/Qwen3.8-27B-GGUF:UD-Q3_K_XL"
+MIN_TRY_S = 0.5  # no request starts with less time than this
+CONTEXT_FILLER = "Branch sales were steady across the week. "
 _THINK = re.compile(r"<think>.*?(</think>|$)", re.DOTALL)
+
+
+@dataclass(frozen=True)
+class ContextCheck:
+    ok: bool
+    prompt_tokens: int  # what the runtime says it processed
+    min_tokens: int
+    sent_chars: int
+
+
 _STOP = {"stop": "end_turn", "tool_calls": "tool_use", "length": "max_tokens", "content_filter": "refusal"}
 
 
@@ -108,22 +121,30 @@ class LocalLLM:
         max_tokens: int = 2048,
         temperature: float = 0.2,
         think: bool = False,
-        num_ctx: int = 16384,
         client: httpx.Client | None = None,
         **_ignored: Any,
     ):
         # `**_ignored` takes provider-specific options (e.g. Anthropic's effort/fallbacks) without failing.
+        # The context window is set in the runtime, not per request: Ollama's OpenAI-compatible /v1 ignores
+        # `options.num_ctx` (Phase 0 evidence v1-context.txt). Use OLLAMA_CONTEXT_LENGTH, a Modelfile or vLLM's
+        # --max-model-len, and `check_context()` to verify (docs/LOCAL_MODELS.md).
         self.model = model or DEFAULT_MODEL
         self.base_url = (base_url or DEFAULT_BASE_URL).rstrip("/")
         self.max_tokens = max_tokens
         self.temperature = temperature
         self.think = think
-        self.num_ctx = num_ctx
+        self.timeout = timeout
         self.max_retries = max_retries
         headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
         self.client = client or httpx.Client(timeout=timeout, headers=headers)
 
-    def complete(self, system: str, messages: list[dict[str, Any]], tools: list[ToolSpec]) -> LLMReply:
+    def complete(
+        self,
+        system: str,
+        messages: list[dict[str, Any]],
+        tools: list[ToolSpec],
+        time_limit: float | None = None,
+    ) -> LLMReply:
         payload: dict[str, Any] = {
             "model": self.model,
             "messages": to_api_messages(system, messages),
@@ -132,16 +153,27 @@ class LocalLLM:
             "stream": False,
             # Thinking off by default: much faster on local hardware; numbers come from tools anyway.
             "reasoning_effort": "medium" if self.think else "none",
-            "options": {"num_ctx": self.num_ctx},  # Ollama: context window (ignored by other runtimes)
         }
         if tools:
             payload["tools"] = to_api_tools(tools)
             payload["tool_choice"] = "auto"
+        started = time.perf_counter()
+        reply = parse_reply(self._send(payload, time_limit))
+        reply.usage["latency_ms"] = int((time.perf_counter() - started) * 1000)
+        log.info("llm model=%s stop=%s usage=%s", reply.model, reply.stop_reason, json.dumps(reply.usage))
+        return reply
+
+    def _send(self, payload: dict[str, Any], time_limit: float | None) -> dict[str, Any]:
+        """POST one chat completion; retry transient failures while the time limit allows."""
         url = f"{self.base_url}/chat/completions"
+        end = None if time_limit is None else time.monotonic() + time_limit
+        err = LLMError("no time left for the local LLM", retryable=False)
         for attempt in range(self.max_retries + 1):
-            started = time.perf_counter()
+            per_try = self.timeout if end is None else min(self.timeout, end - time.monotonic())
+            if per_try < MIN_TRY_S:
+                raise err
             try:
-                res = self.client.post(url, json=payload)
+                res = self.client.post(url, json=payload, timeout=per_try)
             except httpx.TimeoutException as exc:
                 err = LLMError("the local LLM timed out", retryable=True)
                 err.__cause__ = exc
@@ -150,10 +182,8 @@ class LocalLLM:
                 err.__cause__ = exc
             else:
                 if res.status_code == 200:
-                    reply = parse_reply(res.json())
-                    reply.usage["latency_ms"] = int((time.perf_counter() - started) * 1000)
-                    log.info("llm model=%s stop=%s usage=%s", reply.model, reply.stop_reason, json.dumps(reply.usage))
-                    return reply
+                    body: dict[str, Any] = res.json()
+                    return body
                 if res.status_code == 404:
                     raise LLMError(f"model '{self.model}' is not available on the local runtime", retryable=False)
                 err = LLMError(f"the local LLM returned an error ({res.status_code})", retryable=res.status_code >= 500)
@@ -163,3 +193,28 @@ class LocalLLM:
             if attempt == self.max_retries:
                 raise err
         raise AssertionError("unreachable")
+
+    def check_context(self, min_tokens: int = 8192, time_limit: float | None = None) -> ContextCheck:
+        """Does the runtime keep a prompt of `min_tokens`? Sends ~1.3 × min_tokens of filler (6 characters per
+        token wanted) and reads back how many prompt tokens the runtime actually processed. A runtime that cuts the
+        prompt (Ollama's 4,096 default) reports far fewer. One long prefill: run it once after the runtime starts
+        (scripts/check_llm_context.py, the eval), not on every health check."""
+        filler = CONTEXT_FILLER * (6 * min_tokens // len(CONTEXT_FILLER) + 1)
+        payload: dict[str, Any] = {
+            "model": self.model,
+            "messages": [
+                {"role": "system", "content": "Reply with OK."},
+                {"role": "user", "content": filler + "\nReply with OK."},
+            ],
+            "max_tokens": 4,
+            "temperature": 0,
+            "stream": False,
+            "reasoning_effort": "none",
+        }
+        body = self._send(payload, time_limit)
+        usage = body.get("usage") or {}
+        raw = usage.get("prompt_tokens")
+        tokens = raw if isinstance(raw, int) else 0
+        return ContextCheck(
+            ok=tokens >= min_tokens, prompt_tokens=tokens, min_tokens=min_tokens, sent_chars=len(filler)
+        )

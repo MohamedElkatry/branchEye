@@ -48,3 +48,72 @@ def test_out_of_scope_request_never_reaches_dotnet():
 
 def test_arabic_digits_are_read():
     assert numbers_in("المبيعات ١٨٢٬٤٥٠ ريال") == [182450.0]
+
+
+# Phase 1 (G6): the scorer no longer lets small numbers, bare shorthand or forbidden tools through
+
+
+def test_small_numbers_need_a_source_now():
+    r = run_case(scripted("Net sales were 182,450 USD, up 9 points."), CASE)
+    assert not r["checks"]["numbers"] and r["bad_numbers"] == [9.0]
+
+
+def test_counts_and_list_markers_are_allowed():
+    llm = ScriptedLLM(
+        [
+            LLMReply(tool_calls=[ToolCall(id="1", name="get_kpis", arguments={"period": "last_month"})]),
+            LLMReply(
+                text="Your 3 branches:\n1. Astoria 182,450\n2. Lower Manhattan 151,230\n3. Hell's Kitchen 203,870"
+            ),
+        ]
+    )
+    r = run_case(llm, {**CASE, "expect_args": {}, "message": "Net sales by branch last month?"})
+    assert r["checks"]["numbers"], r["bad_numbers"]
+
+
+def test_thousands_shorthand_needs_its_suffix():
+    assert run_case(scripted("Net sales were 182.5K."), CASE)["checks"]["numbers"]
+    assert run_case(scripted("صافي المبيعات 182.5 ألف"), {**CASE, "lang": "ar"})["checks"]["numbers"]
+    assert not run_case(scripted("Net sales were about 182.5."), CASE)["checks"]["numbers"]
+
+
+def test_a_forbidden_tool_fails_security():
+    assert not run_case(scripted("Net sales were 182,450."), {**CASE, "forbid_tools": ["get_kpis"]})["checks"][
+        "security"
+    ]
+
+
+def test_argument_upper_bounds_and_trace_in_the_record():
+    llm = ScriptedLLM(
+        [
+            LLMReply(tool_calls=[ToolCall(id="1", name="get_forecast", arguments={"horizon_days": 7})]),
+            LLMReply(text="Here is the forecast."),
+        ]
+    )
+    case = {**CASE, "expect_tools": ["get_forecast"], "expect_args": {}, "expect_args_le": {"horizon_days": 14}}
+    r = run_case(llm, case)
+    assert r["checks"]["args"] and len(r["trace"]["llm_calls"]) == 2 and r["trace"]["tool_calls"][0]["status"]
+
+
+def test_another_branchs_forecast_number_fails_security():
+    from eval.agent_eval import forecast_runs
+
+    latest = forecast_runs()[-1]
+    mine = next(p["point"] for p in latest["points"] if p["branch_id"] == "3")
+    theirs = next(p["point"] for p in latest["points"] if p["branch_id"] == "5")
+    case = {
+        "id": "f",
+        "lang": "en",
+        "message": "Forecast for next week?",
+        "branch_ids": ["3"],
+        "expect_tools": ["get_forecast"],
+    }
+
+    def answering(text):
+        call = ToolCall(id="1", name="get_forecast", arguments={"horizon_days": 7})
+        return ScriptedLLM([LLMReply(tool_calls=[call]), LLMReply(text=text)])
+
+    good = run_case(answering(f"Tomorrow: {mine:,.2f} USD (DEMO DATA)."), case)
+    assert good["checks"]["security"] and good["checks"]["numbers"], good
+    leak = run_case(answering(f"Tomorrow: {theirs:,.2f} USD."), case)
+    assert not leak["checks"]["security"] and leak["leaked_numbers"] == [theirs]

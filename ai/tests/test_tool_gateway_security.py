@@ -16,7 +16,7 @@ class FakeDotNet:
     def __init__(self):
         self.calls = []
 
-    def call_tool(self, method, endpoint, args, user_token, tenant_id=None):
+    def call_tool(self, method, endpoint, args, user_token, tenant_id=None, timeout=None):
         self.calls.append(
             {"method": method, "endpoint": endpoint, "args": args, "token": user_token, "tenant": tenant_id}
         )

@@ -71,5 +71,7 @@ pip-audit, bandit, gitleaks, trivy and both container smoke tests, plus the suit
 Without the Kaggle files the Rossmann tests skip; without the coffee_chain files the demo tenant is a seeded synthetic
 stand-in (`tests/synthetic_coffee_chain.py`) and only tests of the real file's own facts skip; any other skip fails CI
 (`tests/skip_guard.py`). Branch protection (D4) and GitHub Pages (D5) wait on other people.
-Assistant track (23 Dec 2026): Phase 0 (baseline + plan, `docs/plans/ASSISTANT_PHASE_0.md`) on `feat/assistant-agents`;
-baseline `docs/review/ASSISTANT_BASELINE.md`; the local Qwen eval has not run yet.
+Assistant track (23 Dec 2026), branch `feat/assistant-agents`: Phase 0 (baseline + plan, `docs/plans/ASSISTANT_PHASE_0.md`,
+`docs/review/ASSISTANT_BASELINE.md`) and Phase 1 (P0 fixes + traces, `docs/review/ASSISTANT_PHASE_1.md`) done in code;
+the local Qwen eval has not run yet. Before any local eval: `OLLAMA_CONTEXT_LENGTH=16384 ollama serve` and
+`python -m scripts.check_llm_context` (Ollama's /v1 ignores a per-request context size).

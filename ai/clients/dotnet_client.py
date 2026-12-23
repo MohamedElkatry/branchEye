@@ -29,12 +29,15 @@ def result_key(kind: str, payload: Mapping[str, Any]) -> str:
 
 
 class DotNetError(RuntimeError):
-    """A call to .NET that failed: an HTTP error, no answer (network failure, timeout) or a body that is not JSON."""
+    """A call to .NET that failed: an HTTP error, no answer (network failure, timeout) or a body that is not JSON.
+    The message may quote .NET's answer (fine for logs and the run endpoint, which .NET itself reads); the assistant
+    uses only `status` and `kind` (agent/errors.py), never the text."""
 
-    def __init__(self, message: str, status: int | None = None, sent: bool = True) -> None:
+    def __init__(self, message: str, status: int | None = None, sent: bool = True, kind: str = "http") -> None:
         super().__init__(message)
         self.status = status  # the HTTP status; None when no answer came back
         self.sent = sent  # False when the request never left (connection refused, connect or pool timeout)
+        self.kind = kind  # http (an error status) | timeout | transport | bad_response
 
     @property
     def retryable(self) -> bool:
@@ -71,34 +74,52 @@ class DotNetClient:
         return h
 
     def _get(
-        self, path: str, params: dict[str, Any] | None = None, token: str | None = None, tenant_id: str | None = None
+        self,
+        path: str,
+        params: dict[str, Any] | None = None,
+        token: str | None = None,
+        tenant_id: str | None = None,
+        timeout: float | None = None,
     ) -> Any:
         params = {k: v for k, v in (params or {}).items() if v is not None}
-        return self._request("GET", path, params=params, headers=self._headers(token, tenant_id))
+        return self._request("GET", path, params=params, headers=self._headers(token, tenant_id), timeout=timeout)
 
     def _post(
-        self, path: str, body: Any, token: str | None = None, tenant_id: str | None = None, key: str | None = None
+        self,
+        path: str,
+        body: Any,
+        token: str | None = None,
+        tenant_id: str | None = None,
+        timeout: float | None = None,
+        key: str | None = None,
     ) -> Any:
         headers = self._headers(token, tenant_id) | ({"Idempotency-Key": key} if key else {})
-        return self._request("POST", path, json=body, headers=headers)
+        return self._request("POST", path, json=body, headers=headers, timeout=timeout)
 
-    def _request(self, method: str, path: str, **kw: Any) -> Any:
+    def _request(self, method: str, path: str, timeout: float | None = None, **kw: Any) -> Any:
         """One call; a timeout, a network failure, an HTTP error or a body that is not JSON is a DotNetError."""
+        if timeout is not None:
+            kw["timeout"] = timeout  # the time left in the turn, for assistant tool calls
         try:
             r = (self.http.get if method == "GET" else self.http.post)(path, **kw)  # injected clients: get/post
         except (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout) as exc:
-            raise DotNetError(f"{method} {path}: not sent ({type(exc).__name__}: {exc})", sent=False) from exc
+            kind = "transport" if isinstance(exc, httpx.ConnectError) else "timeout"
+            raise DotNetError(
+                f"{method} {path}: not sent ({type(exc).__name__}: {exc})", sent=False, kind=kind
+            ) from exc
         except httpx.TimeoutException as exc:
-            raise DotNetError(f"{method} {path}: no answer in time ({type(exc).__name__})") from exc
+            raise DotNetError(f"{method} {path}: no answer in time ({type(exc).__name__})", kind="timeout") from exc
         except httpx.TransportError as exc:
-            raise DotNetError(f"{method} {path}: network failure ({type(exc).__name__}: {exc})") from exc
+            raise DotNetError(
+                f"{method} {path}: network failure ({type(exc).__name__}: {exc})", kind="transport"
+            ) from exc
         if r.status_code >= 400:
             raise DotNetError(f"{method} {path} -> {r.status_code}: {r.text[:300]}", status=r.status_code)
         try:
             return r.json()
         except ValueError as exc:
             raise DotNetError(
-                f"{method} {path} -> {r.status_code}: the body is not JSON", status=r.status_code
+                f"{method} {path} -> {r.status_code}: the body is not JSON", status=r.status_code, kind="bad_response"
             ) from exc
 
     def close(self) -> None:
@@ -163,8 +184,16 @@ class DotNetClient:
 
     # ------------------------------------------------------------ tools (user token)
     def call_tool(
-        self, method: str, endpoint: str, args: dict[str, Any], user_token: str, tenant_id: str | None = None
+        self,
+        method: str,
+        endpoint: str,
+        args: dict[str, Any],
+        user_token: str,
+        tenant_id: str | None = None,
+        timeout: float | None = None,
     ) -> Any:
+        """One assistant tool call. Every failure is a DotNetError with a `kind`, so the Tool Gateway can answer
+        with a fixed code; `timeout` is the time left in the turn for this call."""
         if method == "GET":
-            return self._get(endpoint, args, token=user_token, tenant_id=tenant_id)
-        return self._post(endpoint, args, token=user_token, tenant_id=tenant_id)
+            return self._get(endpoint, args, token=user_token, tenant_id=tenant_id, timeout=timeout)
+        return self._post(endpoint, args, token=user_token, tenant_id=tenant_id, timeout=timeout)
