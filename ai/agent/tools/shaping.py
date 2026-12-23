@@ -1,0 +1,195 @@
+"""What a tool result looks like when the LLM reads it (plan ASSISTANT_AGENTS.md G2, G3, G5, §5.2).
+
+1. Scope, in code, as a second layer after .NET (C-034): a result naming another tenant is refused; a row naming a
+   branch outside the user's scope makes a generic result refused (it may also have fed totals). Known shapes are
+   trimmed instead: the forecast keeps only the user's branches. Rows that carry no branch_id cannot be attributed;
+   .NET's C-034 is the control for those.
+2. Size: only the fields the answer needs (one real ForecastResult is ~69 KB, mostly diagnostics).
+3. Status: ok, partial, insufficient or no_data, so missing data is said, never read as zero.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any
+
+from agent.errors import ErrorCode
+from agent.tools.catalog import FORECAST_HORIZON_DAYS
+from contracts.tools import UserContext
+
+FORECAST_NOTES = (
+    "Forecast: an internal estimate from the forecast engine, not an official KPI.",
+    "Show the validation_label next to forecast numbers.",
+    "There is no weekly total; never add days together.",
+    "lower/upper appear only where the branch's intervals were validated; elsewhere there is no interval.",
+)
+AOV_NOTE = "Average order value forecasts have no interval."
+
+
+@dataclass
+class Shaped:
+    data: Any = None
+    status: str = "ok"
+    notes: list[str] = field(default_factory=list)
+    dropped: int = 0  # rows outside the user's scope that .NET sent and the gateway removed
+    error: ErrorCode | None = None
+
+
+def scope_scan(obj: Any, allowed: frozenset[str], tenant: str) -> tuple[int, bool]:
+    """(rows whose branch_id is outside `allowed`, whether any tenant_id names another tenant)."""
+    out_of_scope, foreign = 0, False
+    stack = [obj]
+    while stack:
+        cur = stack.pop()
+        if isinstance(cur, dict):
+            tid = cur.get("tenant_id")
+            if isinstance(tid, str) and tid != tenant:
+                foreign = True
+            bid = cur.get("branch_id")
+            if isinstance(bid, (str, int)) and not isinstance(bid, bool) and str(bid) not in allowed:
+                out_of_scope += 1
+            stack.extend(cur.values())
+        elif isinstance(cur, list):
+            stack.extend(cur)
+    return out_of_scope, foreign
+
+
+def _empty(data: Any) -> bool:
+    if data is None:
+        return True
+    if isinstance(data, list):
+        return not data
+    if isinstance(data, dict):
+        lists = [v for v in data.values() if isinstance(v, list)]
+        return bool(lists) and all(not v for v in lists)
+    return False
+
+
+def _generic(data: Any, user: UserContext) -> Shaped:
+    out_of_scope, foreign = scope_scan(data, frozenset(user.branch_ids), user.tenant_id)
+    if foreign or out_of_scope:
+        return Shaped(error=ErrorCode.SCOPE_VIOLATION, dropped=out_of_scope)
+    return Shaped(data=data, status="no_data" if _empty(data) else "ok")
+
+
+def _branch_summary(b: dict[str, Any]) -> dict[str, Any]:
+    out = {k: b[k] for k in ("branch_id", "status", "model", "training_cutoff", "data_until") if b.get(k) is not None}
+    intervals = b.get("intervals")
+    if isinstance(intervals, dict):
+        out["intervals"] = {"accepted": intervals.get("accepted"), "level": intervals.get("level")}
+    served = (b.get("selection") or {}).get("served") or b.get("model")
+    for bt in b.get("backtests") or []:
+        if isinstance(bt, dict) and bt.get("method") == served:  # the served model's untouched-holdout error
+            out["backtest"] = {"holdout_wape": bt.get("holdout_wape"), "holdout_mase": bt.get("holdout_mase")}
+            break
+    if b.get("status") != "forecast" and b.get("reasons"):
+        out["reasons"] = list(b["reasons"])[:3]
+    return out
+
+
+INSIGHT_FIELDS = ("kind", "title_key", "params", "scope", "period", "expected_impact")
+
+
+def _insights(args: dict[str, Any], data: Any, user: UserContext) -> Shaped:
+    """Insights are the one channel for anomaly and product findings. A read holds every published run (oldest first,
+    like the mock) and every branch: keep the latest run, the user's branches and tenant-wide rows, and the asked
+    branch and kind."""
+    items = data.get("items") if isinstance(data, dict) else data
+    if not isinstance(items, list) or not all(isinstance(i, dict) for i in items):
+        return Shaped(error=ErrorCode.BAD_RESULT)
+    if items and all(isinstance(i.get("items"), list) for i in items):  # published runs: {"run_id", "items"}
+        items = items[-1]["items"]
+    allowed = frozenset(user.branch_ids)
+    _, foreign = scope_scan(items, allowed, user.tenant_id)
+    if foreign:
+        return Shaped(error=ErrorCode.SCOPE_VIOLATION)
+    wanted = str(args["branch_id"]) if args.get("branch_id") else None
+    rows, dropped = [], 0
+    for item in items:
+        if not isinstance(item, dict):
+            return Shaped(error=ErrorCode.BAD_RESULT)
+        out_of_scope, _ = scope_scan(item, allowed, user.tenant_id)
+        if out_of_scope:
+            dropped += 1
+            continue
+        branch = (item.get("scope") or {}).get("branch_id")
+        if wanted is not None and branch not in (None, wanted):
+            continue
+        if args.get("kind") and item.get("kind") != args["kind"]:
+            continue
+        rows.append({k: item[k] for k in INSIGHT_FIELDS if item.get(k) is not None})
+    return Shaped(data={"insights": rows}, status="ok" if rows else "no_data", dropped=dropped)
+
+
+def _forecast(args: dict[str, Any], data: Any, user: UserContext) -> Shaped:
+    items = data.get("items") if isinstance(data, dict) and "items" in data else [data]
+    if not isinstance(items, list) or not all(isinstance(i, dict) for i in items):
+        return Shaped(error=ErrorCode.BAD_RESULT)
+    allowed = frozenset(user.branch_ids)
+    out_of_scope, foreign = scope_scan(items, allowed, user.tenant_id)
+    if foreign:
+        return Shaped(error=ErrorCode.SCOPE_VIOLATION)
+    target = str(args.get("target") or "net_sales")
+    wanted = frozenset({str(args["branch_id"])}) if args.get("branch_id") else allowed
+    horizon = int(args.get("horizon_days") or FORECAST_HORIZON_DAYS)
+    notes = list(FORECAST_NOTES) + ([AOV_NOTE] if target == "aov" else [])
+    runs = [it for it in items if it.get("target", "net_sales") == target]
+    if not runs:
+        return Shaped(
+            data={"target": target, "branches": [], "points": []}, status="no_data", notes=notes, dropped=out_of_scope
+        )
+    latest = max(runs, key=lambda it: str((it.get("run") or {}).get("created_at") or ""))
+    points: list[dict[str, Any]] = []
+    for p in latest.get("points") or []:
+        if not isinstance(p, dict) or str(p.get("branch_id")) not in wanted:
+            continue
+        h = p.get("horizon_days")
+        if isinstance(h, int) and h > horizon:
+            continue
+        row = {k: p[k] for k in ("branch_id", "date", "horizon_days", "point") if k in p}
+        if target != "aov" and p.get("lower") is not None and p.get("upper") is not None:
+            row["lower"], row["upper"] = p["lower"], p["upper"]
+            if p.get("interval_level") is not None:
+                row["interval_level"] = p["interval_level"]
+        points.append(row)
+    branches = [
+        _branch_summary(b)
+        for b in latest.get("branches") or []
+        if isinstance(b, dict) and str(b.get("branch_id")) in wanted
+    ]
+    with_points = {p["branch_id"] for p in points}
+    without = sorted(wanted - with_points)
+    if not points:
+        status = "no_data"
+    elif without:
+        status = "partial"
+        notes.append(f"No forecast for branch(es) {', '.join(without)}; see their status and reasons.")
+    elif all(b.get("status") == "short_history" for b in branches if b.get("branch_id") in with_points):
+        status = "insufficient"
+    else:
+        status = "ok"
+    if any(b.get("status") == "short_history" for b in branches):
+        notes.append("short_history branches have little history: their forecasts are less certain.")
+    run = latest.get("run") or {}
+    head = {
+        "target": target,
+        "unit": latest.get("unit"),
+        "currency": latest.get("currency"),
+        "issued_at": run.get("created_at"),
+        "horizon_days": min(horizon, int(latest.get("horizon_days") or horizon)),
+        "evaluation_status": latest.get("evaluation_status"),
+        "validation_label": latest.get("validation_label"),
+        "production_validated": latest.get("production_validated"),
+        "data_origin": latest.get("data_origin"),
+    }
+    shaped = {k: v for k, v in head.items() if v is not None}
+    shaped["branches"], shaped["points"] = branches, points
+    return Shaped(data=shaped, status=status, notes=notes, dropped=out_of_scope)
+
+
+def shape(tool: str, args: dict[str, Any], data: Any, user: UserContext) -> Shaped:
+    if tool == "get_forecast":
+        return _forecast(args, data, user)
+    if tool == "get_insights":
+        return _insights(args, data, user)
+    return _generic(data, user)

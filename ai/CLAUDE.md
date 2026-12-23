@@ -65,5 +65,7 @@ Baseline: `ai/docs/review/BASELINE.md`. Phase 0 (`ai/docs/plans/PHASE_0.md`) mak
 really forecast; CI (`.github/workflows/ai.yml`, only for changes under `ai/`) runs lint, mypy, tests on 3.11 and 3.12 with a 90% coverage gate,
 pip-audit, bandit, gitleaks, trivy and both container smoke tests. Without the Kaggle files 20 Rossmann tests skip;
 any other skip fails CI (`tests/skip_guard.py`). Branch protection (D4) and GitHub Pages (D5) wait on other people.
-Assistant track (23 Dec 2026): Phase 0 (baseline + plan, `docs/plans/ASSISTANT_PHASE_0.md`) on `feat/assistant-agents`;
-baseline `docs/review/ASSISTANT_BASELINE.md`; the local Qwen eval has not run yet.
+Assistant track (23 Dec 2026), branch `feat/assistant-agents`: Phase 0 (baseline + plan, `docs/plans/ASSISTANT_PHASE_0.md`,
+`docs/review/ASSISTANT_BASELINE.md`) and Phase 1 (P0 fixes + traces, `docs/review/ASSISTANT_PHASE_1.md`) done in code;
+the local Qwen eval has not run yet. Before any local eval: `OLLAMA_CONTEXT_LENGTH=16384 ollama serve` and
+`python -m scripts.check_llm_context` (Ollama's /v1 ignores a per-request context size).

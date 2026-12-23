@@ -12,6 +12,7 @@ Run:  uvicorn app.main:app --port 8000 --reload
 
 from __future__ import annotations
 
+import logging
 from functools import lru_cache
 from typing import Any
 
@@ -19,12 +20,13 @@ from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from agent.loop import Agent
+from agent.loop import FALLBACK_TEXT, Agent, AgentConfig
+from agent.tools.availability import enabled_tools
 from app.readiness import import_errors, missing_packages
 from app.settings import Settings, get_settings
 from app.tenancy import TenantBusy, TenantError, check_tenant_id, tenant_dir, tenant_run_lock
 from clients.dotnet_client import DotNetClient, DotNetError
-from clients.llm_client import LLMClient, get_llm
+from clients.llm_client import LOCAL_PROVIDERS, BlockedLLM, LLMClient, get_llm
 from connect.orchestrator import Orchestrator, UnknownEngine
 from connect.signal_store import SignalStore
 from contracts.tools import ChatRequest, ChatResponse
@@ -32,6 +34,7 @@ from data.snapshot import TenantMismatch, build_snapshot, save_snapshot
 from engines.registry import all_engines
 
 app = FastAPI(title="Branch Eye AI service", version="0.1.0")
+log = logging.getLogger(__name__)
 
 
 def require_internal_key(
@@ -118,11 +121,30 @@ def chat(req: ChatRequest, settings: Settings = Depends(get_settings)) -> ChatRe
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     # Tool calls use the user's own token (+ X-Tenant-Id); the service token is never used for chat.
     client = tenant_client(settings, tenant, token="unused-for-chat")
-    return Agent(llm_for(settings), client).chat(req)
+    try:
+        return Agent(llm_for(settings), client, agent_config(settings)).chat(req)
+    except Exception:  # failure isolation: whatever breaks, .NET gets the fixed reply, never a 500
+        log.exception("chat turn failed")
+        return ChatResponse(conversation_id=req.conversation_id, text=FALLBACK_TEXT["unavailable"][req.user.language])
+
+
+def agent_config(settings: Settings) -> AgentConfig:
+    return AgentConfig(
+        deadline_s=settings.assistant_deadline_s,
+        llm_call_cap_s=settings.llm_timeout_s,
+        max_calls_per_round=settings.assistant_max_calls_per_round,
+        max_calls_per_turn=settings.assistant_max_calls_per_turn,
+        max_result_bytes=settings.assistant_max_result_bytes,
+        tools=enabled_tools(settings.assistant_tools),
+    )
 
 
 def llm_for(settings: Settings) -> LLMClient:
-    """One LLM client per configuration, reused across requests (keeps its HTTP connection pool)."""
+    """One LLM client per configuration, reused across requests (keeps its HTTP connection pool). A provider
+    outside our own infrastructure is blocked unless BE_LLM_ALLOW_EXTERNAL is set (PDPL review first)."""
+    if settings.llm_provider and settings.llm_provider not in LOCAL_PROVIDERS and not settings.llm_allow_external:
+        log.error("LLM provider %r is external and BE_LLM_ALLOW_EXTERNAL is off", settings.llm_provider)
+        return BlockedLLM(f"external LLM provider {settings.llm_provider!r} is off (BE_LLM_ALLOW_EXTERNAL=false)")
     return _cached_llm(
         settings.llm_provider,
         settings.llm_model,

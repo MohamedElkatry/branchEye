@@ -1,0 +1,37 @@
+# Assistant Phase 1 test record, 23 Dec 2026 (CLAUDE.md rule 3: each finding reproduced by a failing test first)
+
+## Red: the new tests against the unchanged Phase 0 code (e4fab50)
+6 new test modules could not import (agent.errors, agent.budget, agent.tools.shaping, agent.tools.availability did not
+exist): test_turn_budget, test_safe_errors, test_result_scope, test_forecast_tool_contract, test_tool_availability,
+test_assistant_guards.
+Behaviour failures in the modules that could import (9 failed, 6 passed):
+FAILED tests/test_runtime_context.py::test_requests_no_longer_send_the_ignored_num_ctx_option
+FAILED tests/test_runtime_context.py::test_a_runtime_that_cuts_the_prompt_fails_the_check
+FAILED tests/test_runtime_context.py::test_a_runtime_with_enough_context_passes
+FAILED tests/test_assistant_trace.py::test_one_redacted_trace_per_turn
+FAILED tests/test_agent_eval.py::test_small_numbers_need_a_source_now
+FAILED tests/test_agent_eval.py::test_thousands_shorthand_needs_its_suffix
+FAILED tests/test_agent_eval.py::test_a_forbidden_tool_fails_security
+FAILED tests/test_agent_eval.py::test_argument_upper_bounds_and_trace_in_the_record
+FAILED tests/test_hardening.py::test_agent_stops_at_tool_call_limit   (now: the repeated call reaches .NET once)
+
+## Later the same day: three more gaps, each red first, then fixed (4 failed, 16 passed before)
+FAILED tests/test_tool_availability.py::test_default_hides_tools_with_no_backend
+FAILED tests/test_tool_availability.py::test_every_offered_ai_results_tool_reads_a_kind_a_run_publishes
+FAILED tests/test_safe_errors.py::test_a_failed_draft_is_not_sent_again_when_the_model_repeats_the_call
+FAILED tests/test_result_scope.py::test_insights_keep_the_latest_run_and_only_the_users_branches
+
+## Green: full suite on the Phase 1 code, as CI runs it
+BE_STRICT_SKIPS=1 pytest -o addopts="" -rs --timeout=300 --cov=app --cov=contracts --cov=clients --cov=data --cov=engines --cov=connect --cov=agent --cov-fail-under=90
+agent/loop.py                             136      6    96%
+agent/tool_gateway.py                     155      8    95%
+agent/tools/availability.py                15      1    93%
+agent/tools/shaping.py                    138     15    89%
+app/main.py                                85      5    94%
+clients/anthropic_llm.py                  118      5    96%
+clients/dotnet_client.py                   75      2    97%
+clients/llm_client.py                      48      2    96%
+clients/local_llm.py                      120     10    92%
+TOTAL                                    5812    430    93%
+Required test coverage of 90% reached. Total coverage: 92.60%
+ruff check: clean; ruff format --check: 225 files formatted; mypy: no issues in 113 source files (after a one-line import fix in eval/agent_eval.py made after the suite run; its 11 tests re-run); bandit 1.9.4 -ll on app contracts clients data engines connect agent: exit 0, no findings

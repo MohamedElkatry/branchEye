@@ -34,14 +34,45 @@ class LLMReply:
 
 
 class LLMClient(Protocol):
-    def complete(self, system: str, messages: list[dict[str, Any]], tools: list[ToolSpec]) -> LLMReply: ...
+    def complete(
+        self,
+        system: str,
+        messages: list[dict[str, Any]],
+        tools: list[ToolSpec],
+        time_limit: float | None = None,
+    ) -> LLMReply:
+        """`time_limit`: seconds this call may take, retries included (the turn's budget, agent/budget.py)."""
+        ...
 
 
 class NotConfiguredLLM:
     """Used until a provider is configured: answers that the assistant is not set up yet."""
 
-    def complete(self, system: str, messages: list[dict[str, Any]], tools: list[ToolSpec]) -> LLMReply:
+    def complete(
+        self,
+        system: str,
+        messages: list[dict[str, Any]],
+        tools: list[ToolSpec],
+        time_limit: float | None = None,
+    ) -> LLMReply:
         return LLMReply(text="The assistant's language model is not configured yet (set BE_LLM_PROVIDER).")
+
+
+class BlockedLLM:
+    """Used when the configured provider is not allowed (e.g. an external API with BE_LLM_ALLOW_EXTERNAL=false):
+    every call fails, so the turn answers the fixed "unavailable" text and no data leaves the service."""
+
+    def __init__(self, reason: str):
+        self.reason = reason
+
+    def complete(
+        self,
+        system: str,
+        messages: list[dict[str, Any]],
+        tools: list[ToolSpec],
+        time_limit: float | None = None,
+    ) -> LLMReply:
+        raise LLMError(self.reason, retryable=False)
 
 
 class ScriptedLLM:
@@ -50,9 +81,17 @@ class ScriptedLLM:
     def __init__(self, replies: list[LLMReply]):
         self.replies = list(replies)
         self.seen: list[list[dict[str, Any]]] = []
+        self.time_limits: list[float | None] = []
 
-    def complete(self, system: str, messages: list[dict[str, Any]], tools: list[ToolSpec]) -> LLMReply:
+    def complete(
+        self,
+        system: str,
+        messages: list[dict[str, Any]],
+        tools: list[ToolSpec],
+        time_limit: float | None = None,
+    ) -> LLMReply:
         self.seen.append(list(messages))
+        self.time_limits.append(time_limit)
         return self.replies.pop(0) if self.replies else LLMReply(text="(no more scripted replies)")
 
 

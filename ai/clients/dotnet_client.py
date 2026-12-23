@@ -16,7 +16,13 @@ from contracts.data import DATASETS, Capabilities
 
 
 class DotNetError(RuntimeError):
-    pass
+    """A .NET call failed. The message may quote .NET's answer (fine for logs and the run endpoint, which .NET
+    itself reads); the assistant uses only `status` and `kind` (agent/errors.py), never the text."""
+
+    def __init__(self, message: str, *, status: int | None = None, kind: str = "http") -> None:
+        super().__init__(message)
+        self.status = status
+        self.kind = kind  # http (an error status) | timeout | transport | bad_response
 
 
 class DotNetClient:
@@ -44,21 +50,31 @@ class DotNetClient:
         return h
 
     def _get(
-        self, path: str, params: dict[str, Any] | None = None, token: str | None = None, tenant_id: str | None = None
+        self,
+        path: str,
+        params: dict[str, Any] | None = None,
+        token: str | None = None,
+        tenant_id: str | None = None,
+        timeout: float | None = None,
     ) -> Any:
+        extra: dict[str, Any] = {} if timeout is None else {"timeout": timeout}
         r = self.http.get(
             path,
             params={k: v for k, v in (params or {}).items() if v is not None},
             headers=self._headers(token, tenant_id),
+            **extra,
         )
         if r.status_code >= 400:
-            raise DotNetError(f"GET {path} -> {r.status_code}: {r.text[:300]}")
+            raise DotNetError(f"GET {path} -> {r.status_code}: {r.text[:300]}", status=r.status_code)
         return r.json()
 
-    def _post(self, path: str, body: Any, token: str | None = None, tenant_id: str | None = None) -> Any:
-        r = self.http.post(path, json=body, headers=self._headers(token, tenant_id))
+    def _post(
+        self, path: str, body: Any, token: str | None = None, tenant_id: str | None = None, timeout: float | None = None
+    ) -> Any:
+        extra: dict[str, Any] = {} if timeout is None else {"timeout": timeout}
+        r = self.http.post(path, json=body, headers=self._headers(token, tenant_id), **extra)
         if r.status_code >= 400:
-            raise DotNetError(f"POST {path} -> {r.status_code}: {r.text[:300]}")
+            raise DotNetError(f"POST {path} -> {r.status_code}: {r.text[:300]}", status=r.status_code)
         return r.json()
 
     # ------------------------------------------------------------ data (service token)
@@ -109,8 +125,23 @@ class DotNetClient:
 
     # ------------------------------------------------------------ tools (user token)
     def call_tool(
-        self, method: str, endpoint: str, args: dict[str, Any], user_token: str, tenant_id: str | None = None
+        self,
+        method: str,
+        endpoint: str,
+        args: dict[str, Any],
+        user_token: str,
+        tenant_id: str | None = None,
+        timeout: float | None = None,
     ) -> Any:
-        if method == "GET":
-            return self._get(endpoint, args, token=user_token, tenant_id=tenant_id)
-        return self._post(endpoint, args, token=user_token, tenant_id=tenant_id)
+        """One assistant tool call. Every failure is a DotNetError with a `kind`, so the Tool Gateway can answer
+        with a fixed code; `timeout` is the time left in the turn for this call."""
+        try:
+            if method == "GET":
+                return self._get(endpoint, args, token=user_token, tenant_id=tenant_id, timeout=timeout)
+            return self._post(endpoint, args, token=user_token, tenant_id=tenant_id, timeout=timeout)
+        except httpx.TimeoutException as exc:
+            raise DotNetError(f"{method} {endpoint} timed out", kind="timeout") from exc
+        except httpx.HTTPError as exc:
+            raise DotNetError(f"{method} {endpoint} unreachable: {type(exc).__name__}", kind="transport") from exc
+        except ValueError as exc:  # the body is not JSON
+            raise DotNetError(f"{method} {endpoint} returned an unreadable body", kind="bad_response") from exc
