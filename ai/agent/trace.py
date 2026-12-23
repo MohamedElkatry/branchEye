@@ -35,6 +35,7 @@ class TurnTrace:
     numbers_retyped: int = 0  # typed by the model, matched a field, rewritten from it
     numbers_removed: int = 0  # no source: their sentences were removed
     segments_removed: int = 0
+    snapshot_id: str = ""  # the snapshot the turn's branch facts came from
     outcome: str = ""
     total_ms: int = 0
 
