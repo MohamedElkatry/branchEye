@@ -379,8 +379,10 @@ Request you send to `POST /internal/chat` (`ChatRequest` in `DATA_CONTRACTS.md`)
 
 - Store conversations on your side (per tenant) and send the last 10 messages as `history`.
 - `user.tenant_id` comes from the JWT. Tool calls then carry the user's JWT **and** `X-Tenant-Id`.
-- v1 returns a single JSON `ChatResponse`. **Streaming (SSE) comes in Phase 4b**: plan your gateway so it can relay
-  a `text/event-stream` from us to the frontend later.
+- v1 returns a single JSON `ChatResponse`. **Streaming (proposed, C-036)**: `POST /internal/chat/stream` takes the same
+  request and sends `progress` events, then one `answer` event with the same JSON. Relay it as it is, unbuffered.
+- Drafts: we call `POST /purchase-requests/drafts` at most once per message, only when that message asks for it, with an
+  `Idempotency-Key` header (C-033, proposed). Return the same draft for the same key, and always a `draft_id`.
 - Timeout: allow up to 60 s per chat turn.
 
 ---

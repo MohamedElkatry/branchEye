@@ -65,3 +65,42 @@ class ChatResponse(Contract):
     tool_calls: list[ToolCall] = []
     evidence_refs: list[str] = []
     suggestions: list[str] = []
+
+
+class EvidenceItem(Contract):
+    """One number in the answer and where it came from (matches `evidence_refs`)."""
+
+    value: float
+    unit: str = ""  # money | pct | ...
+    currency: str | None = None
+    branch_id: str | None = None
+    period: str | None = None
+    as_of: str | None = None
+    tool: str
+    source: str = ""
+
+
+class ProposedAction(Contract):
+    """Something created for the user to confirm in the app. Nothing here has been submitted."""
+
+    type: Literal["purchase_request_draft"] = "purchase_request_draft"
+    id: str = ""  # empty when `state` is uncertain
+    state: Literal["created", "uncertain"] = "created"
+
+
+class ChatResponseDetails(ChatResponse):
+    """ChatResponse plus the fields proposed in C-031. Sent only with BE_ASSISTANT_RESPONSE_DETAILS (off)."""
+
+    status: Literal["ok", "partial", "refused", "unavailable"] = "ok"
+    error_code: str | None = None
+    evidence: list[EvidenceItem] = []
+    proposed_actions: list[ProposedAction] = []
+    model: str = ""  # profile and model id
+
+
+class ChatProgress(Contract):
+    """One `progress` event of POST /internal/chat/stream (C-036, proposed): what is being done, never any data."""
+
+    stage: Literal["reading", "tool", "thinking", "merging", "checking"]
+    part: str | None = None  # analytics | forecast | operations, when several work on one question
+    tool: str | None = None

@@ -5982,6 +5982,379 @@
       "title": "ChatResponse",
       "type": "object"
     },
+    "ChatResponseDetails": {
+      "$defs": {
+        "EvidenceItem": {
+          "additionalProperties": false,
+          "description": "One number in the answer and where it came from (matches `evidence_refs`).",
+          "properties": {
+            "value": {
+              "title": "Value",
+              "type": "number"
+            },
+            "unit": {
+              "default": "",
+              "title": "Unit",
+              "type": "string"
+            },
+            "currency": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Currency"
+            },
+            "branch_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Branch Id"
+            },
+            "period": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Period"
+            },
+            "as_of": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "As Of"
+            },
+            "tool": {
+              "title": "Tool",
+              "type": "string"
+            },
+            "source": {
+              "default": "",
+              "title": "Source",
+              "type": "string"
+            }
+          },
+          "required": [
+            "value",
+            "tool"
+          ],
+          "title": "EvidenceItem",
+          "type": "object"
+        },
+        "ProposedAction": {
+          "additionalProperties": false,
+          "description": "Something created for the user to confirm in the app. Nothing here has been submitted.",
+          "properties": {
+            "type": {
+              "const": "purchase_request_draft",
+              "default": "purchase_request_draft",
+              "title": "Type",
+              "type": "string"
+            },
+            "id": {
+              "default": "",
+              "title": "Id",
+              "type": "string"
+            },
+            "state": {
+              "default": "created",
+              "enum": [
+                "created",
+                "uncertain"
+              ],
+              "title": "State",
+              "type": "string"
+            }
+          },
+          "title": "ProposedAction",
+          "type": "object"
+        },
+        "ToolCall": {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "title": "Id",
+              "type": "string"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            },
+            "arguments": {
+              "additionalProperties": true,
+              "title": "Arguments",
+              "type": "object"
+            }
+          },
+          "required": [
+            "id",
+            "name",
+            "arguments"
+          ],
+          "title": "ToolCall",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "description": "ChatResponse plus the fields proposed in C-031. Sent only with BE_ASSISTANT_RESPONSE_DETAILS (off).",
+      "properties": {
+        "conversation_id": {
+          "title": "Conversation Id",
+          "type": "string"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        },
+        "tool_calls": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ToolCall"
+          },
+          "title": "Tool Calls",
+          "type": "array"
+        },
+        "evidence_refs": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Evidence Refs",
+          "type": "array"
+        },
+        "suggestions": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Suggestions",
+          "type": "array"
+        },
+        "status": {
+          "default": "ok",
+          "enum": [
+            "ok",
+            "partial",
+            "refused",
+            "unavailable"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "error_code": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Error Code"
+        },
+        "evidence": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/EvidenceItem"
+          },
+          "title": "Evidence",
+          "type": "array"
+        },
+        "proposed_actions": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ProposedAction"
+          },
+          "title": "Proposed Actions",
+          "type": "array"
+        },
+        "model": {
+          "default": "",
+          "title": "Model",
+          "type": "string"
+        }
+      },
+      "required": [
+        "conversation_id",
+        "text"
+      ],
+      "title": "ChatResponseDetails",
+      "type": "object"
+    },
+    "EvidenceItem": {
+      "additionalProperties": false,
+      "description": "One number in the answer and where it came from (matches `evidence_refs`).",
+      "properties": {
+        "value": {
+          "title": "Value",
+          "type": "number"
+        },
+        "unit": {
+          "default": "",
+          "title": "Unit",
+          "type": "string"
+        },
+        "currency": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Currency"
+        },
+        "branch_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Branch Id"
+        },
+        "period": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Period"
+        },
+        "as_of": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "As Of"
+        },
+        "tool": {
+          "title": "Tool",
+          "type": "string"
+        },
+        "source": {
+          "default": "",
+          "title": "Source",
+          "type": "string"
+        }
+      },
+      "required": [
+        "value",
+        "tool"
+      ],
+      "title": "EvidenceItem",
+      "type": "object"
+    },
+    "ProposedAction": {
+      "additionalProperties": false,
+      "description": "Something created for the user to confirm in the app. Nothing here has been submitted.",
+      "properties": {
+        "type": {
+          "const": "purchase_request_draft",
+          "default": "purchase_request_draft",
+          "title": "Type",
+          "type": "string"
+        },
+        "id": {
+          "default": "",
+          "title": "Id",
+          "type": "string"
+        },
+        "state": {
+          "default": "created",
+          "enum": [
+            "created",
+            "uncertain"
+          ],
+          "title": "State",
+          "type": "string"
+        }
+      },
+      "title": "ProposedAction",
+      "type": "object"
+    },
+    "ChatProgress": {
+      "additionalProperties": false,
+      "description": "One `progress` event of POST /internal/chat/stream (C-036, proposed): what is being done, never any data.",
+      "properties": {
+        "stage": {
+          "enum": [
+            "reading",
+            "tool",
+            "thinking",
+            "merging",
+            "checking"
+          ],
+          "title": "Stage",
+          "type": "string"
+        },
+        "part": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Part"
+        },
+        "tool": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tool"
+        }
+      },
+      "required": [
+        "stage"
+      ],
+      "title": "ChatProgress",
+      "type": "object"
+    },
     "ToolCall": {
       "additionalProperties": false,
       "properties": {

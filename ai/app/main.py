@@ -4,6 +4,7 @@
   POST /internal/runs            queue a run of ONE tenant (snapshot from .NET, engines, publish): 202 + run_id
   GET  /internal/runs/{run_id}   the run's state, and its report once finished (app/runs.py, C-024)
   POST /internal/chat            one assistant turn (text only in version 1)
+  POST /internal/chat/stream     the same turn with progress events (C-036, proposed)
 
 Multi-tenant: every run names its tenant and brings that tenant's service token; the data .NET returns
 must belong to that tenant, each tenant has its own cache and Signal Store, and one run per tenant at a time.
@@ -18,7 +19,7 @@ import logging
 from typing import Any
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from agent.context import SnapshotFacts
@@ -28,6 +29,7 @@ from agent.tools.availability import enabled_tools
 from app.readiness import import_errors, missing_packages
 from app.runs import QueueFull, RunFailure, RunQueue
 from app.settings import DEV_INTERNAL_KEY, Settings, get_settings
+from app.stream import Progress, events
 from app.tenancy import TenantBusy, TenantError, check_tenant_id, tenant_dir, tenant_run_lock
 from clients.dotnet_client import DotNetClient, DotNetError
 from clients.llm_client import BlockedLLM, LLMClient
@@ -35,7 +37,7 @@ from clients.registry import build_llm, load_registry, models_path, resolve
 from connect.orchestrator import Orchestrator, UnknownEngine, new_run_id
 from connect.signal_store import SignalStore
 from contracts import failures
-from contracts.tools import ChatRequest, ChatResponse
+from contracts.tools import ChatRequest, ChatResponse, ChatResponseDetails
 from data.snapshot import TenantMismatch, build_snapshot, save_snapshot
 from engines.registry import all_engines
 
@@ -171,12 +173,14 @@ def _run(settings: Settings, tenant: str, body: RunRequest, run_id: str) -> dict
     }
 
 
-@app.post("/internal/chat", response_model=ChatResponse, dependencies=[Depends(require_internal_key)])
-def chat(req: ChatRequest, settings: Settings = Depends(get_settings)) -> ChatResponse:
+def _chat_tenant(req: ChatRequest) -> str:
     try:
-        tenant = check_tenant_id(req.user.tenant_id)
+        return check_tenant_id(req.user.tenant_id)
     except TenantError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+def _answer(req: ChatRequest, tenant: str, settings: Settings, progress: Progress | None = None) -> ChatResponse:
     # Tool calls use the user's own token (+ X-Tenant-Id); the service token is never used for chat.
     try:
         with tenant_client(settings, tenant, token="unused-for-chat") as client:
@@ -184,10 +188,32 @@ def chat(req: ChatRequest, settings: Settings = Depends(get_settings)) -> ChatRe
             config = agent_config(settings)
             roles = {r: llm_for(settings, r) for r in DOMAIN_TOOLS} if config.multi_agent else {}
             main_model = llm_for(settings, "master" if config.multi_agent else "default")
-            return Agent(main_model, client, config, facts=facts, specialists=roles).chat(req)
+            return Agent(main_model, client, config, facts=facts, specialists=roles).chat(req, progress)
     except Exception:  # failure isolation: whatever breaks, .NET gets the fixed reply, never a 500
         log.exception("chat turn failed")
         return ChatResponse(conversation_id=req.conversation_id, text=FALLBACK_TEXT["unavailable"][req.user.language])
+
+
+# With the C-031 fields only when BE_ASSISTANT_RESPONSE_DETAILS is on; otherwise exactly the agreed ChatResponse
+@app.post(
+    "/internal/chat",
+    response_model=ChatResponseDetails | ChatResponse,
+    dependencies=[Depends(require_internal_key)],
+)
+def chat(req: ChatRequest, settings: Settings = Depends(get_settings)) -> ChatResponse:
+    return _answer(req, _chat_tenant(req), settings)
+
+
+@app.post("/internal/chat/stream", dependencies=[Depends(require_internal_key)])
+def chat_stream(req: ChatRequest, settings: Settings = Depends(get_settings)) -> StreamingResponse:
+    """The same turn as text/event-stream (C-036, proposed): `progress` events, then one `answer` event with the JSON
+    /internal/chat would return. The text is never streamed as it is written: no number leaves before it is checked."""
+    tenant = _chat_tenant(req)
+    return StreamingResponse(
+        events(lambda progress: _answer(req, tenant, settings, progress)),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 def agent_config(settings: Settings) -> AgentConfig:
@@ -202,6 +228,7 @@ def agent_config(settings: Settings) -> AgentConfig:
         history_max_chars=settings.assistant_history_max_chars,
         stale_after_hours=settings.assistant_stale_after_hours,
         multi_agent=settings.assistant_multi_agent,
+        response_details=settings.assistant_response_details,
         specialist_workers=settings.assistant_specialist_workers,
     )
 

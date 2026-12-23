@@ -402,6 +402,11 @@ Each finding was reproduced by a test in `tests/test_hardening_code_review.py` t
   redone there: the run then fails, visibly, as before.
 ## Assistant, unreleased (branch `feat/assistant-agents`, from `ai/main` b14d8d3; not merged, not pushed)
 
+### Phases 6, 7 and 9: files (design), streaming, handoff (23 Dec 2026)
+- `POST /internal/chat/stream` (C-036, proposed): progress events, then the checked answer; the same JSON as `/internal/chat`.
+- `BE_ASSISTANT_RESPONSE_DETAILS` (off): the C-031 fields. Off, `/internal/chat` answers exactly as before.
+- Files and reports are designed only: `docs/plans/ASSISTANT_FILES.md`.
+
 ### Phase 5: action policy (23 Dec 2026; on for every path)
 - A purchase request draft is sent only when the user's current message asks for one, with quantities that message
   states in digits, at most once per turn (`agent/actions.py`, enforced in the Tool Gateway). Refusals tell the user how to ask.
