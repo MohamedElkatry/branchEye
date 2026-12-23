@@ -1,4 +1,5 @@
 using BranchEye.Core.Access;
+using Hangfire;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Identity;
 
@@ -83,13 +84,13 @@ public static class AuthEndpoints
     }
 
     private static async Task<IResult> ForgotPassword(
-        ForgotPasswordRequest request, AuthService auth, CancellationToken cancellationToken)
+        ForgotPasswordRequest request, AuthService auth, IBackgroundJobClient jobs, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(request.Email))
             return Error(StatusCodes.Status400BadRequest, "invalid_request", "Enter your email.");
 
         if (await auth.FindForSignInAsync(request.Email, cancellationToken) is { } user)
-            await auth.SendPasswordResetAsync(user, cancellationToken);
+            jobs.Enqueue<PasswordResetEmailJob>(j => j.RunAsync(user.CompanyId, user.Id, CancellationToken.None));
 
         return Results.Accepted();
     }

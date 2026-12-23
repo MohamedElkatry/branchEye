@@ -27,6 +27,8 @@ public static class JobsSetup
                     SchemaName = Schema,
                     // Keeps a long job claimed while it runs; otherwise it would start again after 30 minutes.
                     UseSlidingInvisibilityTimeout = true,
+                    // Someone may be waiting for a password-reset email, so don't wait the default 15 seconds.
+                    QueuePollInterval = TimeSpan.FromSeconds(3),
                 }));
         services.AddHangfireServer(options => options.WorkerCount = 5);
 

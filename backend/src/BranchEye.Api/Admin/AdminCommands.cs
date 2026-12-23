@@ -110,8 +110,7 @@ public static class AdminCommands
         await transaction.CommitAsync();
 
         Console.WriteLine($"Created {company.Name} ({company.Slug}) with {admin.Email} as Company Admin.");
-        await auth.SendInvitationAsync(admin, company.Name, CancellationToken.None);
-        return 0;
+        return await InviteAsync(auth, admin, company.Name);
     }
 
     /// <summary>
@@ -148,8 +147,23 @@ public static class AdminCommands
             return Fail(Describe(result));
 
         Console.WriteLine($"Added {user.Email} to {company.Name} as {role.Name}.");
-        await auth.SendInvitationAsync(user, company.Name, CancellationToken.None);
-        return 0;
+        return await InviteAsync(auth, user, company.Name);
+    }
+
+    /// <summary>The user is already saved here, so a failed email says how to get them a link instead of undoing it.</summary>
+    private static async Task<int> InviteAsync(AuthService auth, AppUser user, string companyName)
+    {
+        try
+        {
+            await auth.SendInvitationAsync(user, companyName, CancellationToken.None);
+            return 0;
+        }
+        catch (Exception e)
+        {
+            Console.Error.WriteLine($"The account was created, but the invitation email wasn't sent: {e.Message}");
+            Console.Error.WriteLine($"Fix the Email:Smtp settings, then use \"Forgot password\" on the sign-in page with {user.Email} to send a link.");
+            return 1;
+        }
     }
 
     private static string Option(string[] args, string name)

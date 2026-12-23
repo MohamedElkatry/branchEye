@@ -1,5 +1,6 @@
 using BranchEye.Api.Admin;
 using BranchEye.Api.Auth;
+using BranchEye.Api.Email;
 using BranchEye.Api.Jobs;
 using BranchEye.Data;
 using Hangfire;
@@ -22,6 +23,7 @@ var connectionString = builder.Configuration.GetConnectionString(connectionName)
     ?? throw new InvalidOperationException($"ConnectionStrings:{connectionName} is not set.");
 builder.Services.AddBranchEyeData(connectionString);
 builder.Services.AddBranchEyeAuth(builder.Configuration, builder.Environment);
+builder.Services.AddBranchEyeEmail(builder.Configuration, builder.Environment);
 if (!isAdminCommand)
     builder.Services.AddBranchEyeJobs(connectionString);
 

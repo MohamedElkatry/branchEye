@@ -64,7 +64,7 @@ Email and password, with ASP.NET Core Identity on the `users` table. The code is
 - **Before sign-in** the company is unknown, so row-level security hides every user. The `app.find_login_company(email)` function (migration `LoginLookup`) is the one way across companies: for an email, it returns only the company id. It runs as `brancheye_owner`, so `users` doesn't force row-level security on its owner any more. `brancheye_app` is still filtered.
 - **Passwords:** at least 10 characters. Links in emails work for 3 days, once.
 - **Temporary passwords:** a user with `must_change_password` can only change their password. Put customer endpoints in the `app.MapBranchEyeApi()` group (`Auth/ApiGroup.cs`), which enforces this. The `/api/auth` endpoints are a separate group (`app.MapGroup("/api/auth")`), so the check skips them; don't move them into `MapBranchEyeApi()`, or a user with a temporary password could never change it.
-- **Email isn't connected yet.** In Development, emails are written to the API's console instead, so you can open the links. Outside Development nothing is sent until a provider is added in `src/BranchEye.Api/Email/`.
+- **Emails** go through SMTP once it is set up (see Email). Password-reset emails are sent by a background job, so the answer is as quick for an unknown email as for a real one.
 - Every sign-in, sign-out, password change and password reset adds a row to `audit_log`.
 
 ### Create a company and sign in
@@ -98,6 +98,26 @@ With the API and the web app (`npm run dev` in `frontend/`) running, open that l
 - **Permissions** are a product-wide catalog, `app.permissions`, seeded from `Permissions.All` in `src/BranchEye.Core/Access/Permission.cs`, so a new permission needs a migration. `admin_only` permissions (`users.manage`, `roles.manage`, `company.manage`) belong to the Admin role alone. `app.role_permissions` holds what each company gives its other roles; the database refuses rows for the Admin role or for admin-only permissions.
 - **The check:** mark an endpoint in `app.MapBranchEyeApi()` with `.RequirePermission(Permissions.X)`. The group's one filter (`Access/RequirePermission.cs`) answers 403 `forbidden` when the user lacks it. An endpoint with no permission is open to every signed-in user.
 - **The branch filter:** get the user's `UserAccess` from `AccessService` and filter branch data in the query with `.VisibleTo(access)` (branches) or `.InBranchesOf(access)` (rows that implement `IBranchScoped`). Admins and users with `all_branches` see every branch; anyone else sees the branches in `user_branch_scope`.
+
+## Email
+
+With `Email:Smtp:Host` set, the API and the admin commands send real email through that server, in any environment. Without it, Development writes each email to the console so you can open the links, and other environments log an error and send nothing. The code is in `src/BranchEye.Api/Email/`.
+
+| Setting (`Email:Smtp:…`) | Value |
+|---|---|
+| `Host` | Such as `smtp.gmail.com` |
+| `Port` | `587` (default) or `465`. The connection always uses TLS, except to a server on your own machine. |
+| `Username`, `Password` | The mail account. For Gmail, the address and an app password without its spaces. |
+| `FromAddress`, `FromName` | Who emails come from. For Gmail, the same address as `Username`. |
+| `AllowedRecipients` | For test environments: the only addresses (`a@example.com`) or domains (`@example.com`) that get email. Empty means everyone. |
+
+**Never put the password in `appsettings*.json`.** On a server, use environment variables with `__` between the parts: `Email__Smtp__Password`, `Email__Smtp__AllowedRecipients__0`. On your machine (Development only), use user secrets, which are stored outside the repository:
+
+```bash
+dotnet user-secrets --project src/BranchEye.Api set "Email:Smtp:Host" "smtp.gmail.com"
+```
+
+Set the others the same way. To go back to console emails: `dotnet user-secrets --project src/BranchEye.Api clear`.
 
 ## Background jobs
 

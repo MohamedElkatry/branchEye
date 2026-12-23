@@ -1,5 +1,4 @@
 using BranchEye.Api.Access;
-using BranchEye.Api.Email;
 using BranchEye.Core.Access;
 using BranchEye.Data;
 using Microsoft.AspNetCore.DataProtection;
@@ -63,11 +62,6 @@ public static class AuthServiceCollectionExtensions
         services.Configure<DataProtectionTokenProviderOptions>(o => o.TokenLifespan = LinkLifetime);
         services.AddScoped<AuthService>();
         services.AddScoped<AccessService>();
-
-        if (environment.IsDevelopment())
-            services.AddSingleton<IEmailSender, LogEmailSender>();
-        else
-            services.AddSingleton<IEmailSender, UnconfiguredEmailSender>();
 
         services.AddAuthentication(IdentityConstants.ApplicationScheme)
             .AddCookie(IdentityConstants.ApplicationScheme, options =>
