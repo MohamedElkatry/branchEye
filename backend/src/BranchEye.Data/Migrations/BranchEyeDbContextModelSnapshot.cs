@@ -59,6 +59,10 @@ namespace BranchEye.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("created_by_admin");
 
+                    b.Property<DateTimeOffset?>("DeactivatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deactivated_at");
+
                     b.Property<string>("Email")
                         .IsRequired()
                         .HasMaxLength(256)

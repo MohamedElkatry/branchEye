@@ -7,7 +7,7 @@ ASP.NET Core on .NET 10 (LTS) with PostgreSQL 18. This is Phase 1: the solution,
 ## Layout
 
 ```
-src/BranchEye.Api     HTTP host: /api/auth sign-in, /health, background jobs, Swagger (Development), admin commands
+src/BranchEye.Api     HTTP host: /api/auth sign-in, /api/users, /health, background jobs, Swagger (Development), admin commands
 src/BranchEye.Core    domain: companies, branches, users, roles, ITenantContext
 src/BranchEye.Data    EF Core DbContext, migrations, tenancy interceptor
 db/roles.sql          the three database roles
@@ -89,7 +89,7 @@ With the API and the web app (`npm run dev` in `frontend/`) running, open that l
 - On load, `GET /api/auth/me`. A 401 means nobody is signed in: show the sign-in page.
 - When `mustChangePassword` is true, show only a change-password page (`POST /api/auth/change-password`). Every other `/api` endpoint answers 403 until then.
 - An `/accept-invitation` page for invitation links and a `/set-password` page for reset links. Both read `email` and `token` from the address and send them with the new password to `POST /api/auth/reset-password`.
-- Errors come as `{ "error": code, "message": text, "details": [...] }`. The codes: `invalid_request`, `invalid_credentials`, `locked_out`, `two_factor_unsupported`, `not_signed_in`, `wrong_password`, `password_rejected`, `invalid_link`, `password_change_required`, `forbidden`.
+- Errors come as `{ "error": code, "message": text, "details": [...] }`. The codes: `invalid_request`, `invalid_credentials`, `locked_out`, `two_factor_unsupported`, `not_signed_in`, `wrong_password`, `password_rejected`, `invalid_link`, `password_change_required`, `forbidden`. The Users endpoints add their own (see Users).
 - Use `permissions` from `/api/auth/me` to hide pages and buttons the user can't use. The API still checks every request.
 
 ## Roles and permissions
@@ -98,6 +98,27 @@ With the API and the web app (`npm run dev` in `frontend/`) running, open that l
 - **Permissions** are a product-wide catalog, `app.permissions`, seeded from `Permissions.All` in `src/BranchEye.Core/Access/Permission.cs`, so a new permission needs a migration. `admin_only` permissions (`users.manage`, `roles.manage`, `company.manage`) belong to the Admin role alone. `app.role_permissions` holds what each company gives its other roles; the database refuses rows for the Admin role or for admin-only permissions.
 - **The check:** mark an endpoint in `app.MapBranchEyeApi()` with `.RequirePermission(Permissions.X)`. The group's one filter (`Access/RequirePermission.cs`) answers 403 `forbidden` when the user lacks it. An endpoint with no permission is open to every signed-in user.
 - **The branch filter:** get the user's `UserAccess` from `AccessService` and filter branch data in the query with `.VisibleTo(access)` (branches) or `.InBranchesOf(access)` (rows that implement `IBranchScoped`). Admins and users with `all_branches` see every branch; anyone else sees the branches in `user_branch_scope`.
+
+## Users
+
+The Users page's API, in `src/BranchEye.Api/Users/`. Every endpoint needs `users.manage`, which only the Admin role has.
+
+| Endpoint | What it does |
+|---|---|
+| `GET /api/users` | Every user of the company, by name. |
+| `POST /api/users` | Invites a user: `{ email, fullName, jobTitle, roleId, allBranches, branchIds }`. Answers 201 and emails the invitation link from a background job. |
+| `PUT /api/users/{id}` | Replaces `{ fullName, jobTitle, roleId, allBranches, branchIds }`. The email can't be changed. |
+| `POST /api/users/{id}/resend-invitation` | Emails a new link to a user who hasn't chosen a password yet. |
+| `POST /api/users/{id}/deactivate` | Stops the user signing in, and ends their sessions and emailed links. |
+| `POST /api/users/{id}/reactivate` | Lets them sign in again with their old password. Someone who never chose one needs a new invitation. |
+| `GET /api/roles` | The company's roles to choose from: `{ id, name, isAdmin }`. |
+
+- **A user** comes back as `{ id, email, fullName, jobTitle, role: { id, name, isAdmin }, allBranches, branchIds, status, lastActiveAt, createdAt }`. `status` is `invited`, `active` or `deactivated`.
+- **Branches:** send `allBranches: true`, or at least one id in `branchIds`. The Admin role always sees every branch, so both are ignored for it.
+- **Admins** can't deactivate themselves or change their own role, and a company always keeps at least one active admin.
+- **Deactivated users** are kept, because the audit log refers to them. Signing in answers `invalid_credentials`, as if the account didn't exist. Their email stays taken.
+- **Error codes:** `invalid_request` (400), `user_not_found` (404), and with 409: `email_taken`, `own_account`, `last_admin`, `not_invited`, `changed_meanwhile`.
+- Every change adds a row to `audit_log`, with the admin as the user and the changed user as the entity.
 
 ## Email
 

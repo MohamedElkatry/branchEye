@@ -37,7 +37,8 @@ public sealed class AuthService(
 {
     /// <summary>
     /// Finds a user by email before anyone has signed in, and makes that user's company the tenant
-    /// for the rest of the request. Returns null when no user has this email.
+    /// for the rest of the request. Returns null when no user has this email, or the user is deactivated,
+    /// so sign-in, forgotten passwords and emailed links all treat a deactivated account as missing.
     /// </summary>
     public async Task<AppUser?> FindForSignInAsync(string email, CancellationToken cancellationToken)
     {
@@ -47,7 +48,7 @@ public sealed class AuthService(
             return null;
 
         tenant.SetCompany(companyId.Value);
-        return await users.FindByEmailAsync(email);
+        return await users.FindByEmailAsync(email) is { DeactivatedAt: null } user ? user : null;
     }
 
     /// <summary>

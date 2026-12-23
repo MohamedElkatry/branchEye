@@ -20,8 +20,8 @@ public static class CompanySession
 
     /// <summary>
     /// Runs on each request that sends a sign-in cookie. Sets the company, then checks that the user
-    /// still exists with the same security stamp: changing or resetting the password changes the
-    /// stamp, which signs out every other browser.
+    /// still exists, isn't deactivated and has the same security stamp: changing
+    /// or resetting the password changes the stamp, which signs out every other browser.
     /// </summary>
     public static async Task ValidatePrincipalAsync(CookieValidatePrincipalContext context)
     {
@@ -41,7 +41,7 @@ public static class CompanySession
         {
             services.GetRequiredService<TenantContext>().SetCompany(companyId);
             var user = await services.GetRequiredService<UserManager<AppUser>>().FindByIdAsync(userId);
-            if (user is not null && user.CompanyId == companyId && user.SecurityStamp == stamp)
+            if (user is not null && user.CompanyId == companyId && user.DeactivatedAt is null && user.SecurityStamp == stamp)
             {
                 context.HttpContext.Items[CurrentUserKey] = user;
                 return;

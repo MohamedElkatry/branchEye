@@ -21,6 +21,8 @@ public sealed class AppUser : IdentityUser<Guid>
     /// <summary>The platform admin who created this first Company Admin. Foreign key added with platform_admins.</summary>
     public Guid? CreatedByAdmin { get; set; }
     public DateTimeOffset? LastActiveAt { get; set; }
+    /// <summary>Set while the user is deactivated: they can't sign in. Users are never deleted.</summary>
+    public DateTimeOffset? DeactivatedAt { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
 }
 

@@ -2,6 +2,7 @@ using BranchEye.Api.Admin;
 using BranchEye.Api.Auth;
 using BranchEye.Api.Email;
 using BranchEye.Api.Jobs;
+using BranchEye.Api.Users;
 using BranchEye.Data;
 using Hangfire;
 using Serilog;
@@ -53,7 +54,9 @@ app.MapAuthEndpoints();
 // Development only: Hangfire's dashboard shows every company's jobs, and customers must never reach it.
 if (app.Environment.IsDevelopment())
     app.MapHangfireDashboard("/hangfire");
-// Customer endpoints go in the group from app.MapBranchEyeApi() (Auth/ApiGroup.cs).
+// Every customer endpoint goes in this group (Auth/ApiGroup.cs).
+var api = app.MapBranchEyeApi();
+api.MapUserEndpoints();
 
 app.ScheduleBranchEyeJobs();
 
