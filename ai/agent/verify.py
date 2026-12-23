@@ -121,6 +121,7 @@ TOPICS = {
     "get_branch_ranking": ("the branch ranking", "ترتيب الفروع"),
     "get_sales_breakdown": ("the sales breakdown", "توزيع المبيعات"),
     "get_forecast": ("the forecast", "التوقع"),
+    "get_calendar_context": ("the calendar", "التقويم"),
     "get_insights": ("insights", "الملاحظات"),
     "get_alerts": ("alerts", "التنبيهات"),
     "get_product_matrix": ("product classes", "تصنيف المنتجات"),
@@ -178,6 +179,7 @@ class _Allowed:
     day_counts: set[int]
     hours: set[int]
     names: set[str]  # branch names: their digits belong to the name
+    phrases: set[str]  # Hijri dates from the calendar service
 
 
 def _normalize(text: str) -> str:
@@ -227,6 +229,7 @@ def _allowed(
         day_counts=set(ledger.day_counts),
         hours=set(ledger.hours),
         names={n for n in map(_normalize, names) if len(n) > 1 and not _LONG_NUMBER.search(n)},
+        phrases={_normalize(p) for p in ledger.phrases},
     )
 
 
@@ -249,6 +252,11 @@ def _protected(seg: str, allowed: _Allowed) -> list[tuple[int, int]]:
     spans += [m.span() for m in _TIME.finditer(seg) if int(m[1]) in allowed.hours]
     spans += [m.span() for m in _IDENT.finditer(seg) if m.group() in allowed.identifiers]
     spans += [m.span() for name in allowed.names for m in re.finditer(re.escape(name), seg)]
+    for phrase in allowed.phrases:  # whole dates only: never inside another number, never after a different day
+        before = (
+            r"(?<!\d)" if phrase[0].isdigit() else r"(?<!\d)(?<!\d )(?<!\dst )(?<!\dnd )(?<!\drd )(?<!\dth )(?<!of )"
+        )
+        spans += [m.span() for m in re.finditer(before + re.escape(phrase) + r"(?!\d)", seg)]
     return spans
 
 

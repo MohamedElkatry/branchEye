@@ -400,6 +400,10 @@ Each finding was reproduced by a test in `tests/test_hardening_code_review.py` t
   prefit. 8 of the 10 fail on b14d8d3. Output with no failure is unchanged (existing equivalence tests).
 - **Known limit:** a branch that kills its process every time (a native crash on its data) also kills the parent when
   redone there: the run then fails, visibly, as before.
+## Unreleased: assistant calendar tool (23 Dec 2026)
+
+- `get_calendar_context`: thin adapter from the user's branch scope to the Calendar Context Service input (stub; hidden until it merges). Hijri dates are quoted only as the service gave them.
+
 ## Assistant, unreleased (branch `feat/assistant-agents`, from `ai/main` b14d8d3; not merged, not pushed)
 
 ### Models: registry and native Ollama (23 Dec 2026, Phase 8 brought forward; approved by Mohamed)

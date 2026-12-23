@@ -16,6 +16,7 @@ def test_default_hides_tools_with_no_backend():
     assert offered.isdisjoint(NO_BACKEND)
     assert {"get_kpis", "get_forecast", "get_insights", "create_purchase_request_draft"} <= offered
     assert NO_BACKEND == {
+        "get_calendar_context",  # wired to a stub until the forecast branch merges (D5)
         "get_root_causes",
         "get_inventory_status",
         "get_staffing_plan",

@@ -184,6 +184,28 @@ TOOLS: list[ToolSpec] = [
         },
     ),
     ToolSpec(
+        name="get_calendar_context",
+        endpoint="local:calendar_context",  # answered inside the AI service (agent/calendar_tool.py), not by .NET
+        permission="analytics.read",
+        # the forecast service's own description (data/calendar_context.py TOOL_SCHEMA). It takes branch_ids, which
+        # the adapter fills from the trusted scope
+        description=(
+            "Official calendar context for the user's branches: business dates, Hijri dates, weekends, declared "
+            "opening/closure, holidays, Ramadan and Eid (expected or confirmed), as known now. "
+            "Use it for any question about dates or upcoming events. Never work out a date yourself."
+        ),
+        input_schema={
+            "type": "object",
+            "properties": {
+                "branch_id": BRANCH,
+                "start_date": DATE,
+                "end_date": {**DATE, "description": "YYYY-MM-DD, at most 92 days after start_date"},
+                "include_days": {"type": "boolean", "default": True, "description": "false: events and coverage only"},
+            },
+            "required": ["start_date", "end_date"],
+        },
+    ),
+    ToolSpec(
         name="create_purchase_request_draft",
         endpoint="/purchase-requests/drafts",
         method="POST",

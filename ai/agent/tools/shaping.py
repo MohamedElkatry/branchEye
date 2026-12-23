@@ -201,6 +201,19 @@ def _issued(value: Any) -> datetime | None:
     return stamp if stamp.tzinfo else None
 
 
+def _calendar(data: Any, user: UserContext) -> Shaped:
+    """The service's answer, unchanged, with a status from its own coverage: no coverage and no events is no data."""
+    out = _generic(data, user)
+    branches = data.get("branches") if isinstance(data, dict) else None
+    if out.error is None and isinstance(branches, list):
+        levels = {(b.get("coverage") or {}).get("status") for b in branches if isinstance(b, dict)}
+        if levels <= {"none"} and not any(b.get("events") for b in branches if isinstance(b, dict)):
+            out.status = "no_data"
+        elif levels != {"full"}:
+            out.status = "partial"
+    return out
+
+
 def shape(
     tool: str,
     args: dict[str, Any],
@@ -216,6 +229,8 @@ def shape(
             out.stale_since = issued.date().isoformat()
             out.notes.append(f"This forecast was issued on {out.stale_since} and may be out of date.")
         return out
+    if tool == "get_calendar_context":
+        return _calendar(data, user)
     if tool == "get_insights":
         out = _insights(args, data, user)
         ends = [

@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import logging
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from functools import lru_cache
@@ -38,6 +39,13 @@ RESERVED_ARGS = frozenset({"tenant_id", "tenant", "branch_ids", "user_id", "user
 TRANSIENT = frozenset({ErrorCode.TOOL_TIMEOUT, ErrorCode.TOOL_UNAVAILABLE, ErrorCode.UPSTREAM_ERROR})
 MIN_RETRY_S = 1.0
 DEFAULT_MAX_RESULT_BYTES = 12_000
+# Error codes of in-process tools (the calendar service) mapped to the gateway's own
+LOCAL_ERRORS = {
+    "invalid_arguments": ErrorCode.INVALID_ARGUMENTS,
+    "invalid_range": ErrorCode.INVALID_ARGUMENTS,
+    "unknown_branch": ErrorCode.OUT_OF_SCOPE,
+    "tenant_mismatch": ErrorCode.SCOPE_VIOLATION,
+}
 
 
 @lru_cache(maxsize=None)
@@ -121,6 +129,7 @@ class ToolGateway:
         max_result_bytes: int = DEFAULT_MAX_RESULT_BYTES,
         now: datetime | None = None,
         stale_after_hours: float = 48.0,
+        local: dict[str, Callable[[dict[str, Any]], Any]] | None = None,
     ):
         self.client = client
         self.user = user
@@ -128,6 +137,7 @@ class ToolGateway:
         self.max_result_bytes = max_result_bytes
         self.now = now  # None: freshness is not checked
         self.stale_after_hours = stale_after_hours
+        self.local = local or {}  # tools answered inside the AI service, by name (same checks, no .NET call)
 
     def available_tools(self) -> list[ToolSpec]:
         """Only enabled tools this user's role may call are shown to the LLM."""
@@ -183,7 +193,15 @@ class ToolGateway:
             return self.refuse(call, ErrorCode.OUT_OF_SCOPE, f"branch {branch} is outside this user's scope")
         if branch is None:  # every tool, even ones without a branch_id argument (e.g. branch ranking)
             args["branch_ids"] = ",".join(self.user.branch_ids)
-        data, failed, attempts = self._call(spec, args, time_limit, started)
+        handler = self.local.get(spec.name)
+        if handler is not None:
+            data, failed, attempts = handler(args), None, 1
+            if isinstance(data, dict) and "error" in data:
+                failed = LOCAL_ERRORS.get(str((data["error"] or {}).get("code")), ErrorCode.BAD_RESULT)
+        elif spec.endpoint.startswith("local:"):
+            return self.refuse(call, ErrorCode.NOT_AVAILABLE)
+        else:
+            data, failed, attempts = self._call(spec, args, time_limit, started)
         if failed is not None:
             detail = None
             if spec.kind == "draft" and failed in TRANSIENT:  # .NET may have created it before the failure

@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from agent.budget import TurnBudget
+from agent.calendar_tool import run_calendar
 from agent.context import FactsSource, StaticFacts, TurnContext, build_context, safe_page
 from agent.errors import ErrorCode
 from agent.evidence import EvidenceLedger
@@ -179,6 +180,7 @@ class Agent:
             max_result_bytes=cfg.max_result_bytes,
             now=now,
             stale_after_hours=cfg.stale_after_hours,
+            local={"get_calendar_context": lambda args: run_calendar(args, req.user, context.facts, now)},
         )
         tools = gateway.available_tools()
         system = system_prompt(req, context)
