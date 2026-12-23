@@ -402,6 +402,17 @@ Each finding was reproduced by a test in `tests/test_hardening_code_review.py` t
   redone there: the run then fails, visibly, as before.
 ## Assistant, unreleased (branch `feat/assistant-agents`, from `ai/main` b14d8d3; not merged, not pushed)
 
+### Phase 3: context and golden set v1 (23 Dec 2026; approved by Mohamed; report `docs/review/ASSISTANT_PHASE_3.md`)
+- **Context Builder** (`agent/context.py`): per branch in scope its name, city, timezone, local business date and how
+  far its data goes, from the tenant's latest snapshot; unknown is left out; names are cut down and are data.
+- **Stale data, forecasts and insights** are flagged by code; history is bounded and never evidence; very long messages
+  get a fixed reply.
+- **Calendar:** a stub with the forecast service's interface (coverage none). The `get_calendar_context` tool is not
+  wired: blocked on D5.
+- **Golden set v1 frozen:** 77 cases with a manifest hashing cases, fake data, branch facts and clock; calendar cases
+  go in v2.
+- Full suite 814 passed / 124 skipped, coverage 93.06%. The baseline on v1 waits for the local model.
+
 ### Phase 2: evidence-first answers (23 Dec 2026; approved by Mohamed; report `docs/review/ASSISTANT_PHASE_2.md`)
 - **Evidence ledger:** every number in a tool result of the turn is tagged (`{{ev:N}}`); the model writes tags, code
   writes the digits and units; free-text numbers (notes, names) are never evidence.

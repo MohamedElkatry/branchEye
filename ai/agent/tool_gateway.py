@@ -18,6 +18,7 @@ import json
 import logging
 import time
 from dataclasses import dataclass, field
+from datetime import datetime
 from functools import lru_cache
 from typing import Any
 
@@ -94,6 +95,7 @@ class ToolOutcome:
     scope_dropped: int = 0
     attempts: int = 0
     missing: list[str] = field(default_factory=list)  # asked branches with no forecast
+    stale_since: str | None = None  # the date old data dates from, when flagged
 
     def for_llm(self, data: Any = None) -> str:
         """The tool message content: data and its status, or a fixed error code and sentence. `data` replaces the
@@ -117,11 +119,15 @@ class ToolGateway:
         *,
         tools: frozenset[str] | None = None,
         max_result_bytes: int = DEFAULT_MAX_RESULT_BYTES,
+        now: datetime | None = None,
+        stale_after_hours: float = 48.0,
     ):
         self.client = client
         self.user = user
         self.tools = tools  # enabled tool names (agent/tools/availability.py); None = every catalog tool
         self.max_result_bytes = max_result_bytes
+        self.now = now  # None: freshness is not checked
+        self.stale_after_hours = stale_after_hours
 
     def available_tools(self) -> list[ToolSpec]:
         """Only enabled tools this user's role may call are shown to the LLM."""
@@ -185,7 +191,7 @@ class ToolGateway:
             out = self.refuse(call, failed, detail)
             out.attempts = attempts
             return out
-        shaped = shape(spec.name, args, data, self.user)
+        shaped = shape(spec.name, args, data, self.user, now=self.now, stale_after_hours=self.stale_after_hours)
         if shaped.dropped:
             log.warning("result of %s held %d rows outside the user's scope (C-034)", spec.name, shaped.dropped)
         if shaped.error is not None:
@@ -202,6 +208,7 @@ class ToolGateway:
             status=shaped.status,
             notes=shaped.notes,
             missing=shaped.missing,
+            stale_since=shaped.stale_since,
             bytes_out=size,
             scope_dropped=shaped.dropped,
             attempts=attempts,

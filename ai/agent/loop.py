@@ -1,9 +1,10 @@
 """The assistant turn: message -> LLM picks tools -> Tool Gateway calls .NET -> results -> LLM explains.
 
 Today this is the single-agent path of ADR-0003 (the router, orchestrator and specialists come in Phase 4). Every
-turn has one time budget (G1); every tool call goes through the gateway and comes back as a coded, shaped result
-with a status (G2-G5); calls are capped and repeated calls reused (G13); the page context is checked against the
-user's scope (G10); and the turn leaves one redacted trace (plan §5.4). Every number in the answer comes from a tool
+turn starts with a context built from trusted facts (agent/context.py: page checked against scope, branch dates, data
+freshness) and has one time budget (G1); every tool call goes through the gateway and comes back as a coded, shaped
+result with a status (G2-G5); calls are capped and repeated calls reused (G13); and the turn leaves one redacted
+trace (plan §5.4). Every number in the answer comes from a tool
 result of this turn: the model sees each value with an evidence tag, code writes the numbers, and what can't be traced
 is removed (G7, agent/evidence.py and agent/verify.py).
 """
@@ -13,18 +14,19 @@ from __future__ import annotations
 import dataclasses
 import json
 import logging
-import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from agent.budget import TurnBudget
+from agent.context import FactsSource, StaticFacts, TurnContext, build_context, safe_page
 from agent.errors import ErrorCode
 from agent.evidence import EvidenceLedger
 from agent.tool_gateway import TRANSIENT, ToolGateway, ToolOutcome
-from agent.tools.catalog import BRANCH, BY_NAME, PERIOD
+from agent.tools.catalog import BY_NAME
 from agent.trace import TurnTrace, conversation_hash
 from agent.verify import Outcome, compose, verify
 from clients.dotnet_client import DotNetClient
@@ -35,9 +37,7 @@ PROMPTS = Path(__file__).parent / "prompts"
 log = logging.getLogger(__name__)
 MAX_TOOL_ROUNDS = 6
 MAX_HISTORY = 10
-SCREEN = re.compile(r"[a-z][a-z0-9_]{0,39}")
-PERIOD_FORMAT = re.compile(str(PERIOD["pattern"]))
-BRANCH_FORMAT = re.compile(str(BRANCH["pattern"]))
+MAX_HISTORY_TURN = 2000  # characters of one old turn the model sees again
 
 # Fixed replies for when the model can't give an answer. Never shown with invented content.
 FALLBACK_TEXT = {
@@ -61,6 +61,10 @@ FALLBACK_TEXT = {
         "en": "I couldn't finish this answer in time. Please try again or narrow the question.",
         "ar": "ما قدرت أكمل الإجابة في الوقت المحدد. حاول مرة ثانية أو حدّد السؤال أكثر.",
     },
+    "too_long": {
+        "en": "Your message is too long. Please shorten it and try again.",
+        "ar": "رسالتك طويلة جدًا. اختصرها وحاول مرة ثانية.",
+    },
 }
 
 
@@ -75,44 +79,39 @@ class AgentConfig:
     max_calls_per_turn: int = 8
     max_result_bytes: int = 12_000
     tools: frozenset[str] | None = None  # enabled tools (agent/tools/availability.py); None = every catalog tool
+    message_max_chars: int = 4000  # a longer message would push the rules out of the model's context
+    history_max_chars: int = 6000
+    stale_after_hours: float = 48.0  # a forecast issued longer ago is flagged
+    stale_data_days: int = 3  # a branch whose data ends earlier than this is flagged
 
 
-def safe_page(req: ChatRequest) -> dict[str, str]:
-    """The page context the LLM may see: each field only in its format, and a branch only if in the user's scope."""
-    page = req.page
-    if page is None:
-        return {}
-    out: dict[str, str] = {}
-    if page.screen and SCREEN.fullmatch(page.screen):
-        out["screen"] = page.screen
-    if page.branch_id and BRANCH_FORMAT.fullmatch(page.branch_id) and page.branch_id in req.user.branch_ids:
-        out["branch_id"] = page.branch_id
-    if page.period and PERIOD_FORMAT.fullmatch(page.period):
-        out["period"] = page.period
-    return out
-
-
-def system_prompt(req: ChatRequest) -> str:
+def system_prompt(req: ChatRequest, context: TurnContext | None = None) -> str:
     base = (PROMPTS / f"system_{req.user.language}.md").read_text(encoding="utf-8")
-    page = json.dumps(safe_page(req), separators=(",", ":"))
-    return f"{base}\n\n## Context\nrole: {req.user.role}\npage: {page}"
+    if context is None:  # role and the checked page only
+        context = TurnContext(data={"role": req.user.role, "page": safe_page(req)})
+    return f"{base}\n\n{context.prompt_section()}"
 
 
-def safe_history(history: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Keep only plain user/assistant text from client-sent history.
+def safe_history(history: list[dict[str, Any]], max_chars: int = 6000) -> list[dict[str, Any]]:
+    """Keep only plain user/assistant text from client-sent history, the newest turns within `max_chars`.
 
     History arrives with the request, so it is untrusted: a "tool" or "system" turn in it could pose as a
-    real tool result (invented numbers) or as operator instructions. Only this turn's tool calls count.
+    real tool result (invented numbers) or as operator instructions. It is conversation, never evidence: only this
+    turn's tool results support a number. The budget keeps old turns from pushing the rules out of the context.
     """
-    kept = [
-        {"role": m["role"], "content": m["content"]}
-        for m in history
-        if isinstance(m, dict)
-        and m.get("role") in ("user", "assistant")
-        and isinstance(m.get("content"), str)
-        and m["content"].strip()
-    ]
-    kept = kept[-MAX_HISTORY:]
+    kept: list[dict[str, Any]] = []
+    used = 0
+    for m in reversed(history):
+        if not (isinstance(m, dict) and m.get("role") in ("user", "assistant") and isinstance(m.get("content"), str)):
+            continue
+        content = m["content"].strip()[:MAX_HISTORY_TURN]
+        if not content:
+            continue
+        if len(kept) == MAX_HISTORY or used + len(content) > max_chars:
+            break
+        kept.append({"role": m["role"], "content": content})
+        used += len(content)
+    kept.reverse()
     while kept and kept[0]["role"] != "user":  # providers expect the conversation to start with the user
         kept.pop(0)
     return kept
@@ -126,11 +125,15 @@ class Agent:
         config: AgentConfig | None = None,
         *,
         clock: Callable[[], float] = time.monotonic,
+        facts: FactsSource | None = None,
+        now: Callable[[], datetime] | None = None,
     ):
         self.llm = llm
         self.client = client
         self.config = config or AgentConfig()
         self.clock = clock
+        self.facts = facts or StaticFacts()
+        self.now = now or (lambda: datetime.now(timezone.utc))
         self.last_trace: TurnTrace | None = None
 
     def chat(self, req: ChatRequest) -> ChatResponse:
@@ -157,16 +160,34 @@ class Agent:
 
     def _turn(self, req: ChatRequest, budget: TurnBudget, trace: TurnTrace) -> ChatResponse:
         cfg = self.config
-        gateway = ToolGateway(self.client, req.user, tools=cfg.tools, max_result_bytes=cfg.max_result_bytes)
+        lang = req.user.language
+        if len(req.message) > cfg.message_max_chars:
+            trace.outcome = "fallback:too_long"
+            return ChatResponse(conversation_id=req.conversation_id, text=FALLBACK_TEXT["too_long"][lang])
+        now = self.now()
+        try:
+            context = build_context(req, self.facts, now, stale_data_days=cfg.stale_data_days)
+        except Exception:  # failure isolation: facts are optional, a turn without them still answers
+            log.exception("context unavailable")
+            context = TurnContext(data={"role": req.user.role, "page": safe_page(req)})
+        trace.snapshot_id = context.snapshot_id or ""
+        gateway = ToolGateway(
+            self.client,
+            req.user,
+            tools=cfg.tools,
+            max_result_bytes=cfg.max_result_bytes,
+            now=now,
+            stale_after_hours=cfg.stale_after_hours,
+        )
         tools = gateway.available_tools()
-        system = system_prompt(req)
-        messages = [*safe_history(req.history), {"role": "user", "content": req.message}]
+        system = system_prompt(req, context)
+        history = safe_history(req.history, cfg.history_max_chars)
+        messages = [*history, {"role": "user", "content": req.message}]
         calls: list[ToolCall] = []
         ledger = EvidenceLedger()
         outcomes: list[Outcome] = []
         reused: dict[str, tuple[ToolOutcome, str]] = {}  # same tool + arguments this turn: the first call's answer
         executed = 0
-        lang = req.user.language
 
         def done(kind: str | None = None, text: str = "") -> ChatResponse:
             trace.outcome = f"fallback:{kind}" if kind else "answered"
@@ -209,10 +230,12 @@ class Agent:
                     question=req.message,
                     args=[c.arguments for c in calls],
                     branch_ids=req.user.branch_ids,
+                    known_dates=context.dates,
+                    names=context.names,
                 )
                 trace.numbers_rendered, trace.numbers_retyped = checked.rendered, checked.retyped
                 trace.numbers_removed, trace.segments_removed = checked.untraced, checked.segments_removed
-                text = compose(checked, ledger, outcomes, lang=lang)
+                text = compose(checked, ledger, outcomes, lang=lang, stale_data=context.stale)
                 if not text:
                     return done("empty")
                 response = done(text=text)
@@ -256,6 +279,7 @@ class Agent:
                                 status=out.status,
                                 code=None if out.code is None else str(out.code),
                                 missing=out.missing,
+                                stale_since=out.stale_since,
                             )
                         )
                 trace.tool_calls.append(
@@ -266,6 +290,7 @@ class Agent:
                         "bytes_out": out.bytes_out,
                         "scope_dropped": out.scope_dropped,
                         "attempts": out.attempts,
+                        "stale": out.stale_since is not None,
                     }
                 )
                 if out.code is not None:

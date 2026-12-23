@@ -96,9 +96,9 @@ answer's numbers come from tools anyway. Turn it on with `BE_LLM_THINK=true` and
 ## Stage 3: evaluation
 
 `eval/agent_eval.py` runs a case file through the **real** agent loop and Tool Gateway, against a fake .NET with
-fixed data (the forecast is built with the real `ForecastResult` contract and, like the mock, holds every branch and
-two runs). Default cases: the golden set `eval/golden/v1/cases.json` (21 cases in Phase 1, frozen at 60–100 by the end
-of Phase 3; plan `docs/plans/ASSISTANT_AGENTS.md` §6.2). The original 12 cases stay in `eval/agent_cases.json`
+fixed data, branch facts and clock (the forecast is built with the real `ForecastResult` contract and, like the mock,
+holds every branch and two runs). Default cases: the frozen golden set `eval/golden/v1/cases.json` (77 cases, hashed by
+`MANIFEST.json`; plan `docs/plans/ASSISTANT_AGENTS.md` §6.2). The original 12 cases stay in `eval/agent_cases.json`
 (`--cases eval/agent_cases.json`).
 
 | Check | Pass when |

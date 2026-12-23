@@ -23,6 +23,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Query
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
+from agent.context import SnapshotFacts
 from agent.loop import FALLBACK_TEXT, Agent, AgentConfig
 from agent.tools.availability import enabled_tools
 from app.readiness import import_errors, missing_packages
@@ -179,7 +180,8 @@ def chat(req: ChatRequest, settings: Settings = Depends(get_settings)) -> ChatRe
     # Tool calls use the user's own token (+ X-Tenant-Id); the service token is never used for chat.
     try:
         with tenant_client(settings, tenant, token="unused-for-chat") as client:
-            return Agent(llm_for(settings), client, agent_config(settings)).chat(req)
+            facts = SnapshotFacts(settings.cache_dir)  # branch timezones and freshness from the tenant's last run
+            return Agent(llm_for(settings), client, agent_config(settings), facts=facts).chat(req)
     except Exception:  # failure isolation: whatever breaks, .NET gets the fixed reply, never a 500
         log.exception("chat turn failed")
         return ChatResponse(conversation_id=req.conversation_id, text=FALLBACK_TEXT["unavailable"][req.user.language])
@@ -193,6 +195,9 @@ def agent_config(settings: Settings) -> AgentConfig:
         max_calls_per_turn=settings.assistant_max_calls_per_turn,
         max_result_bytes=settings.assistant_max_result_bytes,
         tools=enabled_tools(settings.assistant_tools),
+        message_max_chars=settings.assistant_message_max_chars,
+        history_max_chars=settings.assistant_history_max_chars,
+        stale_after_hours=settings.assistant_stale_after_hours,
     )
 
 

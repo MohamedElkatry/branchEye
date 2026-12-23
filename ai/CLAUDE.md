@@ -72,6 +72,7 @@ Without the Kaggle files the Rossmann tests skip; without the coffee_chain files
 stand-in (`tests/synthetic_coffee_chain.py`) and only tests of the real file's own facts skip; any other skip fails CI
 (`tests/skip_guard.py`). Branch protection (D4) and GitHub Pages (D5) wait on other people.
 Assistant track (23 Dec 2026), branch `feat/assistant-agents`: Phase 0 (baseline + plan, `docs/plans/ASSISTANT_PHASE_0.md`,
-`docs/review/ASSISTANT_BASELINE.md`), Phase 1 (P0 fixes + traces, `docs/review/ASSISTANT_PHASE_1.md`) and Phase 2
-(evidence-first answers, `docs/review/ASSISTANT_PHASE_2.md`) done in code; the local Qwen eval has not run yet. Before any local eval: `OLLAMA_CONTEXT_LENGTH=16384 ollama serve` and
+`docs/review/ASSISTANT_BASELINE.md`), Phase 1 (P0 fixes + traces), Phase 2 (evidence-first answers) and Phase 3
+(context + golden set v1 frozen; `docs/review/ASSISTANT_PHASE_1.md` to `_3.md`) done in code; the calendar tool is
+blocked on D5; the local Qwen eval has not run yet. Never edit `eval/golden/v1/`: add a new version. Before any local eval: `OLLAMA_CONTEXT_LENGTH=16384 ollama serve` and
 `python -m scripts.check_llm_context` (Ollama's /v1 ignores a per-request context size).

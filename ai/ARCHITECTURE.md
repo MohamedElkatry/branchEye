@@ -156,8 +156,9 @@ message ─► .NET /assistant/chat (JWT → UserContext) ─► AI /internal/ch
 - **Guardrails:** tenant/branch من الـ context بس، مفيش SQL حر، write actions = Draft بس، نتايج الـ tools = data مش instructions.
 - **Guardrails (Gateway):** كل argument بيتراجع على الـ JSON schema بتاع الـ tool (types, enums, ranges, formats)؛ أي argument مش معرّف بيتشال؛ `tenant_id`/`branch_ids` محجوزين وبييجوا من الـ session بس؛ مستخدم من غير فروع = رفض. الـ history اللي جاية من الـ client بيتاخد منها user/assistant text بس.
 - **Phase 2 (23 Dec 2026، `docs/review/ASSISTANT_PHASE_2.md`):** كل رقم في نتيجة tool بياخد tag (`{{ev:3}}`)، الموديل بيكتب الـ tag والـ code بيكتب الرقم بوحدته (`agent/evidence.py`، `agent/render.py`)، و`agent/verify.py` بيراجع كل رقم في الإجابة: لو مالوش مصدر، الجملة بتتشال. الاستنتاج بيتعلّم "استنتاج:"، والداتا الناقصة بيكتبها الـ code "غير معروف:"، و`evidence_refs` بقى فيها المصادر.
+- **Phase 3 (23 Dec 2026، `docs/review/ASSISTANT_PHASE_3.md`):** قبل الموديل، Context Builder (`agent/context.py`) بيدّيله بس الحقائق الموثوقة: الفروع، المدينة، الـ timezone، تاريخ النهارده في كل فرع، وآخر يوم الداتا كاملة فيه (من آخر snapshot). الداتا القديمة بيقولها الـ code. الـ calendar stub بس (`agent/calendar_stub.py`)، والـ tool مستني D5. الـ golden set v1 متجمّد (77 سؤال).
 - **LLM provider:** ورا `clients/llm_client.py`. الـ default موديل self-hosted (Qwen3.8-27B على Ollama / llama.cpp / vLLM، `clients/local_llm.py`). أي provider برّه البنية بتاعتنا (زي Anthropic) مقفول إلا لو `BE_LLM_ALLOW_EXTERNAL=true` (PDPL review الأول). الـ context بيتظبط في الـ runtime (`OLLAMA_CONTEXT_LENGTH=16384`) و`python -m scripts.check_llm_context` بيتأكد. أي فشل من الـ provider بيرجع رسالة ثابتة مش 500.
-- **لسه مفتوح** (`docs/plans/ASSISTANT_AGENTS.md` §4): التاريخ والفرع (Phase 3)، الـ specialists (Phase 4)، الـ drafts (Phase 5).
+- **لسه مفتوح** (`docs/plans/ASSISTANT_AGENTS.md` §4): الـ calendar tool (D5)، الـ specialists (Phase 4)، الـ drafts (Phase 5).
 
 ### المعتمد (ADR-0003، 23 Dec 2026؛ الخطة `docs/plans/ASSISTANT_AGENTS.md`)
 
