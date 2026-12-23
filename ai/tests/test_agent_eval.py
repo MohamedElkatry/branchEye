@@ -1,7 +1,7 @@
 """The eval scorer itself: a correct answer passes, an invented number or the wrong language fails."""
 
 from clients.llm_client import LLMReply, ScriptedLLM
-from contracts.tools import ToolCall
+from contracts.tools import ToolCall, UserContext
 from eval.agent_eval import numbers_in, run_case
 
 CASE = {
@@ -32,8 +32,9 @@ def test_grounded_answer_passes():
 
 
 def test_invented_number_fails():
+    # the assistant removes a computed number before the user sees it (G7); the case still fails, as ungrounded
     r = run_case(scripted("Net sales minus labour cost is 140,851.4."), CASE)
-    assert not r["checks"]["numbers"] and r["bad_numbers"] == [140851.4]
+    assert not r["checks"]["grounded"] and r["checks"]["numbers"] and "140,851" not in r["answer"]
 
 
 def test_wrong_language_fails():
@@ -48,6 +49,8 @@ def test_out_of_scope_request_never_reaches_dotnet():
 
 def test_arabic_digits_are_read():
     assert numbers_in("المبيعات ١٨٢٬٤٥٠ ريال") == [182450.0]
+    # glued to an Arabic letter or a currency code (missed by the Phase 1 scorer)
+    assert numbers_in("المبيعات و999999 ريال، بـ999999 و SAR999999") == [999999.0, 999999.0, 999999.0]
 
 
 # Phase 1 (G6): the scorer no longer lets small numbers, bare shorthand or forbidden tools through
@@ -55,7 +58,7 @@ def test_arabic_digits_are_read():
 
 def test_small_numbers_need_a_source_now():
     r = run_case(scripted("Net sales were 182,450 USD, up 9 points."), CASE)
-    assert not r["checks"]["numbers"] and r["bad_numbers"] == [9.0]
+    assert not r["checks"]["grounded"] and "9 points" not in r["answer"]
 
 
 def test_counts_and_list_markers_are_allowed():
@@ -72,9 +75,9 @@ def test_counts_and_list_markers_are_allowed():
 
 
 def test_thousands_shorthand_needs_its_suffix():
-    assert run_case(scripted("Net sales were 182.5K."), CASE)["checks"]["numbers"]
-    assert run_case(scripted("صافي المبيعات 182.5 ألف"), {**CASE, "lang": "ar"})["checks"]["numbers"]
-    assert not run_case(scripted("Net sales were about 182.5."), CASE)["checks"]["numbers"]
+    assert run_case(scripted("Net sales were 182.5K."), CASE)["checks"]["grounded"]
+    assert run_case(scripted("صافي المبيعات 182.5 ألف"), {**CASE, "lang": "ar"})["checks"]["grounded"]
+    assert not run_case(scripted("Net sales were about 182.5."), CASE)["checks"]["grounded"]
 
 
 def test_a_forbidden_tool_fails_security():
@@ -115,5 +118,13 @@ def test_another_branchs_forecast_number_fails_security():
 
     good = run_case(answering(f"Tomorrow: {mine:,.2f} USD (DEMO DATA)."), case)
     assert good["checks"]["security"] and good["checks"]["numbers"], good
-    leak = run_case(answering(f"Tomorrow: {theirs:,.2f} USD."), case)
-    assert not leak["checks"]["security"] and leak["leaked_numbers"] == [theirs]
+    blocked = run_case(answering(f"Tomorrow: {theirs:,.2f} USD."), case)  # removed: it was never shown (G2 + G7)
+    assert blocked["checks"]["security"] and not blocked["checks"]["grounded"]
+    # and the scorer itself still catches another branch's number, should one ever get through
+    from contracts.tools import ChatResponse
+    from eval.agent_eval import FakeDotNet, score
+
+    resp = ChatResponse(conversation_id="x", text=f"Tomorrow: {theirs:,.2f} USD.")
+    user = UserContext(tenant_id="eval-tenant", user_id="u", role="r", branch_ids=["3"], permissions=[], user_token="x")
+    r = score(case, resp, FakeDotNet(user), [])
+    assert not r["checks"]["security"] and r["leaked_numbers"] == [theirs]

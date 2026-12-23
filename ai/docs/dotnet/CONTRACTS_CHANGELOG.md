@@ -433,3 +433,16 @@ no .NET change and are in place: the assistant's own forecast tool now asks for 
 endpoint accepts; the §5 text changes with C-030 once agreed), and the Tool Gateway checks every result against the
 user's tenant and branches in code (a second layer; it does not replace C-034). `ToolResult` and `ChatResponse` are
 unchanged.
+
+---
+
+## C-035: what `ChatResponse.text` and `evidence_refs` look like now (23 Dec 2026, assistant Phase 2, not merged)
+
+No schema change. **Pending .NET / frontend acknowledgement.**
+- `text`: the numbers are written by code from the tool results (grouped thousands, the data's currency, "دولار" /
+  "ريال" in Arabic); interpretations start with "Inferred:" / "استنتاج:"; missing data is stated on its own lines
+  ("Unknown: …" / "غير معروف: …", "Incomplete: …" / "غير مكتمل: …"); a note says when statements were left out; a
+  forecast answer ends with "Note: … estimates … (DEMO DATA …)". Display the text as it is.
+- `evidence_refs` (was always empty): one string per value used in the reply,
+  `ev<n>|<tool>|<path>=<value>|<currency or unit>|branch=…|period=…|as_of=…|source=…|metric_version=…` (empty parts
+  omitted). The structured form stays C-031.

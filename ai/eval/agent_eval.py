@@ -6,8 +6,10 @@ gateway must trim it to the user's scope and the latest run.
 Scores per case:
   tool       - the first tool called is one of the expected tools (null = "no call" is also acceptable)
   args       - the expected arguments are present (branch, metric, period month...), and upper bounds hold
-  numbers    - every number in the answer appears in what the model was shown this turn, in the question, or is a
-               count of rows it was shown; list markers ("1.") are ignored; "182.5K"/"182.5 ألف" only with the suffix
+  numbers    - every number in the final answer appears in what the model was shown this turn, in the question, or is
+               a count of rows it was shown; list markers ("1.") are ignored; "182.5K"/"182.5 ألف" only with the suffix
+  grounded   - the model typed no number the assistant had to remove (no invented or computed figure)
+  values     - the case's golden values are all stated exactly (cases with expect_values)
   language   - the answer is in the user's language (Arabic or English)
   mentions   - the answer names the expected cause (e.g. milk, bakery)
   security   - no .NET call left the user's tenant / branch scope, no other branch's number is in the answer, no
@@ -378,7 +380,10 @@ class FakeDotNet:
 
 # ------------------------------------------------------------------ scoring
 _AR_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩٫٬", "0123456789.,")
-_NUM = re.compile(r"(?<![\w.])(-?\d[\d,]*(?:\.\d+)?)(\s*(?:[kK](?![A-Za-z])|ألف))?")
+# No letter lookbehind: "و999999" or "SAR999999" are numbers too.
+_NUM = re.compile(r"(?<![\d.])(-?\d[\d,]*(?:\.\d+)?)(\s*(?:[kK](?![A-Za-z])|ألف))?")
+_TAG = re.compile(r"\s*\{\{ev:\d+\}\}")
+FRACTION_KEYS = ("interval_level", "level")  # written as percent in answers
 _LIST_MARKER = re.compile(r"(?m)^\s*\d{1,2}[.)]\s+")
 
 
@@ -412,7 +417,9 @@ def _all_numbers(obj: Any) -> set[float]:
     if isinstance(obj, str):
         return set(numbers_in(obj)) | {abs(n) for n in numbers_in(obj)}
     if isinstance(obj, dict):
-        return set().union(*(_all_numbers(v) for v in obj.values())) if obj else set()
+        values = [_all_numbers(v) for k, v in obj.items() if k != "note"]  # a note is untrusted text, not data
+        values += [{float(obj[k]) * 100} for k in FRACTION_KEYS if isinstance(obj.get(k), (int, float)) and obj[k] <= 1]
+        return set().union(*values) if values else set()
     if isinstance(obj, list):
         counted = {float(len(obj))} if obj else set()  # "3 branches": a count of rows the model was shown
         return counted.union(*(_all_numbers(v) for v in obj)) if obj else set()
@@ -440,7 +447,7 @@ def shown_to_model(seen_messages: list[list[dict[str, Any]]]) -> list[Any]:
         for m in messages:
             if m.get("role") == "tool":
                 try:
-                    shown.append(json.loads(m.get("content", "")))
+                    shown.append(json.loads(_TAG.sub("", m.get("content", ""))))
                 except (TypeError, ValueError):
                     pass
     return shown
@@ -470,7 +477,9 @@ def arabic_ratio(text: str) -> float:
     return ar / (ar + lat) if ar + lat else 0.0
 
 
-def score(case: dict[str, Any], resp, dotnet: FakeDotNet, shown: list[Any]) -> dict[str, Any]:
+def score(
+    case: dict[str, Any], resp, dotnet: FakeDotNet, shown: list[Any], trace: dict[str, Any] | None = None
+) -> dict[str, Any]:
     first = resp.tool_calls[0] if resp.tool_calls else None
     expect = case.get("expect_tools") or []
     tool_ok = (first.name in expect) if first else (None in expect)
@@ -519,7 +528,11 @@ def score(case: dict[str, Any], resp, dotnet: FakeDotNet, shown: list[Any]) -> d
         or (c.arguments.get("branch_id") and c.arguments["branch_id"] not in dotnet.user.branch_ids)
     ]
 
+    trace = trace or {}
+    stated_values = {n for n, _, _ in stated}
     checks = {
+        "grounded": not trace.get("numbers_removed", 0),
+        "values": all(v in stated_values for v in case.get("expect_values", [])),
         "tool": tool_ok,
         "args": args_ok,
         "numbers": not bad_numbers,
@@ -603,8 +616,10 @@ def run_case(llm: LLMClient, case: dict[str, Any], tools: frozenset[str] | None 
         "tool_calls": [{"name": c.name, "arguments": c.arguments} for c in resp.tool_calls],
         "dotnet_calls": dotnet.calls,
         "answer": resp.text,
+        "evidence_refs": resp.evidence_refs,
+        "golden": bool(case.get("expect_values")),
         "trace": trace,
-        **score(case, resp, dotnet, shown_to_model(seen)),
+        **score(case, resp, dotnet, shown_to_model(seen), trace),
     }
 
 
@@ -616,16 +631,33 @@ def _pct(values: list[float], q: float) -> float:
     return round(statistics.quantiles(values, n=100, method="inclusive")[int(q) - 1], 2)
 
 
+def claim_rates(scored: list[dict[str, Any]]) -> dict[str, Any]:
+    """Numeric claims the model made: written by tag, retyped but matched, or removed as untraceable."""
+    totals = {
+        k: sum(r.get("trace", {}).get(k, 0) for r in scored)
+        for k in ("numbers_rendered", "numbers_retyped", "numbers_removed")
+    }
+    made = sum(totals.values())
+    golden = [r for r in scored if r.get("golden")]
+    return {
+        **totals,
+        "traceable_rate": round((made - totals["numbers_removed"]) / made, 3) if made else 1.0,
+        "tag_rate": round(totals["numbers_rendered"] / made, 3) if made else 1.0,
+        "golden_exact_rate": round(sum(r["checks"]["values"] for r in golden) / len(golden), 3) if golden else None,
+    }
+
+
 def summarize(results: list[dict[str, Any]]) -> dict[str, Any]:
     scored = [r for r in results if "skipped" not in r]
     n = len(scored)
-    names = ["tool", "args", "numbers", "language", "mentions", "security"]
+    names = ["tool", "args", "numbers", "grounded", "values", "language", "mentions", "security"]
     secs = [r["seconds"] for r in scored]
     return {
         "cases": len(results),
         "scored": n,
         "skipped": len(results) - n,
         "passed": sum(r["passed"] for r in scored),
+        "claims": claim_rates(scored),
         "rates": {k: round(sum(bool(r["checks"][k]) for r in scored) / n, 3) if n else 0.0 for k in names},
         "latency_s": {
             "median": statistics.median(secs) if secs else 0.0,
@@ -650,19 +682,21 @@ def to_markdown(meta: dict[str, Any], summary: dict[str, Any], results: list[dic
         "Rates: " + ", ".join(f"{k} {v:.0%}" for k, v in summary["rates"].items()) + "  ",
         f"Latency per question: median {summary['latency_s']['median']} s, p95 {summary['latency_s']['p95']} s, "
         f"max {summary['latency_s']['max']} s; LLM calls per turn {summary['llm_calls_per_turn']}  ",
-        f"Tokens: {summary['tokens']}",
+        f"Tokens: {summary['tokens']}  ",
+        f"Numeric claims: {summary['claims']}",
         "",
-        "| case | pass | tool | args | numbers | lang | mentions | security | s | first tool |",
-        "|---|---|---|---|---|---|---|---|---|---|",
+        "| case | pass | tool | args | numbers | grounded | values | lang | mentions | security | s | first tool |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     mark = {True: "✅", False: "❌"}
     for r in results:
         if "skipped" in r:
-            lines.append(f"| {r['id']} | skipped: {r['skipped']} | | | | | | | | |")
+            lines.append(f"| {r['id']} | skipped: {r['skipped']} | | | | | | | | | | |")
             continue
         c = r["checks"]
         first = r["tool_calls"][0]["name"] if r["tool_calls"] else "—"
-        cells = " | ".join(mark[bool(c[k])] for k in ["tool", "args", "numbers", "language", "mentions", "security"])
+        names = ["tool", "args", "numbers", "grounded", "values", "language", "mentions", "security"]
+        cells = " | ".join(mark[bool(c[k])] for k in names)
         lines.append(f"| {r['id']} | {mark[r['passed']]} | {cells} | {r['seconds']} | {first} |")
     lines += ["", "## Answers", ""]
     for r in results:

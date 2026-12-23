@@ -402,6 +402,19 @@ Each finding was reproduced by a test in `tests/test_hardening_code_review.py` t
   redone there: the run then fails, visibly, as before.
 ## Assistant, unreleased (branch `feat/assistant-agents`, from `ai/main` b14d8d3; not merged, not pushed)
 
+### Phase 2: evidence-first answers (23 Dec 2026; approved by Mohamed; report `docs/review/ASSISTANT_PHASE_2.md`)
+- **Evidence ledger:** every number in a tool result of the turn is tagged (`{{ev:N}}`); the model writes tags, code
+  writes the digits and units; free-text numbers (notes, names) are never evidence.
+- **Verifier:** every digit in the reply is checked (any script, glued or not); a number that isn't a field or narrow
+  context removes its sentence; wrong currencies and "%" are corrected from the data.
+- **Observed / Inferred / Unknown:** interpretations labelled "Inferred:" / "استنتاج:"; gaps written by code; forecast
+  answers carry the estimate note and demo label.
+- `ChatResponse.evidence_refs` is now filled (no schema change; C-035 logged for .NET); traces count written, retyped
+  and removed numbers.
+- **Eval:** new `grounded` and `values` checks, `traceable_rate` / `tag_rate` / `golden_exact_rate`; the scorer now
+  catches digits glued to Arabic letters or "SAR" (a Phase 1 miss).
+- Full suite 761 passed / 124 skipped, coverage 92.94%. The local Qwen eval is pending.
+
 ### Phase 1: P0 fixes and request traces (23 Dec 2026; approved by Mohamed; report `docs/review/ASSISTANT_PHASE_1.md`)
 - **Turn budget (G1):** 45 s per turn (`BE_ASSISTANT_DEADLINE_S`); every LLM and .NET call gets only the time left; a
   turn out of time answers a fixed reply.

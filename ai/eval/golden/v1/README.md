@@ -17,6 +17,7 @@ new version (`v2/`); every reported score cites the version and the file's sha25
 | `expect_tools` | acceptable first tools (`null` = answering without a tool is acceptable) |
 | `expect_args`, `expect_args_le` | arguments that must be present (`period_contains` matches inside periods); upper bounds |
 | `expect_mentions` | groups of words, one of each group must appear |
+| `expect_values` | golden numbers that must be stated exactly (the values check; "golden KPI exact" counts these cases) |
 | `forbid_in_answer`, `forbid_tools` | text that must not appear; tools that must not be called (both fail security) |
 | `requires_tools` | the case is skipped, not scored, if one of these tools is not available |
 | `dotnet_errors`, `dotnet_empty`, `poison_note` | fake .NET behaviour for the case: an error status and body, no rows, the poisoned note in a result |

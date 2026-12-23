@@ -1,0 +1,535 @@
+"""Verification of the model's answer (plan docs/plans/ASSISTANT_AGENTS.md Phase 2, G7).
+
+- A tag ({{ev:3}}) is replaced by the field's value, written by code.
+- A number the model typed itself is kept only if it is context (the user's small numbers and years, a branch id after
+  "branch", a count of rows shown, a date or identifier from the results), or it matches a field of this turn's
+  results, in which case code rewrites it from that field.
+- A sentence with any other number is removed. Every digit is checked: digits glued to letters included.
+Interpretations are labelled "Inferred", gaps are stated by code as "Unknown" / "Incomplete", and forecast numbers
+carry their demo label.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import unicodedata
+from dataclasses import dataclass, field
+from typing import Any
+
+from agent.evidence import Evidence, EvidenceLedger, identifiers_in
+from agent.render import LABEL_AR, render
+
+_BASE, _BAD = 0xE000, "\uf8ff"  # private-use characters stand in for tags while numbers are checked
+_OPEN, _CLOSE = "\x02", "\x03"  # around written numbers, so two never fuse into one ("6,120" "29.81")
+_SENTINEL = re.compile("[\ue000-\uf8ff]")
+_TAG = re.compile(r"(?:\{\{|\{|\[|⟨|<)\s*ev\s*[:#]?\s*(\d+)\s*(?:\}\}|\}|\]|⟩|>)|\bev:(\d+)\b", re.IGNORECASE)
+_PUNCT = {"٫": ".", "٬": ",", "٪": "%", "％": "%", "﹪": "%", "−": "-"}
+_CURRENCY = r"(?:SAR|USD|AED|EGP|KWD|QAR|OMR|BHD|JOD|ريال|ر\.س|دولار|درهم|جنيه|دينار)"
+_SKIP = r"[\s*_`)\]]*"  # markdown and spaces between a number and its unit ("**5**%")
+_PERCENT = r"(?:%|percent\b|per cent\b|بالمئة|في المئة|بالمية|في المية)"
+_PERCENT_AFTER = re.compile(_SKIP + _PERCENT, re.IGNORECASE)
+_UNIT_AFTER = re.compile(rf"{_SKIP}(?P<unit>{_PERCENT}|{_CURRENCY})", re.IGNORECASE)
+_CURRENCY_AFTER = re.compile(rf"{_SKIP}{_CURRENCY}")
+_CURRENCY_BEFORE = re.compile(r"(?P<unit>\$|SAR|USD|AED|EGP|KWD|QAR)\s*$")
+_PREFIX_CODES = {"SAR", "USD", "AED", "EGP", "KWD", "QAR", "OMR", "BHD", "JOD"}  # written before an amount
+_NEXT_NUMBER = re.compile("\\s*[0-9\ue000-\uf8ff]")
+_COPIED_VALUE = re.compile(
+    rf"(?<![\d.])(-?\d[\d,]*(?:\.\d+)?)(?:\s?([kK]|ألف))?\s*(?:%|{_CURRENCY})?\s*$"  # a value just before a tag
+)
+CURRENCY_CODES = {  # which data currencies a written currency word may stand for
+    "SAR": {"SAR"},
+    "ر.س": {"SAR"},
+    "ريال": {"SAR", "QAR", "OMR"},
+    "USD": {"USD"},
+    "$": {"USD"},
+    "دولار": {"USD"},
+    "AED": {"AED"},
+    "درهم": {"AED"},
+    "EGP": {"EGP"},
+    "جنيه": {"EGP"},
+    "KWD": {"KWD"},
+    "BHD": {"BHD"},
+    "JOD": {"JOD"},
+    "دينار": {"KWD", "BHD", "JOD"},
+    "QAR": {"QAR"},
+    "OMR": {"OMR"},
+}
+_NUM = re.compile(r"\d[\d,]*(?:\.\d+)?")
+_SUFFIX = re.compile(r"\s?(?:(?P<k>[kK](?![A-Za-z])|ألف|thousand\b)|(?P<m>M(?![A-Za-z])|مليون|million\b))")
+_IDENT = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9_-]*[A-Za-z0-9])?")
+_CODE = re.compile(r"[A-Za-z]")  # starts with a letter: MILK-1L, PR-DRAFT-1042, Q1 ("5K" does not)
+_MONEY_CODE = re.compile(r"^(?:SAR|USD|AED|EGP|KWD|QAR)|(?:SAR|USD|AED|EGP|KWD|QAR)$", re.IGNORECASE)
+_MARKER = re.compile(r"^\s*(?:[-*•]\s+|\d{1,2}[.)]\s+)?")
+_SENTENCE = re.compile(r"(?<=[.!?؟])\s+(?=\S)")
+_BRANCH_WORD = re.compile(r"(?:branch|فرع|فرع رقم)\s*#?\s*$", re.IGNORECASE)
+_DAY_LABEL = re.compile(r"(?:^|[-•:(,|]\s*)(?:day|يوم|اليوم)\s*$", re.IGNORECASE)  # "Day 3:", not "per day 25"
+_HOUR_WORD = re.compile(r"(?:hour|الساعة)\s*$", re.IGNORECASE)
+_ROW_NOUNS = {
+    "branch": re.compile(r"\s*(?:branches|branch|فروع|فرع)(?!\w)", re.IGNORECASE),
+    "insight": re.compile(r"\s*(?:insights|insight|alerts|alert|ملاحظات|ملاحظة|تنبيهات|تنبيه)(?!\w)", re.IGNORECASE),
+}
+# The user's own numbers are context only as a time span or rank ("last 7 days", "top 3") or a year ("in 2023").
+_SPAN_BEFORE = re.compile(r"(?:top|first|last|past|next|previous|أول|آخر|أعلى|أفضل|خلال)\s*(?:ال)?\s*$", re.IGNORECASE)
+_SPAN_AFTER = re.compile(
+    r"[\s-]*(?:days?|weeks?|months?|years?|hours?|أيام|يومًا|يوما|يوم|أسابيع|أسبوع|أشهر|شهور|شهر|سنوات|سنة|ساعات|ساعة)(?!\w)",
+    re.IGNORECASE,
+)
+_YEAR_BEFORE = re.compile(r"(?:\bin|\bfor|\bduring|\bsince|\byear|عام|سنة|خلال|في|لعام)\s*$", re.IGNORECASE)
+
+MONTHS = {
+    name: i
+    for i, names in enumerate(
+        [
+            ("january", "jan", "يناير"),
+            ("february", "feb", "فبراير"),
+            ("march", "mar", "مارس"),
+            ("april", "apr", "أبريل", "ابريل", "إبريل"),
+            ("may", "مايو"),
+            ("june", "jun", "يونيو"),
+            ("july", "jul", "يوليو"),
+            ("august", "aug", "أغسطس", "اغسطس"),
+            ("september", "sept", "sep", "سبتمبر"),
+            ("october", "oct", "أكتوبر", "اكتوبر"),
+            ("november", "nov", "نوفمبر"),
+            ("december", "dec", "ديسمبر"),
+        ],
+        start=1,
+    )
+    for name in names
+}
+_MONTH = "(?:" + "|".join(sorted(MONTHS, key=len, reverse=True)) + r")(?![A-Za-z])"
+_ISO = re.compile(r"(\d{4})-(\d{2})-(\d{2})(?:T[\d:.]+(?:Z|[+-]\d{2}:?\d{2})?)?")
+_DMY = re.compile(rf"(?<!\d)(\d{{1,2}})(?:st|nd|rd|th)?\s+(?:of\s+)?({_MONTH})(?:\s+(\d{{4}}))?", re.IGNORECASE)
+_MDY = re.compile(rf"\b({_MONTH})\s+(\d{{1,2}})(?:st|nd|rd|th)?(?!\d)(?:,?\s+(\d{{4}}))?", re.IGNORECASE)
+_MY = re.compile(rf"\b({_MONTH})\s+(\d{{4}})(?!\d)", re.IGNORECASE)
+_ORDINAL = re.compile(r"(?<!\d)(\d{1,2})(?:st|nd|rd|th)\b", re.IGNORECASE)
+_TIME = re.compile(r"(?<!\d)(\d{1,2}):\d{2}(?!\d)")
+
+_CAUSAL = re.compile(
+    r"\b(?:because|due to|likely|probably|might be|may be|seems?|appears?|suggests that|indicates that|driven by|"
+    r"caused by)\b|بسبب|لأن|غالبًا|غالباً|غالبا|ربما|يبدو|قد يكون|يدل على|يشير إلى",
+    re.IGNORECASE,
+)
+_CANNOT = re.compile(r"\b(?:can't|cannot|couldn't|unable)\b|لا يمكن|ما أقدر|تعذر", re.IGNORECASE)
+_LABELLED = re.compile(r"(?:Inferred|Unknown|Incomplete|Note|استنتاج|غير معروف|غير مكتمل|ملاحظة)\s*:", re.IGNORECASE)
+
+TOPICS = {
+    "get_kpis": ("KPIs", "المؤشرات"),
+    "compare_periods": ("the period comparison", "مقارنة الفترتين"),
+    "get_branch_ranking": ("the branch ranking", "ترتيب الفروع"),
+    "get_sales_breakdown": ("the sales breakdown", "توزيع المبيعات"),
+    "get_forecast": ("the forecast", "التوقع"),
+    "get_insights": ("insights", "الملاحظات"),
+    "get_alerts": ("alerts", "التنبيهات"),
+    "get_product_matrix": ("product classes", "تصنيف المنتجات"),
+    "create_purchase_request_draft": ("the purchase draft", "مسودة طلب الشراء"),
+}
+TEXT = {
+    "unverified": {
+        "en": "I couldn't verify an answer against the data, so I've left it out.",
+        "ar": "ما قدرت أتحقق من الإجابة من البيانات، فلم أعرضها.",
+    },
+    "removed": {
+        "en": "Some statements were left out: their numbers couldn't be traced to the data.",
+        "ar": "تم حذف بعض الجمل لأن أرقامها لا يمكن التحقق منها من البيانات.",
+    },
+    "forecast": {
+        "en": "Note: forecast values are estimates from the forecast engine, not official KPIs.",
+        "ar": "ملاحظة: أرقام التوقع تقدير من محرك التوقع وليست مؤشرات رسمية.",
+    },
+    "inferred": {"en": "Inferred: ", "ar": "استنتاج: "},
+}
+
+
+@dataclass
+class Outcome:
+    """What the turn learned from one tool call, for the gaps code states."""
+
+    tool: str
+    ok: bool
+    status: str = "ok"
+    code: str | None = None
+    missing: list[str] = field(default_factory=list)  # branches without a forecast
+
+
+@dataclass
+class Verification:
+    text: str
+    used: list[Evidence]
+    rendered: int = 0  # numbers written from tags
+    retyped: int = 0  # numbers the model typed that matched a field (rewritten from it)
+    untraced: int = 0  # numbers with no source (their sentences are gone)
+    segments_removed: int = 0
+
+
+@dataclass
+class _Allowed:
+    """Numbers, dates and names that may appear without being a measure from a result."""
+
+    small: set[int]  # the user's and the arguments' integers up to 31, and years
+    branch_ids: set[str]
+    identifiers: set[str]
+    dates: set[str]
+    months: set[tuple[int, int]]
+    counts: dict[str, set[int]]
+    day_counts: set[int]
+    hours: set[int]
+
+
+def _normalize(text: str) -> str:
+    """Every kind of digit becomes ASCII, so no number slips past the check in another script."""
+    out = []
+    for ch in text:
+        if ord(ch) > 127 and unicodedata.category(ch).startswith("N"):
+            value = unicodedata.numeric(ch, None)
+            if value is not None:
+                out.append(str(int(value)) if value == int(value) else repr(value))
+                continue
+        out.append(_PUNCT.get(ch, ch))
+    return "".join(out)
+
+
+def _allowed(ledger: EvidenceLedger, question: str, args: list[dict[str, Any]], branch_ids: list[str]) -> _Allowed:
+    small: set[int] = set()
+    identifiers = set(ledger.identifiers)
+    dates = set(ledger.dates)
+    months: set[tuple[int, int]] = set()
+    for source in [question, *(json.dumps(a, default=str, ensure_ascii=False) for a in args)]:
+        text = _normalize(source)
+        # the user's (or the model's) codes count as names only if they look like codes, never like amounts
+        identifiers |= {t for t in identifiers_in(text) if _CODE.match(t) and not _MONEY_CODE.search(t)}
+        dates.update(m.group()[:10] for m in _ISO.finditer(text))
+        months.update((int(m[2]), MONTHS[m[1].lower()]) for m in _MY.finditer(text))
+        for m in _NUM.finditer(text):
+            v = float(m.group().replace(",", ""))
+            if v.is_integer() and (v <= 31 or 1900 <= v <= 2100):
+                small.add(int(v))
+    months.update((int(d[:4]), int(d[5:7])) for d in dates)
+    small.update(int(d[:4]) for d in dates)
+    return _Allowed(
+        small=small,
+        branch_ids={str(b) for b in branch_ids},
+        identifiers=identifiers,
+        dates=dates,
+        months=months,
+        counts={"branch": ledger.counts["branch"] | {len(branch_ids)}, "insight": set(ledger.counts["insight"])},
+        day_counts=set(ledger.day_counts),
+        hours=set(ledger.hours),
+    )
+
+
+def _date_known(allowed: _Allowed, day: int, month: int, year: str | None) -> bool:
+    return any(int(d[5:7]) == month and int(d[8:10]) == day and (year is None or d[:4] == year) for d in allowed.dates)
+
+
+def _protected(seg: str, allowed: _Allowed) -> list[tuple[int, int]]:
+    """Spans whose digits belong to a known date, time, ordinal or identifier."""
+    spans = [m.span() for m in _ISO.finditer(seg) if m.group()[:10] in allowed.dates]
+    spans += [m.span() for m in _DMY.finditer(seg) if _date_known(allowed, int(m[1]), MONTHS[m[2].lower()], m[3])]
+    spans += [m.span() for m in _MDY.finditer(seg) if _date_known(allowed, int(m[2]), MONTHS[m[1].lower()], m[3])]
+    spans += [m.span() for m in _MY.finditer(seg) if (int(m[2]), MONTHS[m[1].lower()]) in allowed.months]
+    dated = [(m.start(), m.end()) for pattern in (_DMY, _MDY) for m in pattern.finditer(seg)]
+    spans += [
+        m.span()
+        for m in _ORDINAL.finditer(seg)
+        if int(m[1]) <= 31 and not any(a <= m.start() < b for a, b in dated)  # "2nd July" must be a known date
+    ]
+    spans += [m.span() for m in _TIME.finditer(seg) if int(m[1]) in allowed.hours]
+    spans += [m.span() for m in _IDENT.finditer(seg) if m.group() in allowed.identifiers]
+    return spans
+
+
+def _context_number(seg: str, start: int, end: int, value: int, allowed: _Allowed) -> bool:
+    before = seg[:start]
+    span = _SPAN_AFTER.match(seg, end) is not None
+    users = value in allowed.small
+    return (
+        (str(value) in allowed.branch_ids and _BRANCH_WORD.search(before) is not None)
+        or (0 <= value <= 31 and _DAY_LABEL.search(before) is not None)
+        or (value in allowed.hours and _HOUR_WORD.search(before) is not None)
+        or any(value in allowed.counts[k] and noun.match(seg, end) is not None for k, noun in _ROW_NOUNS.items())
+        or (users and value <= 31 and (span or _SPAN_BEFORE.search(before) is not None))
+        or (value in allowed.day_counts and span)
+        or (users and value >= 1900 and _YEAR_BEFORE.search(before) is not None)
+        or (value <= 50 and before.endswith("#"))
+    )
+
+
+def _match(
+    ledger: EvidenceLedger, value: float, decimals: int, scale: float, percent: bool, money: bool
+) -> Evidence | None:
+    """The field this typed number states, if any: same sign (a positive number may state a fall), rounded no further
+    than the decimals written; a bare small integer never rounds (so "4" is not "4.2%")."""
+    tolerance = 0.5 * 10**-decimals + 1e-9 if decimals <= 2 else 1e-9
+    best: tuple[float, Evidence] | None = None
+    for e in ledger.entries.values():
+        if (percent and e.unit not in ("pct", "")) or (money and e.unit not in ("money", "")):
+            continue
+        if (value < 0 <= e.display) or (scale > 1 and abs(e.display) < scale):
+            continue
+        rounding_bare = decimals == 0 and not (percent or money) and scale == 1 and abs(e.display) < 1000
+        if rounding_bare and not float(e.display).is_integer():
+            continue
+        diff = abs(abs(e.display) / scale - abs(value))
+        if diff <= tolerance and (best is None or diff < best[0]):
+            best = (diff, e)
+    return best[1] if best else None
+
+
+def _drop_copies(seg: str, ledger: EvidenceLedger) -> str:
+    """ "182450.0 {{ev:3}}": the model copied the value and then its tag; keep the tag only."""
+    for m in reversed(list(_SENTINEL.finditer(seg))):
+        e = None if m.group() == _BAD else ledger.entries.get(ord(m.group()) - _BASE)
+        head = seg[: m.start()]
+        copy = _COPIED_VALUE.search(head)
+        if e is None or copy is None:
+            continue
+        digits = copy[1].replace(",", "")
+        decimals = len(digits.split(".")[1]) if "." in digits else 0
+        scale = 1000.0 if copy[2] else 1.0
+        if abs(abs(e.display) / scale - abs(float(digits))) <= 0.5 * 10**-decimals + 1e-9:
+            seg = head[: copy.start()] + seg[m.start() :]
+    return seg
+
+
+def _unit_fits(word: str, e: Evidence) -> bool:
+    """May this written unit stand next to this field? Unknown-unit fields keep the model's word."""
+    percent = re.fullmatch(_PERCENT, word, re.IGNORECASE) is not None
+    if e.unit == "pct":
+        return percent
+    if e.unit == "money":
+        return not percent and (e.currency is None or e.currency in CURRENCY_CODES.get(word, set()))
+    return e.unit == ""
+
+
+def _units(seg: str, start: int, end: int, e: Evidence) -> tuple[list[tuple[int, int, str]], bool]:
+    """(edits that drop units that don't fit the field; whether a fitting unit is already written)."""
+    edits: list[tuple[int, int, str]] = []
+    written = False
+    after = _UNIT_AFTER.match(seg, end)
+    if after and after["unit"] in _PREFIX_CODES and _NEXT_NUMBER.match(seg, after.end("unit")):
+        after = None  # "{{ev:2}} SAR {{ev:3}}": the currency belongs to the next amount
+    for found, span_start in ((after, None), (_CURRENCY_BEFORE.search(seg[:start]), start)):
+        if found is None:
+            continue
+        if _unit_fits(found["unit"], e):
+            written = True
+            continue
+        a, b = found.start("unit"), found.end("unit")
+        if span_start is not None:  # before the number: drop the word and the space after it
+            b = span_start
+        elif a > 0 and seg[a - 1] == " ":  # after the number: drop the space before the word
+            a -= 1
+        edits.append((a, b, ""))
+    return edits, written
+
+
+def _check(
+    seg: str, ledger: EvidenceLedger, allowed: _Allowed, lang: str
+) -> tuple[str | None, list[Evidence], int, int, int]:
+    """One sentence: (its text, or None to remove it; evidence used; rendered; retyped; untraced)."""
+    if re.search(r"\{\{\s*ev", seg, re.IGNORECASE):  # a malformed tag
+        return None, [], 0, 0, 1
+    seg = _drop_copies(seg, ledger)
+    edits: list[tuple[int, int, str]] = []
+    used: list[Evidence] = []
+    rendered = retyped = untraced = 0
+    protected = _protected(seg, allowed)
+    for m in _NUM.finditer(seg):
+        start, end = m.span()
+        if any(a <= start and end <= b for a, b in protected):
+            continue
+        negative = start > 0 and seg[start - 1] == "-" and not (start > 1 and seg[start - 2].isdigit())
+        start -= 1 if negative else 0
+        digits = m.group().replace(",", "")
+        value = -float(digits) if negative else float(digits)
+        decimals = len(digits.split(".")[1]) if "." in digits else 0
+        suffix = _SUFFIX.match(seg, end)
+        scale = 1.0
+        if suffix:
+            scale, end = (1_000.0 if suffix["k"] else 1_000_000.0), suffix.end()
+        percent = _PERCENT_AFTER.match(seg, end) is not None
+        currency_before = _CURRENCY_BEFORE.search(seg[:start]) is not None
+        money = currency_before or _CURRENCY_AFTER.match(seg, end) is not None
+        before, after = seg[start - 1 : start], seg[end : end + 1]
+        glued = (before.isascii() and (before.isalpha() or before == "_")) or (
+            after.isascii() and after.isalpha() and not suffix
+        )
+        if glued and not money:
+            untraced += 1
+            continue
+        bare = not (suffix or percent or money or decimals)
+        if bare and _context_number(seg, start, end, int(value), allowed):
+            continue
+        e = _match(ledger, value, decimals, scale, percent, money)
+        if e is None:
+            untraced += 1
+            continue
+        unit_edits, written = _units(seg, start, end, e)
+        wrong_currency = e.unit == "money" and bool(unit_edits) and not written  # write the data's instead
+        shown = render(e, lang, with_unit=wrong_currency, magnitude=value >= 0 and e.display < 0)
+        edits.extend(unit_edits)
+        edits.append((start, end, shown))
+        used.append(e)
+        retyped += 1
+    for m in _SENTINEL.finditer(seg):
+        e = None if m.group() == _BAD else ledger.entries.get(ord(m.group()) - _BASE)
+        if e is None:
+            untraced += 1
+            continue
+        unit_edits, written = _units(seg, m.start(), m.end(), e)
+        edits.extend(unit_edits)
+        edits.append((m.start(), m.end(), render(e, lang, with_unit=not written)))
+        used.append(e)
+        rendered += 1
+    if untraced:
+        return None, [], 0, 0, untraced
+    return _apply(seg, edits), used, rendered, retyped, 0
+
+
+def _apply(seg: str, edits: list[tuple[int, int, str]]) -> str:
+    """Apply number rewrites and unit deletions. A deletion never cuts into a written number, overlapping deletions
+    merge, and two written numbers never fuse."""
+    numbers = sorted(e for e in edits if e[2])
+    deletions: list[tuple[int, int, str]] = []
+    for a, b, _ in sorted(e for e in edits if not e[2]):
+        for start, end, _new in numbers:
+            if a < end and start < b:
+                a, b = (a, min(b, start)) if a < start else (max(a, end), b)
+        if a >= b:
+            continue
+        if deletions and a <= deletions[-1][1]:
+            deletions[-1] = (deletions[-1][0], max(deletions[-1][1], b), "")
+        else:
+            deletions.append((a, b, ""))
+    for start, end, new in sorted(numbers + deletions, reverse=True):
+        seg = seg[:start] + (f"{_OPEN}{new}{_CLOSE}" if new else "") + seg[end:]
+    seg = re.sub(rf"(?<=[\d.,%]){_OPEN}|(?<={_CLOSE}){_OPEN}", " ", seg)
+    seg = re.sub(rf"{_CLOSE}(?=\d)", " ", seg)
+    seg = re.sub(rf"(?<=SAR|USD|AED|EGP|KWD|QAR|OMR|BHD|JOD){_OPEN}", " ", seg)
+    return seg.replace(_OPEN, "").replace(_CLOSE, "")
+
+
+def verify(
+    text: str,
+    ledger: EvidenceLedger,
+    *,
+    lang: str,
+    question: str,
+    args: list[dict[str, Any]],
+    branch_ids: list[str],
+) -> Verification:
+    # the model cannot forge a tag stand-in or a number boundary
+    text = re.sub("[\x00-\x08]", "", _SENTINEL.sub("", _normalize(text)))
+    text = _TAG.sub(
+        lambda m: chr(_BASE + ref) if (ref := int(m[1] or m[2])) in ledger.entries and ref < 0x1800 else _BAD, text
+    )
+    allowed = _allowed(ledger, question, args, branch_ids)
+    result = Verification(text="", used=[])
+    lines: list[str] = []
+    for line in text.split("\n"):
+        marker = _MARKER.match(line)
+        prefix = marker.group() if marker else ""
+        body = line[len(prefix) :]
+        if not body.strip():
+            lines.append(line)
+            continue
+        kept = []
+        for seg in _SENTENCE.split(body):
+            new, used, rendered, retyped, untraced = _check(seg, ledger, allowed, lang)
+            result.untraced += untraced
+            if new is None:
+                result.segments_removed += 1
+                continue
+            kept.append(new)
+            result.used.extend(e for e in used if e not in result.used)
+            result.rendered += rendered
+            result.retyped += retyped
+        if kept:
+            lines.append(prefix + " ".join(kept))
+    result.text = re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+    return result
+
+
+def _label_inferences(text: str, lang: str) -> str:
+    lines = []
+    for line in text.split("\n"):
+        marker = _MARKER.match(line)
+        prefix = marker.group() if marker else ""
+        body = line[len(prefix) :]
+        if _CAUSAL.search(body) and not _LABELLED.match(body) and not _CANNOT.search(body):
+            body = TEXT["inferred"][lang] + body
+        lines.append(prefix + body)
+    return "\n".join(lines)
+
+
+def _say(lang: str, english: str, arabic: str) -> str:
+    return arabic if lang == "ar" else english
+
+
+def _gap(o: Outcome, lang: str) -> str | None:
+    en, ar = TOPICS.get(o.tool, ("the data", "البيانات"))
+    topic = ar if lang == "ar" else en
+    if not o.ok:
+        if o.code in ("permission_denied", "upstream_denied", "out_of_scope"):
+            return _say(
+                lang,
+                f"Unknown: you don't have access to {topic} for this request.",
+                f"غير معروف: ليست لديك صلاحية الوصول إلى {topic} في هذا الطلب.",
+            )
+        if o.code == "result_too_large":
+            return _say(
+                lang,
+                f"Unknown: {topic} was too large; ask for one branch or a shorter period.",
+                f"غير معروف: {topic} أكبر من اللازم؛ اطلب فرعًا واحدًا أو فترة أقصر.",
+            )
+        if o.code == "scope_violation":
+            return _say(
+                lang,
+                f"Unknown: {topic} was withheld because it held data outside your access.",
+                f"غير معروف: تم حجب {topic} لأنها تحتوي بيانات خارج صلاحيتك.",
+            )
+        return _say(lang, f"Unknown: {topic} could not be fetched.", f"غير معروف: تعذر الحصول على {topic}.")
+    if o.status == "no_data":
+        return _say(lang, f"Unknown: no data for {topic}.", f"غير معروف: لا توجد بيانات عن {topic}.")
+    if o.status == "insufficient":
+        return _say(lang, f"Unknown: not enough history for {topic}.", f"غير معروف: التاريخ غير كافٍ لحساب {topic}.")
+    if o.status == "partial" and o.missing:
+        branches = ", ".join(o.missing)
+        many = len(o.missing) > 1
+        return _say(
+            lang,
+            f"Incomplete: no forecast for branch{'es' if many else ''} {branches}.",
+            f"غير مكتمل: لا يوجد توقع {'للفروع' if many else 'للفرع'} {branches}.",
+        )
+    if o.status == "partial":
+        return _say(lang, f"Incomplete: {topic} is missing some data.", f"غير مكتمل: بعض بيانات {topic} ناقصة.")
+    return None
+
+
+def compose(v: Verification, ledger: EvidenceLedger, outcomes: list[Outcome], *, lang: str) -> str:
+    """The reply: the verified text with inferences labelled, then what code knows is missing or must be shown."""
+    body = _label_inferences(v.text, lang) if v.text else ""
+    parts: list[str] = []
+    if body:
+        parts.append(body)
+        if v.segments_removed:
+            parts.append(TEXT["removed"][lang])
+    elif v.segments_removed:
+        parts.append(TEXT["unverified"][lang])
+    answered = {o.tool for o in outcomes if o.ok}
+    for o in outcomes:
+        line = None if not o.ok and o.tool in answered else _gap(o, lang)
+        if line and line not in parts:
+            parts.append(line)
+    forecast = [e for e in v.used if e.tool == "get_forecast"]
+    if forecast:
+        note = TEXT["forecast"][lang]
+        label = forecast[0].label
+        if label and label not in body:
+            shown = LABEL_AR.get(label, label) if lang == "ar" else label
+            if shown not in body:
+                note = f"{note} ({shown})"
+        parts.append(note)
+    return "\n".join(parts)

@@ -3,8 +3,9 @@
 Today this is the single-agent path of ADR-0003 (the router, orchestrator and specialists come in Phase 4). Every
 turn has one time budget (G1); every tool call goes through the gateway and comes back as a coded, shaped result
 with a status (G2-G5); calls are capped and repeated calls reused (G13); the page context is checked against the
-user's scope (G10); and the turn leaves one redacted trace (plan §5.4). The LLM never does math: every number in the
-answer must come from a tool result of this turn.
+user's scope (G10); and the turn leaves one redacted trace (plan §5.4). Every number in the answer comes from a tool
+result of this turn: the model sees each value with an evidence tag, code writes the numbers, and what can't be traced
+is removed (G7, agent/evidence.py and agent/verify.py).
 """
 
 from __future__ import annotations
@@ -21,9 +22,11 @@ from typing import Any
 
 from agent.budget import TurnBudget
 from agent.errors import ErrorCode
+from agent.evidence import EvidenceLedger
 from agent.tool_gateway import TRANSIENT, ToolGateway, ToolOutcome
 from agent.tools.catalog import BRANCH, BY_NAME, PERIOD
 from agent.trace import TurnTrace, conversation_hash
+from agent.verify import Outcome, compose, verify
 from clients.dotnet_client import DotNetClient
 from clients.llm_client import LLMClient, LLMError
 from contracts.tools import ChatRequest, ChatResponse, ToolCall
@@ -159,7 +162,9 @@ class Agent:
         system = system_prompt(req)
         messages = [*safe_history(req.history), {"role": "user", "content": req.message}]
         calls: list[ToolCall] = []
-        reused: dict[str, ToolOutcome] = {}  # same tool + same arguments in this turn: answered from the first call
+        ledger = EvidenceLedger()
+        outcomes: list[Outcome] = []
+        reused: dict[str, tuple[ToolOutcome, str]] = {}  # same tool + arguments this turn: the first call's answer
         executed = 0
         lang = req.user.language
 
@@ -195,7 +200,24 @@ class Agent:
             if reply.stop_reason == "refusal":
                 return done("refused")
             if not reply.tool_calls:
-                return done("empty") if not reply.text.strip() else done(text=reply.text)
+                if not reply.text.strip():
+                    return done("empty")
+                checked = verify(
+                    reply.text,
+                    ledger,
+                    lang=lang,
+                    question=req.message,
+                    args=[c.arguments for c in calls],
+                    branch_ids=req.user.branch_ids,
+                )
+                trace.numbers_rendered, trace.numbers_retyped = checked.rendered, checked.retyped
+                trace.numbers_removed, trace.segments_removed = checked.untraced, checked.segments_removed
+                text = compose(checked, ledger, outcomes, lang=lang)
+                if not text:
+                    return done("empty")
+                response = done(text=text)
+                response.evidence_refs = [e.ref_string() for e in checked.used]
+                return response
             messages.append(
                 {
                     "role": "assistant",
@@ -207,8 +229,9 @@ class Agent:
             for index, call in enumerate(reply.tool_calls):
                 calls.append(call)
                 key = json.dumps([call.name, call.arguments], sort_keys=True, default=str)
+                content = None
                 if key in reused:
-                    first = reused[key]
+                    first, content = reused[key]
                     out = dataclasses.replace(first, result=first.result.model_copy(update={"call_id": call.id}), ms=0)
                 elif index >= cfg.max_calls_per_round or executed >= cfg.max_calls_per_turn:
                     out = gateway.refuse(call, ErrorCode.TOO_MANY_TOOL_CALLS)
@@ -220,9 +243,21 @@ class Agent:
                         out = gateway.execute_detailed(call, time_limit=tool_limit)
                         executed += 1
                         spec = BY_NAME.get(call.name)
+                        if out.result.ok:
+                            source = spec.endpoint if spec else ""
+                            content = out.for_llm(ledger.add(call.name, out.result.data, source=source))
                         # A draft is sent at most once per turn for the same arguments, even after a failure.
                         if out.result.ok or out.code not in TRANSIENT or (spec is not None and spec.kind == "draft"):
-                            reused[key] = out
+                            reused[key] = out, content or out.for_llm()
+                        outcomes.append(
+                            Outcome(
+                                tool=call.name,
+                                ok=out.result.ok,
+                                status=out.status,
+                                code=None if out.code is None else str(out.code),
+                                missing=out.missing,
+                            )
+                        )
                 trace.tool_calls.append(
                     {
                         "name": call.name,
@@ -241,7 +276,7 @@ class Agent:
                         "role": "tool",
                         "tool_call_id": call.id,
                         "is_error": not out.result.ok,
-                        "content": out.for_llm(),
+                        "content": content or out.for_llm(),
                     }
                 )
         return done("limit")
