@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -77,5 +78,11 @@ def open_holdout(final: bool, key: str, config: dict[str, Any] | None = None) ->
     done = results_folder(key, config)
     if done.exists() or done.with_name(done.name + ".partial").exists():
         raise HoldoutRefused(f"the holdout has already been run for {key} ({done.name}); it runs once")
+    started = done.with_name(done.name + ".started")
+    if started.exists():
+        raise HoldoutRefused(f"the holdout was already opened for {key} ({started.name}); it runs once, even if that "
+                             "run failed")  # fmt: skip
     verify_download(config)
+    started.parent.mkdir(parents=True, exist_ok=True)  # opened from here on (code review, 23 Dec 2026)
+    started.write_text(datetime.now(timezone.utc).isoformat() + "\n")
     return folder(config)

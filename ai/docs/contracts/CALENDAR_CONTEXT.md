@@ -11,7 +11,9 @@ Fields may be **added** within `calendar_context.v1`; none is renamed or removed
 2. **Deterministic and point in time.** Same request (including `as_of`) + same `calendar_version` = same answer.
    Every event, announcement and schedule in the answer was published on or before `as_of`.
 3. **Expected vs confirmed.** A movable event (Ramadan, Eid, Arafah, Islamic New Year) has an `expected` record
-   (source + publication time) and, once announced, a separate `confirmed` record. The expected record is never
+   (source + publication time) and, once every date it spans is announced, a separate `confirmed` record. Ramadan
+   and its last ten nights end the day before 1 Shawwal, so they are confirmed only when 1 Shawwal is announced too;
+   until then the days already show the announced 1 Ramadan as `confirmed`. The expected record is never
    overwritten. Before the announcement's `published_at`, a query sees only the expected one.
 4. **Per-country authority.** Saudi Arabia: Umm al-Qura + Saudi announcements. Egypt: Dar al-Ifta. Other countries:
    their own authority. One country's announcement is never used for another (Saudi moon sightings move Saudi
@@ -144,8 +146,10 @@ A thin wrapper: validates arguments, calls `calendar_context`, returns its outpu
 ```
 
 Server side (never from arguments): `tenant_id` and the allowed branches from the session; `as_of` = the server's
-current time (UTC). Errors: `invalid_range` (end before start, more than 92 days), `unknown_branch` (not in the
-session's branches). A question like "what is coming next week for my Jeddah branches?" is answered by calling the
+current time (UTC). Errors: `invalid_arguments` (an unknown argument or a bad value), `invalid_range` (end before
+start, more than 92 days), `unknown_branch` (not in the session's branches), `tenant_mismatch` (the session's
+branches or custom events span more than one tenant; the message names no other tenant's id), `invalid_request`
+(anything else the service refuses). A question like "what is coming next week for my Jeddah branches?" is answered by calling the
 tool with the branches whose `city` is Jeddah and next week's dates, then explaining `events` and `coverage`.
 
 ## 5. Coverage in the first release

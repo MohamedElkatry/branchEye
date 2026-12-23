@@ -130,7 +130,7 @@ def test_a_branch_that_stopped_selling_long_ago_is_excluded_not_forecast_into_th
     f = _frame(120, end=END - timedelta(days=40))  # last sale 40 days before the snapshot end
     confirmed = check_branch(f, END, BranchMeta(data_until=END))
     assert confirmed.status == "excluded"
-    assert any("before the source's confirmed 2023-06-30: every forecast day would already be past" in r
+    assert any("open days before the source's confirmed 2023-06-30: no sales since" in r
                for r in confirmed.reasons)  # fmt: skip
     branch, points, warnings = _serve(f, BranchMeta(data_until=END))
     assert branch.status == "excluded" and points == []

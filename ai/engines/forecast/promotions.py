@@ -12,7 +12,8 @@ UNVERIFIED public retail replay, docs/handoff/PROMOTIONS.md). This module is the
                  never used to forecast its own days (only explained afterwards)
     covariates   `daily_inputs(branch, start, end, as_of)`: per day `promotion` (0/1) and `discount_pct`. Without the
                  `promotions` capability the answer is None (UNKNOWN, never "no promotion"); with it, days up to the
-                 dataset's `complete_until` are 0 where nothing runs
+                 dataset's `complete_until` are 0 where nothing runs. No contract carries that date yet (C-018 is
+                 proposed), so horizon_inputs treats every day after the snapshot as unknown where nothing runs
 """
 
 from __future__ import annotations
@@ -128,7 +129,9 @@ def horizon_inputs(snapshot: Snapshot, points: list[Any]) -> tuple[pd.DataFrame 
     for branch_id, days in sorted(by_branch.items()):
         zone = _zone(zones.get(branch_id))  # the end of the snapshot's last business day, in the branch's zone
         as_of = datetime.combine(snapshot.window[1], time.max, tzinfo=zone)
-        inputs = daily_inputs(parsed, branch_id, min(days), max(days), as_of, zone=zone)
+        # complete only up to the snapshot's last day: no contract declares the promotions complete beyond it yet,
+        # so a horizon day without a promotion is unknown, never 0 (CLAUDE.md rule 6; code review, 23 Dec 2026)
+        inputs = daily_inputs(parsed, branch_id, min(days), max(days), as_of, snapshot.window[1], zone=zone)
         if inputs is not None:
             frames.append(inputs.assign(branch_id=branch_id))
     out = pd.concat(frames).rename_axis("date").reset_index() if frames else None

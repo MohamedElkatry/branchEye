@@ -163,8 +163,9 @@ Per branch, on its classified days up to the snapshot's last day:
 | Usable days | fewer than 14 `normal` + `zero_sales` days | branch **excluded** (`quality_status: excluded`) |
 | Usable days | fewer than 56 | `short_history`: baselines only (F2 will not try models) |
 | Recent sales | more than 7 days after the last **usable** day (a genuine zero is usable and resets the count) that are **open** (declared hours, not declared closed) and **complete**, with completeness **confirmed** by the source's `data_until` (`completeness_basis: source_data_until`) | branch **excluded** (closed, or sync broken) |
-| Days behind (F7) | the last known day (usable or declared closed) is 14 days (the horizon) or more before the source's confirmed `data_until` | branch **excluded**: every forecast day would already be past |
-| Days behind, unconfirmed (F7) | the same gap against the snapshot's last day, without `data_until` (one stray future-dated line can move that day) | `quality_status: stale` + warning; still forecast |
+| Days behind (F7) | 14 (the horizon) or more **open** days (declared closed days do not count) from the last day with **known sales** (usable, or set aside by the cleaning) to the source's confirmed `data_until` | branch **excluded**: no sales since |
+| Source behind the tenant (F7) | the source's confirmed `data_until` is 14 days or more before the tenant's present: the latest last-sold day over the tenant's branches, each capped at its own `data_until` and at the day after the snapshot was taken (`BranchMeta.tenant_until`) | branch **excluded**: every forecast day would already be past |
+| Days behind, unconfirmed (F7) | the same open-day gap against the tenant's present, without `data_until` (a line dated after the snapshot was taken is a wrong clock and moves nothing) | `quality_status: stale` + warning; still forecast |
 | Recent sales, unconfirmed | the same gap, but completeness only **observed**: other branches of the source have data up to that day (`completeness_basis: observed`), which does not prove this branch's data is complete | `quality_status: stale` + warning; still forecast |
 | Missing days | more than 20% of the branch's days | warning |
 | Possibly closed weekdays, zero-net / negative-net / partial days | any | warning |

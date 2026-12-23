@@ -61,7 +61,12 @@ def prepare(rows: pd.DataFrame) -> pd.DataFrame:
             r[c] = np.nan
         r[c] = pd.to_numeric(r[c], errors="coerce")
     r["date"], r["origin"] = pd.to_datetime(r["date"]), pd.to_datetime(r["origin"])
-    closed = (r["point"] == 0) & (r["lower"].fillna(0) == 0) & (r["upper"].fillna(0) == 0)
+    if "day_status" in r.columns:  # a declared closure only: a 0 forecast on a day that sold is a miss (code review)
+        closed = r["day_status"] == "declared_closed"
+    elif "method" in r.columns:
+        closed = r["method"].isin(["declared_closure", "declared_closed_weekday"])
+    else:  # benchmark rows carry neither: 0 with 0 bounds is what the closure rule publishes
+        closed = (r["point"] == 0) & (r["lower"].fillna(0) == 0) & (r["upper"].fillna(0) == 0)
     r["status"] = np.select(
         [r["actual"].isna(), closed, r["lower"].isna() | r["upper"].isna()],
         ["no_actual", "closed", "no_interval"],

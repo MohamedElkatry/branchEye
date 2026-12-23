@@ -36,8 +36,11 @@ while both are live, that is within 14 days of each other (F10).
 
 A history import's `data_until` is its last confirmed day; once a live POS source covers the branch, the AI treats a
 file source more than 14 days behind the live one as ended (it owes no later day), so importing history never holds
-back the live data's completeness. .NET should still mark an ended source explicitly when it can (proposal: a
-`coverage_until` or `active: false` on `DataSource`).
+back the live data's completeness. Only a `kind: "file"` source ends that way: a live source (any other kind) that
+lags, for example a delivery aggregator during an outage, still holds completeness back, so the days it owes are
+never trained on as complete; 14 or more days behind the tenant's other branches, the branch is excluded with that
+reason until the source catches up (code review, 23 Dec 2026). .NET should still mark an ended source explicitly when
+it can (proposal: a `coverage_until` or `active: false` on `DataSource`).
 
 ## 4. Status semantics
 Import states: `uploaded`, `mapping`, `validating`, `blocked` (errors), `preview`, `confirmed`, `rejected`, `replaced`.

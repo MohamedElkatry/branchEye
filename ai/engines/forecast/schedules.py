@@ -48,8 +48,19 @@ def config() -> dict[str, object] | bool:
     return {"source": "C-017 schedules + closures", "mode": "dated_closures.v1"} if ENABLED else False
 
 
+def _empty(v: object) -> bool:
+    """None, "", NaN or NaT: pandas reads an empty cell of a datetime column as NaT, which is truthy and compares
+    with nothing (code review, 23 Dec 2026)."""
+    if v is None or (isinstance(v, str) and v == ""):
+        return True
+    try:
+        return bool(pd.isna(v))
+    except (TypeError, ValueError):
+        return False
+
+
 def _instant(v: object) -> datetime | None:
-    if v is None or (isinstance(v, float) and pd.isna(v)) or v == "":
+    if _empty(v):
         return None
     t = pd.Timestamp(v)
     if t.tzinfo is None:
@@ -58,7 +69,7 @@ def _instant(v: object) -> datetime | None:
 
 
 def _day(v: object) -> date | None:
-    if v is None or (isinstance(v, float) and pd.isna(v)) or v == "":
+    if _empty(v):
         return None
     return pd.Timestamp(v).date()
 
@@ -114,6 +125,7 @@ def closures_from_tables(
                 start, end = _day(g["effective_from"].iloc[0]), _day(g.get("effective_to", pd.Series([None])).iloc[0])
                 published = _instant(g["published_at"].iloc[0])
                 days = {int(w): bool(o) for w, o in zip(g["weekday"], g["open"], strict=True)}
+                stop = min(end or until, until)
             except (ValueError, TypeError) as exc:
                 warnings.append(f"schedule {branch} {version} ignored: {exc}")
                 continue
@@ -126,7 +138,7 @@ def closures_from_tables(
                 warnings.append(f"schedule {branch} {version} ignored: every day closed (use closures)")
                 continue
             closed = {w for w, is_open in days.items() if not is_open}
-            versions.setdefault(str(branch), []).append((published, start, min(end or until, until), closed))
+            versions.setdefault(str(branch), []).append((published, start, stop, closed))
     for branch, vs in versions.items():  # per date, the latest-published version covering it decides
         d, last = min(v[1] for v in vs), max(v[2] for v in vs)
         while d <= last:

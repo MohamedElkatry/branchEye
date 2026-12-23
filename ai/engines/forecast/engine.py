@@ -23,8 +23,8 @@ to drive inventory, labour or recipe/BOM; those engines must not treat it as ite
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from dataclasses import dataclass, field
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from importlib import import_module
 from typing import Any, Final, Literal
@@ -59,7 +59,7 @@ from engines.forecast.closures import (
     completeness_notes,
     sales_sources,
 )
-from engines.forecast.data_checks import branch_frame, check_branch, history_hash, trained_cutoff
+from engines.forecast.data_checks import branch_frame, check_branch, history_hash, tenant_until, trained_cutoff
 from engines.forecast.baselines import InsufficientHistory, ModelError
 from engines.forecast.models import CANDIDATES, SERVED_MODEL, ForecastModel
 from engines.forecast import (
@@ -279,6 +279,15 @@ def hourly_split(ctx: RunContext, served: ServedBranches) -> tuple[pd.DataFrame,
     return frame, notes
 
 
+def tenant_present(snap: Snapshot, metas: Mapping[str, BranchMeta]) -> date | None:
+    """data_checks.tenant_until over the snapshot's sales lines: each branch's last line, capped at its source's
+    data_until and at the day after the snapshot was taken."""
+    lines = snap.tables["sales-lines"]
+    last = pd.to_datetime(lines["business_date"]).groupby(lines["branch_id"].astype(str)).max().dropna()
+    cap = snap.created_at.date() + timedelta(days=1)
+    return tenant_until({str(b): t.date() for b, t in last.items()}, metas, cap)
+
+
 class ForecastEngine(Engine):
     name = "forecast"
     version = "0.15.0"  # 0.14.0 + pre-launch hardening (CHANGELOG); not merged
@@ -463,6 +472,8 @@ class ForecastEngine(Engine):
             warnings += notes
         self._loaded: dict[str, Any] = {}  # foundation predictors loaded in this run, shared by its targets
         ids = sorted(ctx.marts.branch_daily["branch_id"].astype(str).unique())
+        if (present := tenant_present(snap, metas)) is not None:  # F7's reference, the same for every branch
+            metas = {b: replace(metas.get(b, BranchMeta()), tenant_until=present) for b in sorted({*metas, *ids})}
         frames, branches, points, notes = self._forecast_target(ctx, TARGET, ids, metas)
         warnings += notes
         live = None

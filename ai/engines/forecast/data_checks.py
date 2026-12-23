@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Literal
@@ -352,18 +353,27 @@ def check_branch(
     usable_n = counts.normal + counts.zero_sales
     if usable_n < MIN_OBSERVED_DAYS:
         reasons.append(f"only {usable_n} usable days; need at least {MIN_OBSERVED_DAYS}")
-    # F7, against the source's OWN confirmed date when there is one: the snapshot's last day is the latest line of
-    # any branch, so one future-dated line would put every branch "behind" (independent review, 22 Dec 2026)
-    last_known = trained_cutoff(cls, cutoff) if total else cutoff
+    # F7, in OPEN days from the last day with KNOWN SALES (usable, or set aside by the cleaning: a lasting drop is still
+    # trading; a declared closed day is known but says nothing about trading), against the source's own confirmed
+    # date when there is one, else against the tenant's present (meta.tenant_until), never the snapshot's last day
+    # alone: one future-dated line moves that (reviews of 22 and 23 Dec 2026)
+    trading = cls.index[cls.isin(TRADING)]
+    last_learn = trading.max().date() if len(trading) else None
+    present = meta.tenant_until or cutoff
     behind_unconfirmed = 0
-    if meta.data_until is not None:
-        reference = min(pd.Timestamp(cutoff), pd.Timestamp(meta.data_until))
-        if (behind := (reference - pd.Timestamp(last_known)).days) >= MAX_DAYS_BEHIND:
+    if last_learn is not None and meta.data_until is not None:
+        reference = min(cutoff, meta.data_until)
+        if (behind := open_days_after(last_learn, reference, meta, as_of)) >= MAX_DAYS_BEHIND:
             reasons.append(
-                f"the last day the forecast can learn from ({last_known}) is {behind} days before the source's "
-                f"confirmed {reference.date()}: every forecast day would already be past"
+                f"the last day with known sales ({last_learn}) is {behind} open days before the source's confirmed "
+                f"{reference}: no sales since"
             )
-    elif (behind := (pd.Timestamp(cutoff) - pd.Timestamp(last_known)).days) >= MAX_DAYS_BEHIND:
+        elif meta.tenant_until is not None and (lag := (meta.tenant_until - meta.data_until).days) >= MAX_DAYS_BEHIND:
+            reasons.append(
+                f"the source confirms data only until {meta.data_until}, {lag} days behind the tenant's other "
+                f"branches ({meta.tenant_until}): every forecast day would already be past"
+            )
+    elif last_learn is not None and (behind := open_days_after(last_learn, present, meta, as_of)) >= MAX_DAYS_BEHIND:
         behind_unconfirmed = behind  # unconfirmed: a warning and `stale`, like the gap rule below, never an exclusion
     gap = open_days_without_sales(cls, meta, cutoff)
     stale = gap > MAX_OPEN_DAYS_WITHOUT_SALES
@@ -398,8 +408,8 @@ def check_branch(
         warnings.append("source completeness unknown: zero-sales days cannot be confirmed")
     if behind_unconfirmed:
         warnings.append(
-            f"possibly stopped: the last day the forecast can learn from ({last_known}) is {behind_unconfirmed} days "
-            "before the snapshot's last day, but the source does not confirm completeness, so it is not excluded"
+            f"possibly stopped: the last day with known sales ({last_learn}) is {behind_unconfirmed} open days before "
+            f"the tenant's latest day ({present}), but the source does not confirm completeness, so it is not excluded"
         )
     if stale:  # only the source's own data_until can confirm this branch's data is complete
         warnings.append(
@@ -420,6 +430,30 @@ def check_branch(
 
 FLAGGED: tuple[DayClass, ...] = ("outlier", "pre_shift", "promotion")  # step 2b: data present, not trained on
 KNOWN: tuple[DayClass, ...] = (*USABLE, "closed", *FLAGGED)  # days whose sales are known (or declared 0)
+TRADING: tuple[DayClass, ...] = (*USABLE, *FLAGGED)  # F7: known sales, evidence the branch still trades
+
+
+def tenant_until(last_sold: Mapping[str, date], metas: Mapping[str, BranchMeta], cap: date) -> date | None:
+    """F7's reference for "behind": the tenant's present, the latest last-sold day over its branches, each capped at
+    its own source's data_until (a later line is not confirmed) and at `cap` (the day after the snapshot was taken: a
+    line dated later is a wrong device clock). One stray future-dated line therefore puts no branch behind, while a
+    branch or a source that fell behind the others still shows (code review, 23 Dec 2026). None without a sold day."""
+    days = []
+    for branch_id, day in last_sold.items():
+        meta = metas.get(branch_id)
+        if meta is not None and meta.data_until is not None:
+            day = min(day, meta.data_until)
+        days.append(min(day, cap))
+    return max(days) if days else None
+
+
+def open_days_after(day: date, until: date, meta: BranchMeta, as_of: date | None = None) -> int:
+    """Days after `day` up to `until` that are not declared closed: a declared closure never makes a branch look
+    stopped, and a declared closed weekday never makes it look recent."""
+    if until <= day:
+        return 0
+    span = pd.date_range(pd.Timestamp(day) + pd.Timedelta(days=1), pd.Timestamp(until), freq="D")
+    return sum(1 for d in span if not meta.is_declared_closed(d.date(), as_of))
 
 
 def trained_cutoff(day_class: pd.Series, fallback: date) -> date:

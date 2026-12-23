@@ -230,8 +230,10 @@ def hijri_events(
     country: str, city: str | None, start: date, end: date, as_of: datetime, today: date | None, version: str
 ) -> list[dict[str, Any]]:
     """Ramadan, last ten nights, both Eids, Arafah, Hajj season (holy cities) and the Islamic New Year overlapping
-    start..end. Saudi Arabia: an expected record from Umm al-Qura and, once announced by as_of, a separate confirmed
-    record (the expected one is kept, marked `superseded_by`). Fallback countries: expected only."""
+    start..end. Saudi Arabia: an expected record from Umm al-Qura and, once every date it spans is announced by
+    as_of, a separate confirmed record (the expected one is kept, marked `superseded_by`). Ramadan and its last ten
+    nights end the day before 1 Shawwal, so they are confirmed only once 1 Shawwal is announced too; until then the
+    days already show the announced 1 Ramadan (code review, 23 Dec 2026). Fallback countries: expected only."""
     official = country in OFFICIAL
     authority = OFFICIAL.get(country, "umm_al_qura_fallback")
     table = f"Umm al-Qura (hijridate {cal_version_note()})"
@@ -248,38 +250,31 @@ def hijri_events(
             shawwal1 = _month_start(y, 10, overrides)
             dh1 = _month_start(y, 12, overrides)
             muharram1 = _month_start(y, 1, overrides)
-            spans = {
-                "ramadan": (ram, (y, 9)),
-                "last_ten_nights": ((ram[0] + timedelta(days=cal.LAST_NIGHTS_FROM - 1), ram[1]), (y, 9)),
-                "eid_al_fitr": ((shawwal1, shawwal1), (y, 10)),
-                "arafah": ((dh1 + timedelta(days=8), dh1 + timedelta(days=8)), (y, 12)),
-                "eid_al_adha": ((dh1 + timedelta(days=9), dh1 + timedelta(days=9)), (y, 12)),
-                "islamic_new_year": ((muharram1, muharram1), (y, 1)),
+            spans: dict[str, tuple[tuple[date, date], tuple[tuple[int, int], ...]]] = {
+                "ramadan": (ram, ((y, 9), (y, 10))),
+                "last_ten_nights": ((ram[0] + timedelta(days=cal.LAST_NIGHTS_FROM - 1), ram[1]), ((y, 9), (y, 10))),
+                "eid_al_fitr": ((shawwal1, shawwal1), ((y, 10),)),
+                "arafah": ((dh1 + timedelta(days=8), dh1 + timedelta(days=8)), ((y, 12),)),
+                "eid_al_adha": ((dh1 + timedelta(days=9), dh1 + timedelta(days=9)), ((y, 12),)),
+                "islamic_new_year": ((muharram1, muharram1), ((y, 1),)),
             }
             if holy:
-                spans["hajj_season"] = ((dh1, dh1 + timedelta(days=max(cal.HAJJ_DAYS) - 1)), (y, 12))
-            for kind, ((a, b), month) in spans.items():
+                spans["hajj_season"] = ((dh1, dh1 + timedelta(days=max(cal.HAJJ_DAYS) - 1)), ((y, 12),))
+            for kind, ((a, b), months) in spans.items():
                 if b < start or a > end:
                     continue
                 if status == "confirmed":
-                    if month not in known:
-                        continue
-                    ann = known[month]
+                    if not all(m in known for m in months):
+                        continue  # a date it spans is still an estimate
+                    anns = [known[m] for m in months]
+                    sources = dict.fromkeys(x.source or "data/calendars/sa_overrides.csv" for x in anns)
+                    published = max(x.announced_at for x in anns)
                     out.append(
                         _event(
-                            country,
-                            kind,
-                            str(y),
-                            a,
-                            b,
-                            "confirmed",
-                            authority,
-                            ann.source or "data/calendars/sa_overrides.csv",
-                            ann.announced_at,
-                            today,
-                            version,
+                            country, kind, str(y), a, b, "confirmed", authority, "; ".join(sources), published,
+                            today, version,
                         )
-                    )
+                    )  # fmt: skip
                 else:
                     out.append(_event(country, kind, str(y), a, b, "expected", authority, table, None, today, version))
     confirmed = {(e["type"], e["event_id"].rsplit("-", 2)[1]): e["event_id"] for e in out if e["status"] == "confirmed"}
@@ -637,7 +632,8 @@ def run_tool(
     custom_events: Sequence[CustomEvent] = (),
 ) -> dict[str, Any]:
     """Validate, call calendar_context, return its output unchanged (minus `days` when include_days is false).
-    `allowed`: the session's branches (one tenant). Errors come back as {"error": {"code", "message"}}."""
+    `allowed`: the session's branches (one tenant). Errors come back as {"error": {"code", "message"}}, including a
+    second tenant among the branches or custom events (`tenant_mismatch`, with no other tenant's id in the text)."""
 
     def error(code: str, message: str) -> dict[str, Any]:
         return {"error": {"code": code, "message": message}}
@@ -666,7 +662,12 @@ def run_tool(
     include_days = arguments.get("include_days", True)
     if not isinstance(include_days, bool):
         return error("invalid_arguments", "include_days must be true or false")
-    result = calendar_context(selected, start, end, now, custom_events)
+    try:
+        result = calendar_context(selected, start, end, now, custom_events)
+    except ValueError as exc:  # code review, 23 Dec 2026: it escaped the tool instead of coming back as an error
+        if "tenant" in str(exc):
+            return error("tenant_mismatch", "the session's branches or custom events belong to more than one tenant")
+        return error("invalid_request", str(exc))
     if not include_days:
         for b in result["branches"]:
             b.pop("days")

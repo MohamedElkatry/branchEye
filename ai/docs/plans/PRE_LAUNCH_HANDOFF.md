@@ -22,7 +22,9 @@ review (7 findings fixed), decisions 1–3 applied, the new holdout run once (`0
 Ramadan scored; the dataset is now `CONTAMINATED_REUSE`), parity with 0.14.0, final report. On 23 Dec, at Mohamed's
 request: the observed Saudi 1447 month starts with their SPA sources (no forecast input moved; engine key now
 `0.15.0-a99a0923-89e1c05e`), hourly forecasting stated as unsupported (F11), the macOS crash investigated (three
-OpenMP runtimes; workaround documented; Linux unaffected).
+OpenMP runtimes; workaround documented; Linux unaffected). In-session `/code-review high` (10 findings) and security
+review (no high or medium finding) on 23 Dec: every finding fixed with a test that failed first
+(`tests/test_hardening_code_review.py`); parity with 0.14.0 still identical.
 
 ## Waiting for Mohamed
 1. Review and merge decision on the hardening pull request (CI runs on its head).

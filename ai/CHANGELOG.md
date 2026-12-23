@@ -10,9 +10,10 @@ Changes to `.NET`-facing contracts are recorded separately in `docs/dotnet/CONTR
   The output hash changes on every run because of these two.
 - **`config_hash` changes:** new entries `data_checks.MAX_DAYS_BEHIND`, `calendar_tables` (calendar version, F14),
   `foundation.cross_learning` and `foundation.chronos_batch_size` (both the values 0.14.0 used implicitly).
-- **Numbers change only in these cases:** a branch whose last learnable day is 14+ days old is excluded instead of
-  forecast into the past (F7); a branch with several sales sources is complete only up to the earliest
-  `data_until` (F10); a day with a sale before the declared opening can now be `partial` (F12); a declared closure
+- **Numbers change only in these cases:** a branch with 14+ open days without usable sales before its source's
+  confirmed date, or whose source is 14+ days behind the tenant, is excluded instead of forecast into the past (F7);
+  a branch with several sales sources is complete only up to the earliest live `data_until`, a history import 14+
+  days behind having ended (F10); a day with a sale before the declared opening can now be `partial` (F12); a declared closure
   date on a model-served branch is labelled `declared_closure` (its point was already 0); in a parallel run, a
   branch that failed or a dead worker no longer stops the others (F1, F2); an optional target or live accuracy
   that fails no longer discards net sales (F5, F6); a broken torch install leaves the foundation candidates out
@@ -26,6 +27,40 @@ Changes to `.NET`-facing contracts are recorded separately in `docs/dotnet/CONTR
   config hash (F14).
 - **Unchanged:** every other branch's points, intervals, selected model and scores on single-source tenants without
   the cases above (the existing serial = parallel equivalence tests and the full suite pass unchanged).
+
+### In-session code review (high) and security review (23 Dec 2026): 10 findings, all fixed with a failing test
+Each finding was reproduced by a test in `tests/test_hardening_code_review.py` that failed before its fix.
+- **F7 measured from the wrong day (1):** "behind" used the trained cutoff, which counts declared closed days as known,
+  so a branch with a declared closed weekday that stopped selling 40 days ago was still forecast. Now 14 **open** days
+  from the last day with **known sales** (usable, or set aside by the cleaning: a lasting drop still trades); declared
+  closures never count either way (a renovation is not a stopped branch).
+- **A stalled source was never flagged (2):** with the source's own `data_until` 40 days old, "behind" came out 0 and
+  the branch was forecast into the past. Now a source 14+ days behind the tenant's present is excluded with the
+  reason. The tenant's present (`data_checks.tenant_until`, set once per run on `BranchMeta.tenant_until`) is the
+  latest last-sold day over the branches, each capped at its source's `data_until` and at the day after the snapshot
+  was taken.
+- **One future-dated line made every unconfirmed branch `stale` (5):** the unconfirmed check now measures against
+  the same tenant's present, so a line dated after the snapshot was taken moves nothing.
+- **A lagging live source was treated as ended (6):** only a history import (`kind: "file"`) 14+ days behind has
+  ended; a live source that lags holds completeness back (run warning names it).
+- **Weekly closures crashed on an empty date (3)** (switch off): pandas' NaT is now empty; the per-version work stays
+  inside its `try`; a closure with an empty `declared_on` is kept, known only from its own date.
+- **A confirmed Ramadan record carried an estimated end (4):** a `confirmed` event now needs every date it spans
+  announced (Ramadan and its last ten nights also need 1 Shawwal); until then the expected record stays.
+- **Promotions read 0 where nothing is known (7)** (switch off): no contract declares promotions complete yet, so a
+  horizon day without one is unknown (NaN), never 0 (CLAUDE.md rule 6).
+- **Interval diagnostics left out every 0 forecast as closed (8):** with `day_status` or `method` present, only a
+  declared closure is `closed`; a 0 on a day that sold is a miss.
+- **The holdout guard took effect only once results were written (9):** opening now leaves a `.started` marker; a
+  failed run cannot try again.
+- **The calendar tool let a second tenant raise (10):** it returns `tenant_mismatch`, naming no other tenant's id.
+- **Numbers:** change only for the F7 and F10 cases above (stale branches and sources, lagging live sources);
+  numeric parity with 0.14.0 rerun after the fixes: synthetic 9-branch tenant 126/126 and demo tenant 42/42 points
+  identical, same served models and statuses (foundation off).
+- **Security review:** no high- or medium-severity vulnerability in the PR's 58 files (calendar tool scoping, the
+  spawn pool's pickled state, Chronos-3 batches within one tenant, cgroup parsing, file reads); its one hygiene note
+  (a research-only Rossmann figure in `docs/handoff/PROMOTIONS.md`) is fixed. Note for the assistant wiring:
+  `TOOL_SCHEMA` declares `branch_ids`, which the gateway reserves; pass the user's scoped branches as `allowed`.
 
 ### After the gate, at Mohamed's request (23 Dec 2026; nothing here is based on the holdout result)
 - **Observed Saudi 1447 month starts entered** in `data/calendars/sa_overrides.csv`, each with its official source

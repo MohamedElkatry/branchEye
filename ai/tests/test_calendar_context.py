@@ -140,20 +140,27 @@ def announced(monkeypatch, tmp_path):
 
 
 def test_an_origin_before_the_announcement_never_sees_the_confirmed_date(announced):
+    """Point in time to the minute. 1 Ramadan announced: the days show it confirmed at once, but the Ramadan record
+    stays expected until 1 Shawwal is announced too, since its end is still an estimate (code review, 23 Dec 2026)."""
     before = cc.calendar_context([_branch()], date(2027, 2, 6), date(2027, 2, 12), announced.replace(hour=18))
     assert [(e["start_date"], e["status"]) for e in _events(before, "ramadan")] == [("2027-02-08", "expected")]
     assert _day(before, date(2027, 2, 8))["hijri"]["day"] == 1
     after = cc.calendar_context([_branch()], date(2027, 2, 6), date(2027, 2, 12), announced.replace(hour=21))
-    r = {e["status"]: e for e in _events(after, "ramadan")}
-    assert r["expected"]["start_date"] == "2027-02-08"  # kept, never overwritten
-    assert r["confirmed"]["start_date"] == "2027-02-09" and r["confirmed"]["published_at"].startswith(
-        "2027-02-07T20:00"
-    )
-    assert r["expected"]["superseded_by"] == r["confirmed"]["event_id"]
+    assert [(e["start_date"], e["status"], e["superseded_by"]) for e in _events(after, "ramadan")] == [
+        ("2027-02-08", "expected", None)
+    ]
     assert (
         _day(after, date(2027, 2, 9))["hijri"]["day"] == 1
         and _day(after, date(2027, 2, 9))["hijri"]["status"] == "confirmed"
     )
+    with open(cal.OVERRIDES, "a") as f:  # 1 Shawwal 1448 announced on the evening of 29 Ramadan (test data)
+        f.write("shawwal,1448,2027-03-10,2027-03-09T20:00:00+03:00,test announcement\n")
+    later = cc.calendar_context([_branch()], date(2027, 2, 6), date(2027, 2, 12), datetime(2027, 3, 10, tzinfo=RIYADH))
+    r = {e["status"]: e for e in _events(later, "ramadan")}
+    assert r["expected"]["start_date"] == "2027-02-08"  # kept, never overwritten
+    assert r["confirmed"]["start_date"] == "2027-02-09" and r["confirmed"]["end_date"] == "2027-03-09"
+    assert r["confirmed"]["published_at"].startswith("2027-03-09T20:00")  # confirmed once its end was announced
+    assert r["expected"]["superseded_by"] == r["confirmed"]["event_id"]
 
 
 def test_an_expected_event_without_confirmation_is_normal_but_a_passed_one_is_flagged():
