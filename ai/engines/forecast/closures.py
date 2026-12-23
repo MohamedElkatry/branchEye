@@ -30,9 +30,14 @@ class Closure:
 
     day: date
     declared_on: date | None = None
+    # when a later declaration (an `open` exception, C-017) reopened the day: from then on it is not closed, while a
+    # backtest from before still sees the closure; None: never revoked (every production closure today)
+    revoked_on: date | None = None
 
     def known_by(self, as_of: date | None) -> bool:
-        return as_of is None or (self.declared_on or self.day) <= as_of
+        if as_of is None:
+            return self.revoked_on is None
+        return (self.declared_on or self.day) <= as_of and (self.revoked_on is None or as_of < self.revoked_on)
 
 
 @dataclass(frozen=True)

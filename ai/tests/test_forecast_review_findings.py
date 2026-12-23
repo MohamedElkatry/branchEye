@@ -94,6 +94,12 @@ def test_a_broken_torch_install_turns_the_foundation_models_off_visibly(snap, mo
             raise OSError("dlopen(libtorch_cpu.dylib): image not found")
         return real_import(name, *a, **k)
 
+    import sys
+    import types
+
+    # CI has no foundation extra: stub chronos and tirex2 so only the (broken) torch import decides
+    monkeypatch.setitem(sys.modules, "chronos", types.ModuleType("chronos"))
+    monkeypatch.setitem(sys.modules, "tirex2", types.ModuleType("tirex2"))
     monkeypatch.setattr(builtins, "__import__", broken_import)
     assert foundation.available() is False
     assert "OSError" in (foundation.unavailable_reason() or "")

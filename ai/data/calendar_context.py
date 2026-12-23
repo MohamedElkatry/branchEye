@@ -356,12 +356,12 @@ def custom_events_for(
             raise ValueError(f"custom event {e.event_id} belongs to another tenant")
         if e.created_at > as_of or e.updated_at > as_of:
             continue  # not known yet at as_of (a later version is skipped, an earlier one is kept)
-        if e.branch_ids is not None and profile.branch_id not in e.branch_ids:
-            continue
         if e.event_id not in latest or e.version > latest[e.event_id].version:
             latest[e.event_id] = e
     out = []
     for e in sorted(latest.values(), key=lambda e: (e.start_date, e.event_id)):
+        if e.branch_ids is not None and profile.branch_id not in e.branch_ids:
+            continue  # the latest known version decides where it applies: one that drops a branch removes it there
         if e.end_date < start or e.start_date > end:
             continue
         ev = _event(
@@ -549,7 +549,11 @@ def _day(
         is_open = True if closure is not None and closure.kind == "open" else None
         is_closed = True if closure is not None and closure.kind == "closed" else None
     iso = d.isocalendar()
-    active = [e["event_id"] for e in events if e["start_date"] <= d.isoformat() <= e["end_date"]]
+    active = [  # a cancelled event stays listed in `events`, never active on a day
+        e["event_id"]
+        for e in events
+        if e["status"] != "cancelled" and e["start_date"] <= d.isoformat() <= e["end_date"]
+    ]
     return {
         "date": d.isoformat(),
         "weekday": d.weekday(),

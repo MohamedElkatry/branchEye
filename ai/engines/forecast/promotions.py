@@ -132,8 +132,8 @@ def horizon_inputs(snapshot: Snapshot, points: list[Any]) -> tuple[pd.DataFrame 
         # complete only up to the snapshot's last day: no contract declares the promotions complete beyond it yet,
         # so a horizon day without a promotion is unknown, never 0 (CLAUDE.md rule 6; code review, 23 Dec 2026)
         inputs = daily_inputs(parsed, branch_id, min(days), max(days), as_of, snapshot.window[1], zone=zone)
-        if inputs is not None:
-            frames.append(inputs.assign(branch_id=branch_id))
+        if inputs is not None:  # only the requested days, not every day between the first and the last (PR #2)
+            frames.append(inputs.loc[inputs.index.isin(pd.to_datetime(sorted(set(days))))].assign(branch_id=branch_id))
     out = pd.concat(frames).rename_axis("date").reset_index() if frames else None
     active = 0 if out is None else int(out["promotion"].fillna(0).sum())
     warnings.append(f"promotions: {active} promotion days in the horizon (inputs only, no model uses them yet)")

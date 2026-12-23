@@ -3,20 +3,24 @@
 - Order comes from each engine's depends_on + optional_deps (a DAG, sorted with graphlib).
 - An engine is skipped if its data capability is missing, or a hard dependency did not complete.
 - One engine failing never stops the others; the failure is recorded in the run report.
-- Signals go to the Signal Store; results can be published to .NET.
+- Signals go to the Signal Store; results can be published to .NET. A publication that gets no answer or a 5xx is
+  retried with backoff; one that still fails is recorded (`unpublished`, outcome `partial`) and the run goes on: one
+  engine's undelivered result never stops the others (PR #2, 23 Dec 2026).
 Start with plain function calls in one process. Move to a queue only when runs get slow.
 """
 
 from __future__ import annotations
 
 import logging
+import time
 import traceback
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from graphlib import TopologicalSorter
 from typing import Literal
 from uuid import uuid4
 
-from clients.dotnet_client import DotNetClient
+from clients.dotnet_client import DotNetClient, DotNetError
 from connect.signal_store import SignalStore
 from data.snapshot import Snapshot
 from engines.base import Engine, EngineOutput, RunContext
@@ -33,14 +37,16 @@ class RunReport:
     warnings: dict[str, list[str]] = field(default_factory=dict)
     outputs: dict[str, EngineOutput] = field(default_factory=dict)
     quality_blocked: bool = False  # the data quality gate failed, so no engine ran
+    unpublished: dict[str, str] = field(default_factory=dict)  # engine -> why its result never reached .NET
 
     @property
     def outcome(self) -> Literal["completed", "partial", "failed"]:
-        """completed: no engine failed. partial: some failed, some completed. failed: gate blocked or none completed."""
+        """completed: no engine failed and every result was delivered. partial: an engine failed or a result was not
+        delivered, and some completed. failed: gate blocked or none completed."""
         statuses = self.status.values()
         if self.quality_blocked:
             return "failed"
-        if "failed" not in statuses:
+        if "failed" not in statuses and not self.unpublished:
             return "completed"
         return "partial" if "completed" in statuses else "failed"
 
@@ -52,17 +58,44 @@ class RunReport:
         return not self.quality_blocked and bool(statuses) and not statuses & {"failed", "completed"}
 
 
+PUBLISH_BACKOFF_S = (1.0, 2.0, 4.0)  # waits before each retry of a result that got no answer or a 5xx
+
+
 class UnknownEngine(ValueError):
     pass
 
 
 class Orchestrator:
     def __init__(
-        self, engines: list[Engine], signal_store: SignalStore | None = None, publisher: DotNetClient | None = None
+        self,
+        engines: list[Engine],
+        signal_store: SignalStore | None = None,
+        publisher: DotNetClient | None = None,
+        publish_backoff: tuple[float, ...] = PUBLISH_BACKOFF_S,
+        sleep: Callable[[float], object] = time.sleep,
     ):
+        self.publish_backoff, self._sleep = publish_backoff, sleep
         self.engines = {e.name: e for e in engines}
         self.signal_store = signal_store
         self.publisher = publisher
+
+    def _publish(self, kind: str, payload: dict) -> str | None:
+        """Post one result; retry no answer or a 5xx with backoff. None when delivered, else why it was not."""
+        assert self.publisher is not None
+        waits = (0.0, *self.publish_backoff)
+        for attempt, wait in enumerate(waits):
+            if wait:
+                self._sleep(wait)
+            try:
+                self.publisher.post_result(kind, payload)
+                return None
+            except DotNetError as exc:
+                if not exc.retryable or attempt == len(waits) - 1:
+                    return str(exc)
+                log.warning("result %s not published (attempt %d of %d): %s", kind, attempt + 1, len(waits), exc)
+            except Exception as exc:  # noqa: BLE001 (an unexpected publisher error: recorded, never raised)
+                return f"{type(exc).__name__}: {exc}"
+        return None  # pragma: no cover (the loop always returns)
 
     def plan(self, only: list[str] | None = None) -> list[str]:
         graph = {}
@@ -124,11 +157,15 @@ class Orchestrator:
                 if self.signal_store is not None:  # replace, even with no signals: stale findings must go
                     self.signal_store.replace(snapshot.tenant_id, name, snapshot.window, out.signals)
                 if publish and self.publisher and engine.result_kind and out.result is not None:
-                    self.publisher.post_result(engine.result_kind, out.result)
+                    error = self._publish(engine.result_kind, out.result)
+                    if error is not None:  # computed but not delivered: recorded, and the other engines go on
+                        log.error("engine %s: result %s not published: %s", name, engine.result_kind, error)
+                        report.unpublished[name] = f"{engine.result_kind}: {error}"
+                        note = f"{engine.result_kind} result not published: {error}"
+                        report.warnings[name] = [*report.warnings[name], note]
+                        continue
                     for kind, payload in out.extra_results:  # the main result is published: a failed extra is
-                        try:  # a warning on the run, never a failed engine
-                            self.publisher.post_result(kind, payload)
-                        except Exception as exc:  # noqa: BLE001
-                            log.warning("engine %s: extra result %s not published: %s", name, kind, exc)
-                            report.warnings[name] = [*report.warnings[name], f"{kind} result not published: {exc}"]
+                        if (error := self._publish(kind, payload)) is not None:  # a warning, never a failed engine
+                            log.warning("engine %s: extra result %s not published: %s", name, kind, error)
+                            report.warnings[name] = [*report.warnings[name], f"{kind} result not published: {error}"]
         return report

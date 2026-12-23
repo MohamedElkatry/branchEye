@@ -81,7 +81,8 @@ RUN EXTRAS=""; \
     && chown app /srv/.cache
 
 # Production never reaches Hugging Face: the weights above are all the foundation models may use.
-ENV HF_HUB_OFFLINE=1 \
+ENV BE_ENVIRONMENT=prod \
+    HF_HUB_OFFLINE=1 \
     TRANSFORMERS_OFFLINE=1 \
     HF_HUB_DISABLE_TELEMETRY=1
 USER 10001

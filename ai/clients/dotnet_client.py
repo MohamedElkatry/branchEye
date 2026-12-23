@@ -16,7 +16,16 @@ from contracts.data import DATASETS, Capabilities
 
 
 class DotNetError(RuntimeError):
-    pass
+    """A call to .NET that failed: an HTTP error, no answer (network failure, timeout) or a body that is not JSON."""
+
+    def __init__(self, message: str, status: int | None = None) -> None:
+        super().__init__(message)
+        self.status = status  # the HTTP status; None when no answer came back
+
+    @property
+    def retryable(self) -> bool:
+        """No answer or a server error (5xx) may succeed on a retry; a 4xx or a bad body will not."""
+        return self.status is None or self.status >= 500
 
 
 class DotNetClient:
@@ -30,6 +39,7 @@ class DotNetClient:
         tenant_id: str | None = None,
     ):
         # `http` lets tests inject FastAPI's TestClient (an httpx.Client) pointed at the mock.
+        self._owns_http = http is None
         self.http = http or httpx.Client(base_url=base_url, timeout=timeout)
         self.service_token = service_token
         self.page_size = page_size
@@ -46,20 +56,39 @@ class DotNetClient:
     def _get(
         self, path: str, params: dict[str, Any] | None = None, token: str | None = None, tenant_id: str | None = None
     ) -> Any:
-        r = self.http.get(
-            path,
-            params={k: v for k, v in (params or {}).items() if v is not None},
-            headers=self._headers(token, tenant_id),
-        )
-        if r.status_code >= 400:
-            raise DotNetError(f"GET {path} -> {r.status_code}: {r.text[:300]}")
-        return r.json()
+        params = {k: v for k, v in (params or {}).items() if v is not None}
+        return self._request("GET", path, params=params, headers=self._headers(token, tenant_id))
 
     def _post(self, path: str, body: Any, token: str | None = None, tenant_id: str | None = None) -> Any:
-        r = self.http.post(path, json=body, headers=self._headers(token, tenant_id))
+        return self._request("POST", path, json=body, headers=self._headers(token, tenant_id))
+
+    def _request(self, method: str, path: str, **kw: Any) -> Any:
+        """One call; a timeout, a network failure, an HTTP error or a body that is not JSON is a DotNetError."""
+        try:
+            r = (self.http.get if method == "GET" else self.http.post)(path, **kw)  # injected clients: get/post
+        except httpx.TimeoutException as exc:
+            raise DotNetError(f"{method} {path}: no answer in time ({type(exc).__name__})") from exc
+        except httpx.TransportError as exc:
+            raise DotNetError(f"{method} {path}: network failure ({type(exc).__name__}: {exc})") from exc
         if r.status_code >= 400:
-            raise DotNetError(f"POST {path} -> {r.status_code}: {r.text[:300]}")
-        return r.json()
+            raise DotNetError(f"{method} {path} -> {r.status_code}: {r.text[:300]}", status=r.status_code)
+        try:
+            return r.json()
+        except ValueError as exc:
+            raise DotNetError(
+                f"{method} {path} -> {r.status_code}: the body is not JSON", status=r.status_code
+            ) from exc
+
+    def close(self) -> None:
+        """Close the connection pool this client opened (an injected `http` belongs to its caller)."""
+        if self._owns_http:
+            self.http.close()
+
+    def __enter__(self) -> DotNetClient:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
 
     # ------------------------------------------------------------ data (service token)
     def capabilities(self) -> Capabilities:

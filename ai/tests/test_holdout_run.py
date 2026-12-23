@@ -38,9 +38,10 @@ def test_only_one_date_convention_may_fit_the_documented_period():
 
 
 def test_amounts_must_parse():
-    assert hr.parse_amounts(pd.Series(["25000", "Rp 30000", "-5000"])).tolist() == [25000.0, 30000.0, -5000.0]
-    with pytest.raises(hr.FormatDoubt):
-        hr.parse_amounts(pd.Series(["n/a"] * 10))
+    assert hr.parse_amounts(pd.Series(["25000", "(30000)", "-5000"])).tolist() == [25000.0, -30000.0, -5000.0]
+    for doubtful in (["Rp 30000"], ["n/a"] * 10):  # a currency sign or an unreadable value stops the run
+        with pytest.raises(hr.FormatDoubt):
+            hr.parse_amounts(pd.Series(doubtful))
 
 
 def test_a_synthetic_file_loads_into_daily_outlet_totals(tmp_path):

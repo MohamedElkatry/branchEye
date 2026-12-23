@@ -12,6 +12,7 @@ import pytest
 
 from engines.forecast import promotions as pr
 from engines.forecast import schedules as sc
+from engines.forecast.closures import BranchMeta
 
 UTC = timezone.utc
 
@@ -99,10 +100,13 @@ def test_one_off_closures_openings_and_cancellations():
         ]
     )
     out, warnings = sc.closures_from_tables(weekly, one_off, until=date(2026, 1, 31))
-    days = {c.day: c.declared_on for c in out["b1"]}
+    days = {c.day: c.declared_on for c in out["b1"] if c.revoked_on is None}  # in force today
     assert warnings == []
     assert days[date(2026, 1, 14)] == date(2026, 1, 5)  # the one-off, known from its declaration
-    assert date(2026, 1, 18) not in days  # the opening removes the scheduled Sunday closure
+    assert date(2026, 1, 18) not in days  # the opening reopens the scheduled Sunday closure...
+    meta = BranchMeta(closures=out["b1"])
+    assert meta.is_declared_closed(date(2026, 1, 18), as_of=date(2026, 1, 9))  # ...only from its declaration (10 Jan)
+    assert not meta.is_declared_closed(date(2026, 1, 18), as_of=date(2026, 1, 10))
     assert days[date(2026, 1, 25)] == date(2025, 12, 20)  # the weekly closure survives the cancelled one-off
 
 

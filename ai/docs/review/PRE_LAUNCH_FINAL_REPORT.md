@@ -51,7 +51,8 @@ nothing of it is in this PR. The evidence behind the decision:
 | Experiments 1–3 | done on Sandwich development window | `feat/...` `6a74484`, `docs/review/EXPERIMENTS_REPORT.md` |
 | 17 grouped Ramadan effects | code + SYNTHETIC tests only | `32fa68e` |
 | Independent review of the hardening branch | done: 7 findings, all fixed with failing tests first | `54c1c61` |
-| In-session `/code-review high` and security review (23 Dec) | code review: 10 findings, all confirmed and fixed with a failing test first; security review: no high or medium vulnerability, one hygiene note fixed | after `10c4de3` |
+| In-session `/code-review high` and security review (23 Dec) | code review: 10 findings, all confirmed and fixed with a failing test first; security review: no high or medium vulnerability, one hygiene note fixed | `b303152` |
+| PR #2 review (Graphify) and service hardening (23 Dec) | 12 review findings, all real, fixed with failing tests (none changes a production number; the holdout's amounts were checked: all plain decimals, the result stands); plus the CI fix, the dev key refused outside dev, publication retries, .NET client errors | the PR head |
 | New final holdout (decision 3) | **run once** (23 Dec 2026), with a protocol deviation (§4) | `1668224`, `a2547d5`, `9f1e51f`, `6e7d58b`, `c461769` |
 
 The 15 review findings (`FORECAST_ANY_POS_PLAN.md` §7, 22 Dec 2026): F1–F7, F9, F10, F12–F15 fixed; F8 fixed with
@@ -67,7 +68,8 @@ shares on those days. It is off (`BE_FORECAST_HOURLY=0`), nothing consumes it, a
 | 6a11cc9 (with the demo data linked) | 857 passed, 22 skipped, 0 failed, coverage 95.53% |
 | 54c1c61 (final engine code, demo data) | **867 passed, 22 skipped, 0 failed, coverage 95.65%** |
 | 7d5f780 (final; engine unchanged since 54c1c61) | **872 passed, 22 skipped, 0 failed, coverage 95.65%**; ruff, format, mypy, contract docs and bandit clean |
-| code-review fixes (23 Dec; the PR head) | **884 passed, 22 skipped, 0 failed, coverage 95.63%**; ruff, format and mypy clean; parity with 0.14.0 unchanged |
+| code-review fixes (23 Dec) | **884 passed, 22 skipped, 0 failed, coverage 95.63%**; ruff, format and mypy clean; parity with 0.14.0 unchanged |
+| PR #2 review fixes and service hardening (23 Dec; the PR head) | **903 passed, 22 skipped, 0 failed, coverage 95.72%**; ruff, format, mypy clean; the Sandwich development benchmark rerun on this code: all 3,360 rows identical to 0.14.0 at production defaults (points, bounds, served models); synthetic 126/126 and demo 42/42 identical |
 Ruff, ruff format and mypy clean at every commit; contract docs regenerated (`make contracts`) with C-015 and C-020.
 The 22 skips are the Rossmann and public-benchmark files deliberately kept out of test runs (Rossmann licence; the
 spent test windows). Every fix has a test that fails on the commit before it (red runs recorded in the CHANGELOG).

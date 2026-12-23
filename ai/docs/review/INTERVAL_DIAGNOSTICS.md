@@ -8,9 +8,9 @@ Status: 22 Dec 2026, branch `fix/pre-launch-hardening`. Diagnostics only: the in
 Per row: inside the 80% interval, above the upper bound, or below the lower bound; rows without an actual, without an
 interval, or on a declared closure are counted apart and never enter coverage. Per group (overall, horizon, weekday,
 branch, cohort, calendar segment, origin month): coverage with a 95% cluster-bootstrap interval (whole branches
-resampled; with fewer than 10 branches, blocks of a branch's origins 14 days apart), the two kinds of miss, width
+resampled; with fewer than 10 branches, blocks of a branch's rows by 14 target days), the two kinds of miss, width
 relative to the point, the point error of the rows **inside** their interval, the signed bias, and sample sizes
-(rows, branches, non-overlapping origin blocks). A verdict per group: `calibrated` (inside the agreed band 70%–90%),
+(rows, branches, blocks of 14 target days). A verdict per group: `calibrated` (inside the agreed band 70%–90%),
 `under_forecast` / `over_forecast` (misses at least twice as often on one side: the point is biased), `too_narrow`
 (misses on both sides), `too_wide`, `too_few_rows` (< 20).
 
@@ -29,7 +29,7 @@ median of the stores at that origin; every store was mature).
 | Jul–Oct origins | 1,372 | 0.84–0.89 per month | 4–10% | 2–10% | −1.5% to +5.8% | calibrated (near too wide) |
 | Nov 2012 origins | 532 | 0.664 (0.593–0.733) | **22.9%** | 10.7% | −3.5% | under_forecast |
 | Dec 2012 origins | 410 | 0.676 (0.620–0.734) | 20.2% | 12.2% | −1.7% | too_narrow |
-| store sandwich-2 | 207 | 0.647 (0.518–0.771) | 21.7% | 13.5% | −0.9% | too_narrow |
+| store sandwich-2 | 207 | 0.647 (0.544–0.765) | 21.7% | 13.5% | −0.9% | too_narrow |
 
 Horizons 1–14 and weekdays are all inside the band (lowest: horizon 13 at 0.713, Friday at 0.725).
 
@@ -41,7 +41,10 @@ Horizons 1–14 and weekdays are all inside the band (lowest: horizon 13 at 0.71
   models do not see holidays (`BE_FORECAST_CALENDAR=0`) and the interval's event keys only widen, they do not move
   the point. This is a point-forecast bias, not an interval-width problem.
 - **Missing or invalid data is not the cause** here: 24 rows without an actual, none on closures.
-- **One store in ten is too narrow** (sandwich-2, wide CI from only 8 origin blocks).
+- **One store in ten is too narrow** (sandwich-2, wide CI from only 10 blocks of 14 target days).
+- **Recomputed on 23 Dec 2026** after the PR #2 review: blocks of origins 14 days apart overlapped by 7 target days
+  with weekly origins, so blocks are now cut by target day. Only the single-store interval moved (sandwich-2 was
+  0.518–0.771); every interval over the ten stores resamples whole stores and is unchanged.
 
 ## What this does not justify
 No change to the interval algorithm on this evidence alone: one public dataset, one season, 12 non-overlapping origin

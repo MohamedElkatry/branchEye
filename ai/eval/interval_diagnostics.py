@@ -44,7 +44,7 @@ def markdown(table: pd.DataFrame) -> str:
     """A GitHub table without extra dependencies; empty cells for missing values."""
 
     def cell(v: object) -> str:
-        return "" if v is None or (isinstance(v, float) and np.isnan(v)) else str(v)
+        return "" if v is None or (isinstance(v, float) and np.isnan(v)) else str(v).replace("|", "\\|")
 
     head = "| " + " | ".join(table.columns) + " |"
     rule = "|" + "|".join("---" for _ in table.columns) + "|"
@@ -53,7 +53,7 @@ def markdown(table: pd.DataFrame) -> str:
 
 
 def report(tables: dict[str, pd.DataFrame], config: dict) -> str:
-    cols = ["group", "rows_scored", "branches", "origin_blocks", "coverage", "coverage_ci_low", "coverage_ci_high",
+    cols = ["group", "rows_scored", "branches", "blocks", "coverage", "coverage_ci_low", "coverage_ci_high",
             "above_upper", "below_lower", "median_rel_width", "bias_pct", "inside_wape_pct", "verdict"]  # fmt: skip
     parts = [
         f"## {config['dataset']} development run `{config['engine_key']}` (PUBLIC_BENCHMARK, dev window ending "

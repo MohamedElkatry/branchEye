@@ -64,7 +64,7 @@ a basis for a decision.
    coverage and width with the Phase 8 diagnostics), overall and per segment: Ramadan 1446 (1–29 Mar 2025 by Umm
    al-Qura), Eid al-Fitr (30 Mar–2 Apr 2025, covering Indonesia's 31 Mar), Eid al-Adha (6–8 Jun 2025), normal days.
    Segment dates are Umm al-Qura estimates, labelled as such.
-6. **Uncertainty:** cluster bootstrap over outlets (10 or more) or over non-overlapping origin blocks (fewer).
+6. **Uncertainty:** cluster bootstrap over outlets (10 or more) or over time blocks (fewer).
 7. **Evidence category:** PUBLIC_BENCHMARK, out of time for the engine (built without this data); for Chronos-3,
    whose training list ends on 15 Jan 2025 per the review, the first two weeks of January overlap that date: checked
    against the model's training-data note before the run and stated in the report.
@@ -111,6 +111,11 @@ once to the guard's results folder. Tested on synthetic files only (`tests/test_
 - **Consequence:** the files have now been read, and March was used as history for the April origins. Any later use
   of this dataset, its Ramadan included, is `CONTAMINATED_REUSE`. Ramadan evidence still needs another separately
   governed holdout or the first client's own data.
+- **Intervals recomputed (23 Dec 2026, PR #2 review; the same saved rows, no new run):** the time blocks were cut by
+  origin 14 days apart, which with weekly origins overlap by 7 target days. Cut by target day (12 windows pooled over
+  the outlets, 2,000 resamples): engine vs seasonal naive −9.3% (95% CI −14.6 to −4.1), Chronos-3 vs the engine
+  −9.9% (−14.0 to −6.0), interval coverage 0.819 (0.756 to 0.874). The point estimates and every conclusion are
+  unchanged.
 - **After the run (23 Dec 2026, at Mohamed's request, not because of the result):** the observed Saudi 1447 month
   starts were entered in the calendar table. They equal Umm al-Qura, so no forecast input changed, but the calendar
   version is part of the config hash: the final engine's key is `0.15.0-a99a0923-89e1c05e` (frozen and run:

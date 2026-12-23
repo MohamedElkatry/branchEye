@@ -60,7 +60,7 @@ jobs:
 
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 35  # 3.11 was cancelled at 20 minutes (PR #2)
     strategy:
       fail-fast: false
       matrix:
@@ -76,7 +76,7 @@ jobs:
       - run: uv sync --locked --extra dev --extra ml
       - name: pytest with coverage (gate 90%, D6)
         run: >-
-          uv run --frozen --no-sync pytest -o addopts="" -rs --timeout=300
+          uv run --frozen --no-sync pytest -o addopts="" -rs --timeout=300 --durations=25
           --cov=app --cov=contracts --cov=clients --cov=data --cov=engines --cov=connect --cov=agent
           --cov-report=term:skip-covered --cov-report=xml:coverage.xml --cov-fail-under=90
       - name: contracts docs are up to date
@@ -141,12 +141,14 @@ jobs:
           docker run --rm -v /var/run/docker.sock:/var/run/docker.sock "$TRIVY_IMAGE" image --quiet \
             --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 brancheye-ai:ci
       - name: smoke test (forecast completes and is published)
-        run: docker run --rm brancheye-ai:ci python -m scripts.container_smoke --in-container
+        run: docker run --rm -e BE_ENVIRONMENT=dev brancheye-ai:ci python -m scripts.container_smoke --in-container
       - name: negative smoke test (no ml -> health 503, run not completed)
-        run: docker run --rm brancheye-ai-noml:ci python -m scripts.container_smoke --in-container --expect not-ready
+        run: >-
+          docker run --rm -e BE_ENVIRONMENT=dev brancheye-ai-noml:ci
+          python -m scripts.container_smoke --in-container --expect not-ready
       - name: docker healthcheck reports healthy
         run: |
-          docker run -d --name hc brancheye-ai:ci
+          docker run -d --name hc -e BE_INTERNAL_API_KEY="$(openssl rand -hex 32)" brancheye-ai:ci  # production mode
           for _ in $(seq 1 40); do
             s=$(docker inspect -f '{{.State.Health.Status}}' hc)
             [ "$s" != starting ] && break

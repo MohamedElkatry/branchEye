@@ -96,13 +96,30 @@ def parse_dates(values: pd.Series) -> pd.Series:
     return fits[0][1]
 
 
+PLAIN_NUMBER = r"-?\d+(?:\.\d+)?"
+
+
 def parse_amounts(values: pd.Series) -> pd.Series:
+    """Plain numbers only (an optional minus, digits, one decimal point); an accounting negative "(500)" is -500.
+    Anything else (currency signs, thousands separators, decimal commas such as "Rp 1.500,00", empty or unreadable
+    values) stops the run: guessing the convention could misread amounts, and a silent zero would understate sales
+    (PR #2 review, 23 Dec 2026). The approved holdout's amounts were all plain numbers (checked on the saved file)."""
     if pd.api.types.is_numeric_dtype(values):
-        return values.astype(float)
-    cleaned = pd.to_numeric(values.astype(str).str.replace(r"[^\d.\-]", "", regex=True), errors="coerce")
-    if cleaned.isna().mean() > 0.001:
-        raise FormatDoubt("net sales do not parse as numbers")
-    return cleaned
+        out = values.astype(float)
+        if out.isna().any():
+            raise FormatDoubt(f"{int(out.isna().sum())} net sales are empty")
+        return out
+    text = values.astype(str).str.strip()
+    negative = text.str.fullmatch(rf"\(\s*{PLAIN_NUMBER}\s*\)")
+    text = text.str.replace(r"^\(\s*(.*?)\s*\)$", r"\1", regex=True)
+    plain = text.str.fullmatch(PLAIN_NUMBER)
+    if not plain.all():
+        raise FormatDoubt(
+            f"{int((~plain).sum())} net sales are not plain numbers (currency signs, thousands separators or decimal "
+            "commas?): the format cannot be told without looking"
+        )
+    out = text.astype(float)
+    return out.where(~negative, -out)
 
 
 def load(folder: Path) -> Any:

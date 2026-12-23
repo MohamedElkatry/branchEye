@@ -28,6 +28,40 @@ Changes to `.NET`-facing contracts are recorded separately in `docs/dotnet/CONTR
 - **Unchanged:** every other branch's points, intervals, selected model and scores on single-source tenants without
   the cases above (the existing serial = parallel equivalence tests and the full suite pass unchanged).
 
+### PR #2 review (Graphify, 12 findings) and service hardening (23 Dec 2026), each fixed with a failing test first
+Tests: `tests/test_pr2_review.py` (the review), `tests/test_service_hardening.py` (the service). No production
+forecast number changes: the Sandwich development benchmark rerun on this code matches 0.14.0 at production defaults
+row for row (3,360 rows: points, bounds, served models), and synthetic 126/126 and demo 42/42 are identical. Full
+suite 903 passed, 22 skipped, 0 failed (95.72%).
+- **The holdout result stands:** the review warned that amounts like "Rp 1.500,00" would be misread. All 53,820 net
+  sales in the approved holdout file are plain decimals (checked read-only on the saved file; the parser matches a
+  plain float conversion on every row), so the −9.3% / −9.9% results were computed on correct amounts.
+- **Calendar Context Service:** the latest known version of a custom event now decides where it applies (a version
+  that drops a branch removes it there); a cancelled event stays listed but is never active on its days.
+- **Weekly closures (switch off):** a date's one-offs apply in the order they were declared, never in row order; an
+  `open` exception reopens a scheduled closure only from its declaration (`Closure.revoked_on`), so a backtest from
+  before still sees it.
+- **Promotions (switch off):** inputs cover only the requested days, not every day between the first and the last.
+- **Holdout tools (eval):** amounts must be plain numbers (an accounting "(500)" is −500); anything else stops the run
+  instead of being misread or counted as 0. The single-run marker is created atomically before the verification
+  (an overlapping second call is refused; a failed verification leaves the run unused).
+- **Interval diagnostics:** a closure comes only from the declared status, never from a 0 forecast alone; bootstrap
+  blocks are cut by target day (blocks of origins 14 days apart overlapped by 7 days); a `|` in a group name no longer
+  breaks a table. Recomputed: Sandwich sandwich-2 0.647 (0.544–0.765, was 0.518–0.771), every ten-store interval
+  unchanged; holdout coverage 0.819 (0.756–0.874) and its comparisons (`docs/plans/NEW_HOLDOUT_PROPOSAL.md`).
+- **CI:** the foundation test stubs chronos and tirex2 so only the torch import decides (it failed on CI, which has
+  no foundation extra); the test job's limit is 35 minutes (3.11 was cancelled at 20) and lists the 25 slowest tests.
+- **The internal key:** the built-in dev key is refused unless `BE_ENVIRONMENT=dev`; the image sets
+  `BE_ENVIRONMENT=prod`, where the service does not start without a real key; keys are compared in constant time.
+  The CI container smoke tests run with `BE_ENVIRONMENT=dev`; the health check runs in production mode with a
+  random key.
+- **Publication:** a result that gets no answer or a 5xx from .NET is retried with backoff (1, 2, 4 s); one that still
+  fails is recorded (`RunReport.unpublished`, a warning, outcome `partial`) and the other engines go on, where one
+  failure used to stop the run.
+- **The .NET client:** a timeout, a network failure, an HTTP error or a body that is not JSON is a `DotNetError` with
+  its status (`retryable` for no answer or a 5xx); the client closes the connection pool it opened (the run and chat
+  endpoints use it as a context manager).
+
 ### In-session code review (high) and security review (23 Dec 2026): 10 findings, all fixed with a failing test
 Each finding was reproduced by a test in `tests/test_hardening_code_review.py` that failed before its fix.
 - **F7 measured from the wrong day (1):** "behind" used the trained cutoff, which counts declared closed days as known,

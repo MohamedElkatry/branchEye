@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -79,10 +80,17 @@ def open_holdout(final: bool, key: str, config: dict[str, Any] | None = None) ->
     if done.exists() or done.with_name(done.name + ".partial").exists():
         raise HoldoutRefused(f"the holdout has already been run for {key} ({done.name}); it runs once")
     started = done.with_name(done.name + ".started")
-    if started.exists():
+    started.parent.mkdir(parents=True, exist_ok=True)
+    try:  # created atomically BEFORE the slow verification: an overlapping second call is refused (PR #2 review)
+        fd = os.open(started, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    except FileExistsError:
         raise HoldoutRefused(f"the holdout was already opened for {key} ({started.name}); it runs once, even if that "
-                             "run failed")  # fmt: skip
-    verify_download(config)
-    started.parent.mkdir(parents=True, exist_ok=True)  # opened from here on (code review, 23 Dec 2026)
-    started.write_text(datetime.now(timezone.utc).isoformat() + "\n")
+                             "run failed") from None  # fmt: skip
+    with os.fdopen(fd, "w") as f:
+        f.write(datetime.now(timezone.utc).isoformat() + "\n")
+    try:
+        verify_download(config)
+    except HoldoutRefused:
+        started.unlink(missing_ok=True)  # wrong or missing files: no value was read, the single run stays unused
+        raise
     return folder(config)

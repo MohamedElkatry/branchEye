@@ -54,7 +54,9 @@ def test_rows_without_actual_interval_or_trading_are_counted_apart_never_in_cove
     r = _rows(branches=2, origins=3)
     r.loc[0:4, "actual"] = np.nan  # not known yet / missing / partial
     r.loc[5:9, ["lower", "upper"]] = np.nan  # the branch published no interval
-    r.loc[10:11, ["point", "lower", "upper"]] = 0.0  # declared closure
+    r["day_status"] = "expected_open"
+    r.loc[10:11, ["point", "lower", "upper"]] = 0.0
+    r.loc[10:11, "day_status"] = "declared_closed"  # a closure comes from the declared status, never from a 0 alone
     a = idg.diagnose(r)["all"].iloc[0]
     assert (a["rows_no_actual"], a["rows_no_interval"], a["rows_closed"]) == (5, 5, 2)
     assert a["rows_scored"] == len(r) - 12
@@ -73,11 +75,11 @@ def test_the_bootstrap_resamples_branches_or_origin_blocks_and_is_deterministic(
     many = idg.prepare(_rows(branches=12))
     few = idg.prepare(_rows(branches=3))
     assert idg._cluster_key(many[many["status"] == "scored"]).nunique() == 12  # whole branches
-    assert idg._cluster_key(few[few["status"] == "scored"]).nunique() == 3 * 5  # 10 weekly origins -> 5 blocks each
+    assert idg._cluster_key(few[few["status"] == "scored"]).nunique() == 3 * 6  # 77 target days: 6 blocks of 14
     s = many[many["status"] == "scored"]
     assert idg.coverage_interval(s) == idg.coverage_interval(s)  # fixed seed
     one = s[s["branch_id"] == "b00"]
-    assert idg.coverage_interval(one[one["origin_block"] == 0]) is None  # one cluster: no interval claimed
+    assert idg.coverage_interval(one[one["block"] == 0]) is None  # one cluster: no interval claimed
 
 
 def test_live_accuracy_rows_can_be_diagnosed_directly():

@@ -24,7 +24,7 @@ from __future__ import annotations
 import os
 from collections.abc import Mapping
 from dataclasses import replace
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import pandas as pd
@@ -115,7 +115,7 @@ def closures_from_tables(
     name; UTC when unknown)."""
     zones = zones or {}
     warnings: list[str] = []
-    out: dict[str, set[tuple[date, date | None]]] = {}
+    out: dict[str, set[tuple[date, date | None, date | None]]] = {}  # day, declared on, revoked on
     versions: dict[str, list[tuple[datetime, date, date, set[int]]]] = {}
     if schedules is not None and len(schedules):
         if missing := [c for c in SCHEDULE_COLUMNS if c not in schedules.columns]:
@@ -146,13 +146,14 @@ def closures_from_tables(
             if covering:
                 published, _, _, closed = max(covering, key=lambda v: v[0])
                 if d.weekday() in closed:
-                    out.setdefault(branch, set()).add((d, _local_date(published, zones.get(branch))))
+                    out.setdefault(branch, set()).add((d, _local_date(published, zones.get(branch)), None))
             d += timedelta(days=1)
     if closures is not None and len(closures):
         if missing := [c for c in CLOSURE_COLUMNS if c not in closures.columns]:
             warnings.append(f"closures ignored: missing columns {missing}")
         else:
             latest = closures.sort_values("version").groupby(["branch_id", "closure_id"], sort=True).tail(1)
+            one_offs: dict[tuple[str, date], list[tuple[datetime, int, str, str, date | None]]] = {}
             for row in latest.itertuples(index=False):
                 try:
                     day, declared = _day(row.date), _instant(getattr(row, "declared_on", None))
@@ -164,12 +165,24 @@ def closures_from_tables(
                     continue
                 if row.status == "cancelled":
                     continue  # a cancelled one-off adds nothing (and never removes the weekly schedule's closure)
-                dates = out.setdefault(str(row.branch_id), set())
-                if row.kind == "open":  # a temporary opening on a scheduled closed day
-                    for item in [x for x in dates if x[0] == day]:
+                branch = str(row.branch_id)
+                local = _local_date(declared, zones.get(branch)) if declared else None
+                when = declared or datetime.combine(day, time.min, tzinfo=timezone.utc)  # no declared_on: its day
+                one_offs.setdefault((branch, day), []).append((when, int(row.version), str(row.closure_id), row.kind,
+                                                               local))  # fmt: skip
+            # one date's one-offs in the order they were declared (ties: version, closure_id), never in row order: a
+            # closed one adds a closure known from its declaration; an open one revokes the closures known so far
+            # from its declaration on, so a backtest from before still sees them (PR #2 review, 23 Dec 2026)
+            for (branch, day), entries in sorted(one_offs.items()):
+                dates = out.setdefault(branch, set())
+                for _, _, _, kind, local in sorted(entries, key=lambda x: x[:3]):
+                    if kind == "closed":
+                        dates.add((day, local, None))
+                        continue
+                    for item in [x for x in dates if x[0] == day and x[2] is None]:
                         dates.discard(item)
-                    continue
-                dates.add((day, _local_date(declared, zones.get(str(row.branch_id))) if declared else None))
+                        dates.add((day, item[1], local or day))
     return {
-        b: tuple(Closure(d, declared_on=k) for d, k in sorted(v, key=lambda x: x[0])) for b, v in out.items()
+        b: tuple(Closure(d, declared_on=k, revoked_on=r) for d, k, r in sorted(v, key=lambda x: (x[0], str(x[1]))))
+        for b, v in out.items()
     }, warnings

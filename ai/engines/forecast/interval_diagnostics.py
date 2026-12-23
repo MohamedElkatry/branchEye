@@ -15,11 +15,12 @@ Each row gets a status, and only `scored` rows enter the coverage figures:
 
 Per group (overall, horizon, weekday, branch, cohort, segment, origin month) the summary reports: coverage against the
 nominal level, the two kinds of miss apart, width (absolute and relative to the point), the point error of the rows
-INSIDE their interval, the signed bias, and sample sizes (rows, branches, origins, non-overlapping origin blocks).
+INSIDE their interval, the signed bias, and sample sizes (rows, branches, origins, blocks of 14 target days).
 
 Uncertainty: a cluster bootstrap of coverage. Rows of one branch are correlated (overlapping 14-day windows from weekly
 origins, shared level shifts), so whole branches are resampled when there are at least MIN_CLUSTERS of them; with fewer
-branches, blocks of one branch's origins HORIZON days apart (non-overlapping windows) are resampled instead. The
+branches, blocks of one branch's rows by TARGET day, HORIZON days each, are resampled instead: every target day is
+in exactly one block (blocks of origins overlapped by 7 days with weekly origins: PR #2 review, 23 Dec 2026). The
 interval is a percentile interval at 95%. Row-level intervals would assume independent rows, which these are not.
 
 Verdicts per group (`verdict`): too_few_rows, calibrated, under_forecast (misses mostly above the upper bound: the
@@ -65,8 +66,8 @@ def prepare(rows: pd.DataFrame) -> pd.DataFrame:
         closed = r["day_status"] == "declared_closed"
     elif "method" in r.columns:
         closed = r["method"].isin(["declared_closure", "declared_closed_weekday"])
-    else:  # benchmark rows carry neither: 0 with 0 bounds is what the closure rule publishes
-        closed = (r["point"] == 0) & (r["lower"].fillna(0) == 0) & (r["upper"].fillna(0) == 0)
+    else:  # no metadata: a closure is never inferred from a 0 forecast (a 0 on a day that sold is a miss; PR #2)
+        closed = pd.Series(False, index=r.index)
     r["status"] = np.select(
         [r["actual"].isna(), closed, r["lower"].isna() | r["upper"].isna()],
         ["no_actual", "closed", "no_interval"],
@@ -81,14 +82,14 @@ def prepare(rows: pd.DataFrame) -> pd.DataFrame:
     r["error"] = (r["point"] - r["actual"]).where(scored)
     r["weekday"] = r["date"].dt.day_name()
     r["period"] = r["origin"].dt.strftime("%Y-%m")
-    r["origin_block"] = ((r["origin"] - r["origin"].min()).dt.days // HORIZON).astype("Int64")
+    r["block"] = ((r["date"] - r["date"].min()).dt.days // HORIZON).astype("Int64")  # by target day
     return r
 
 
 def _cluster_key(scored: pd.DataFrame) -> pd.Series:
     if scored["branch_id"].nunique() >= MIN_CLUSTERS:
         return scored["branch_id"].astype(str)
-    return scored["branch_id"].astype(str) + "|" + scored["origin_block"].astype(str)
+    return scored["branch_id"].astype(str) + "|" + scored["block"].astype(str)
 
 
 def coverage_interval(scored: pd.DataFrame, seed: int = SEED, n: int = BOOTSTRAP) -> tuple[float, float] | None:
@@ -120,7 +121,7 @@ def _summary(g: pd.DataFrame) -> dict[str, object]:
         **{f"rows_{k}": int((g["status"] == k).sum()) for k in STATUSES},
         "branches": int(s["branch_id"].nunique()),
         "origins": int(s["origin"].nunique()),
-        "origin_blocks": int(s["origin_block"].nunique()),
+        "blocks": int(s["block"].nunique()),
     }
     if n == 0:
         return out
@@ -188,8 +189,8 @@ def explain(tables: dict[str, pd.DataFrame]) -> list[str]:
     lines = [
         f"overall: {overall.get('verdict', 'too_few_rows')} (coverage {overall.get('coverage')} against {LEVEL}, "
         f"95% CI {overall.get('coverage_ci_low')}..{overall.get('coverage_ci_high')}, "
-        f"{overall.get('rows_scored')} rows, {overall.get('branches')} branches, {overall.get('origin_blocks')} "
-        f"non-overlapping origin blocks; above upper {overall.get('above_upper')}, below lower "
+        f"{overall.get('rows_scored')} rows, {overall.get('branches')} branches, {overall.get('blocks')} "
+        f"blocks of 14 target days; above upper {overall.get('above_upper')}, below lower "
         f"{overall.get('below_lower')})"
     ]
     for name, table in tables.items():
