@@ -8,7 +8,7 @@ class FakeDotNet:
     def __init__(self):
         self.calls = []
 
-    def call_tool(self, method, endpoint, args, user_token, tenant_id=None):
+    def call_tool(self, method, endpoint, args, user_token, tenant_id=None, timeout=None):
         self.calls.append((method, endpoint, args, user_token))
         self.tenants = [*getattr(self, "tenants", []), tenant_id]
         return {"net_sales": 1000.0}

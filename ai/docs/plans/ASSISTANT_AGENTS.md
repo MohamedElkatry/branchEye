@@ -1,7 +1,9 @@
 # Plan: BranchEye AI Assistant (orchestrator + specialists, evidence, reliability)
 
-Status: **Phase 0 approved by Mohamed on 23 Dec 2026, with conditions (§0).** Phase 0 itself: `ASSISTANT_PHASE_0.md`.
-Later phases start only after Mohamed's review of Phase 0. Local Qwen eval: **pending, runs tonight** (§2.1).
+Status: **Phase 0 approved by Mohamed on 23 Dec 2026, with conditions (§0); Phase 0 done (`ASSISTANT_PHASE_0.md`).
+Phase 1 approved the same day ("continue Phase 1"): code done, every code gate green, report
+`docs/review/ASSISTANT_PHASE_1.md`; its eval gates wait for the local model.** Each later phase starts after Mohamed's
+review of the one before. Local Qwen eval: **pending, runs tonight** (§2.1).
 Worktree `../brancheye-ai-assistant`, local branch `feat/assistant-agents`, from `ai/main` at `b14d8d3`. No push, no
 merge. Decision record: `docs/adr/0003-assistant-orchestrator-and-specialists.md`.
 
@@ -58,19 +60,14 @@ Brief claims, re-checked one by one:
 
 Two pulls of the 13 GB model failed (network drop at 73% on 22 Dec 23:59; lid-closed sleep on battery on 23 Dec
 02:12) and Ollama restarted from zero each time (no per-part progress saved). A resumable retry was stopped on
-Mohamed's request on 23 Dec and every partial file was deleted. He pulls the model tonight. From `ai/` in this
-worktree, venv active:
+Mohamed's request on 23 Dec and every partial file was deleted. He pulls the model tonight.
 
-```bash
-caffeinate -ims ollama pull hf.co/unsloth/Qwen3.8-27B-GGUF:UD-Q3_K_XL     # lid open, on AC
-pkill -f "ollama serve"; OLLAMA_CONTEXT_LENGTH=16384 ollama serve > /tmp/ollama.log 2>&1 &   # G8
-python -m eval.agent_eval --out /tmp/be-eval
-grep -c "truncating input prompt" /tmp/ollama.log; grep -m1 "n_ctx_slot" /tmp/ollama.log; ollama ps
-```
-
-Record pass count and per-check rates, median/max seconds, tokens, model id + digest, Ollama version, `ollama ps`,
-truncation count. This is the **pre-change** single-agent baseline on the old 12 cases; the comparison baseline for
-the multi-agent decision is the improved single agent on the frozen golden set (§6.2).
+Since Phase 1 is committed on this branch, tonight has **two runs** (exact commands: `docs/review/ASSISTANT_PHASE_1.md`
+§5): (1) the **pre-change baseline**, the Phase 0 code at `e4fab50` in a temporary worktree, with the old 12 cases and
+its own scorer; (2) the **Phase 1 code** on golden set v1 (and the old cases), after `python -m scripts.check_llm_context`.
+Both under `OLLAMA_CONTEXT_LENGTH=16384` (G8). Record pass count and per-check rates, median/p95 seconds, tokens, model
+id + digest, Ollama version, `ollama ps`, truncation count. The comparison baseline for the multi-agent decision is the
+improved single agent on the frozen golden set (§6.2).
 
 ## 3. What exists vs what is only documented
 
@@ -78,16 +75,19 @@ the multi-agent decision is the improved single agent on the frozen golden set (
 |---|---|---|
 | `get_kpis`, `compare_periods`, `get_branch_ranking`, `get_sales_breakdown` | .NET `/ai/tools/*` (official metrics) | **Documented only.** Not in `mock_dotnet`; only the eval's in-memory fake serves them. .NET due 2 Apr 2027 |
 | `get_forecast` | forecast engine → `/ai/results/forecasts` | **Real** (engine 0.14.0); the mock returns whole stored payloads |
-| `get_alerts`, `get_product_matrix`, `get_insights` | anomaly, product_performance, insight builder | **Real** (M3) |
+| `get_insights` | `connect/insight_builder.py` → `insights` | **Real** (M3): the one channel for anomaly and product findings |
+| `get_alerts`, `get_product_matrix` | anomaly and product_performance engines | **Never published** (corrected 23 Dec, Phase 1; this table first said "Real"): both engines return signals only, so `/ai/results/alerts` and `/ai/results/products` are never written. Hidden |
 | `get_root_causes`, `get_inventory_status`, `get_staffing_plan` | `PlannedEngine` | **Never published** → always empty |
 | `get_waste_summary` | `/ai/results/waste` | **No engine publishes `waste`** → always empty |
 | `investigate` | `POST /ai/workflows/investigate` | **No endpoint on either side** |
 | `create_purchase_request_draft` | .NET `/purchase-requests/drafts` | **Documented only**, not in mock |
 | `get_calendar_context` (new) | forecast track's Calendar Context Service | **Built on the forecast branch (Task 16), unmerged**; not wired here (§6.4) |
 
-Not built: deadline, evidence ledger, answer verification, context builder, router, orchestrator, specialists,
-action policy, observability, SSE, model registry, golden set, benchmark. The frontend reaches the assistant only
-through the chat gateway (23 Apr), so everything before that is **Mock Integration Ready** at most (§6.1).
+So **2 of the 14 tools (forecast, insights) have real data**, and only through the mock. Not built at `b14d8d3`:
+deadline, evidence ledger, answer verification, context builder, router, orchestrator, specialists, action policy,
+observability, SSE, model registry, golden set, benchmark (Phase 1 built the deadline, traces and a golden-set
+draft). The frontend reaches the assistant only through the chat gateway (23 Apr), so everything before that is
+**Mock Integration Ready** at most (§6.1).
 
 ## 4. Gaps by severity (each reproduced; evidence in `docs/review/evidence/assistant-phase-0/`)
 
@@ -108,7 +108,7 @@ through the chat gateway (23 Apr), so everything before that is **Mock Integrati
 
 | # | Gap | Evidence |
 |---|---|---|
-| G9 | 6 tools have no backend (§3); empty results invite "0" answers | §3 |
+| G9 | 7 tools have no published data behind them (§3; `alerts` and `products` found in Phase 1); empty results invite "none" or "0" answers when findings exist | §3 |
 | G10 | Page context not checked against scope (out-of-scope `branch_id: "8"` reached the system prompt); free-text `screen`/`period` enter the system prompt (JSON-escaped) | `gateway.txt` |
 | G11 | No guard on external providers (`BE_LLM_PROVIDER=anthropic` + key); CLAUDE.md requires a PDPL review first | `llm_client.py` `get_llm` |
 | G12 | Draft action: no explicit-intent check, no idempotency key, no per-turn cap; a later LLM failure answers "unavailable" after the draft exists → retries duplicate drafts | `loop.py`, `catalog.py` |
@@ -192,8 +192,8 @@ code path (the gateway refuses any `ToolSpec.kind` other than `read`/`draft`; a 
 
 | Phase | Scope | Gate |
 |---|---|---|
-| **0 Baseline + plan** | `ASSISTANT_PHASE_0.md` | its acceptance list; **stop for Mohamed's review** |
-| **1 P0 fixes + traces** | TurnBudget + real cancellation; safe error codes; output scope check; per-tool shaping + size cap + result statuses; forecast tool ≤ `HORIZON_DAYS`, target, label, AOV no interval; runtime context pinned in the runtime + readiness check (G8); tool availability flags; page ∩ scope; tool-call caps; `BE_LLM_ALLOW_EXTERNAL=false`; request traces (§5.4); stricter scorer; golden set v1 started (§6.2). Each finding first reproduced by a failing test (CLAUDE.md rule 3) | suite green, coverage ≥ 90%, eval: security 100%, no leak, zero prompt truncation, p95 recorded |
+| **0 Baseline + plan** ✅ | `ASSISTANT_PHASE_0.md` (done 23 Dec, `e4fab50`; A8 eval open) | its acceptance list; **stop for Mohamed's review** |
+| **1 P0 fixes + traces** ✅ code | TurnBudget + per-call time limits; safe error codes; output scope check; per-tool shaping + size cap + result statuses; forecast tool ≤ `HORIZON_DAYS`, target, label, AOV no interval; runtime context pinned in the runtime + a context check (script and eval pre-check; not in `/internal/health`, one long prefill per check) (G8); tool availability flags; page ∩ scope; tool-call caps and repeated-call reuse; read retry once, drafts never; `BE_LLM_ALLOW_EXTERNAL=false`; request traces (§5.4); stricter scorer; golden set v1 started (§6.2). Each finding first reproduced by a failing test (CLAUDE.md rule 3). Report: `docs/review/ASSISTANT_PHASE_1.md` | suite green, coverage ≥ 90% ✅; eval: security 100%, no leak, zero prompt truncation, p95 recorded (**tonight**) |
 | **2 Evidence** | ledger, placeholders, renderer, verifier, Observed/Inferred/Unknown, `evidence_refs` | 100% golden KPI exact, ≥ 95% claims traceable |
 | **3 Context Builder** | page check, business date and branch profile through `calendar_context.v1` (stub with the exact interface until the forecast branch merges), freshness, history-not-evidence; **golden set v1 frozen and the single-agent baseline run on it** | tests; frozen set hash recorded |
 | **4 Orchestrator + specialists** | router tiers, orchestrator (code), 3 specialists, synthesis; multi-agent behind `BE_ASSISTANT_MULTI_AGENT` (off) | routing ≥ 90%, language ≥ 90%; **multi-agent beats the single-agent baseline (§6.2)** or stays off |

@@ -103,7 +103,7 @@ def test_tool_calls_carry_the_users_tenant():
     from contracts.tools import ToolCall, UserContext
 
     class Fake:
-        def call_tool(self, method, endpoint, args, user_token, tenant_id=None):
+        def call_tool(self, method, endpoint, args, user_token, tenant_id=None, timeout=None):
             self.tenant = tenant_id
             return {}
 

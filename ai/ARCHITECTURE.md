@@ -151,11 +151,12 @@ message ─► .NET /assistant/chat (JWT → UserContext) ─► AI /internal/ch
         ─► LLM يشرح (من غير حسابات) ─► JSON reply (الـ SSE لسه)
 ```
 
-- **Agent واحد:** loop واحد، max 6 tool rounds، 14 tool في `agent/tools/catalog.py`. الـ LLM بيشوف بس الـ tools المسموحة لدور المستخدم.
+- **Agent واحد:** loop واحد، max 6 tool rounds، 14 tool في `agent/tools/catalog.py`. الـ LLM بيشوف بس الـ tools المسموحة لدور المستخدم واللي ليها backend (`BE_ASSISTANT_TOOLS`؛ root causes وinventory وlabour وwaste وinvestigate وalerts وproducts مستخبيين لحد ما يبقى ليهم data منشورة: الـ anomaly والـ product performance بيطلعوا signals بس، ونتايجهم بتوصل عن طريق insights).
+- **Phase 1 (23 Dec 2026، `docs/review/ASSISTANT_PHASE_1.md`):** turn واحد = 45 s، وكل LLM call أو .NET call بياخد الوقت الباقي بس؛ أخطاء الـ .NET بتوصل للـ LLM كـ code ثابت من غير النص الأصلي؛ نتيجة الـ tool نفسها بتتراجع على الـ tenant والفروع (طبقة تانية بعد C-034)، والـ forecast بيتقصّ على فروع المستخدم وآخر run والـ horizon (≤ 14) وحجم صغير؛ max 4 tool calls في الـ round و8 في الـ turn، ونفس الـ call بيروح الـ .NET مرة واحدة؛ trace لكل request.
 - **Guardrails:** tenant/branch من الـ context بس، مفيش SQL حر، write actions = Draft بس، نتايج الـ tools = data مش instructions.
 - **Guardrails (Gateway):** كل argument بيتراجع على الـ JSON schema بتاع الـ tool (types, enums, ranges, formats)؛ أي argument مش معرّف بيتشال؛ `tenant_id`/`branch_ids` محجوزين وبييجوا من الـ session بس؛ مستخدم من غير فروع = رفض. الـ history اللي جاية من الـ client بيتاخد منها user/assistant text بس.
-- **LLM provider:** ورا `clients/llm_client.py`. الـ default موديل self-hosted (Qwen3.8-27B على Ollama / llama.cpp / vLLM، `clients/local_llm.py`). الـ Anthropic adapter اختياري ومقفول (PDPL review الأول). أي فشل من الـ provider بيرجع رسالة ثابتة مش 500.
-- **الـ gaps المعروفة** (G1–G19، منها 8 P0): مفيش deadline للـ turn، مفيش scope check على النتيجة، نتايج أكبر من الـ context، أخطاء الـ .NET مش آمنة، وغيرهم. التفاصيل في `docs/plans/ASSISTANT_AGENTS.md` §4.
+- **LLM provider:** ورا `clients/llm_client.py`. الـ default موديل self-hosted (Qwen3.8-27B على Ollama / llama.cpp / vLLM، `clients/local_llm.py`). أي provider برّه البنية بتاعتنا (زي Anthropic) مقفول إلا لو `BE_LLM_ALLOW_EXTERNAL=true` (PDPL review الأول). الـ context بيتظبط في الـ runtime (`OLLAMA_CONTEXT_LENGTH=16384`) و`python -m scripts.check_llm_context` بيتأكد. أي فشل من الـ provider بيرجع رسالة ثابتة مش 500.
+- **لسه مفتوح** (`docs/plans/ASSISTANT_AGENTS.md` §4): الـ evidence ledger والتحقق من الأرقام في الإجابة (Phase 2)، التاريخ والفرع (Phase 3)، الـ drafts (Phase 5).
 
 ### المعتمد (ADR-0003، 23 Dec 2026؛ الخطة `docs/plans/ASSISTANT_AGENTS.md`)
 
