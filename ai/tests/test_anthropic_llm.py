@@ -152,7 +152,7 @@ def test_tool_loop_replays_thinking_blocks_unchanged():
     second = msgs.requests[1]["messages"]
     assert second[1] == {"role": "assistant", "content": [thinking, tool_use]}
     assert second[2]["content"][0]["tool_use_id"] == "tu1"
-    assert json.loads(second[2]["content"][0]["content"])["data"]["net_sales"] == 1000.0
+    assert json.loads(second[2]["content"][0]["content"])["data"]["net_sales"] == "1000.0 {{ev:1}}"  # G7 tag
 
 
 def test_gateway_denial_goes_back_as_tool_error():

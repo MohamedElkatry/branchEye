@@ -70,6 +70,8 @@ for alerts, products, insights.
 
 ## 5. Tonight: two eval runs (model needed)
 
+*Superseded the same day by `ASSISTANT_PHASE_2.md` §5 (this branch now includes Phase 2).*
+
 From `ai/`, after `caffeinate -ims ollama pull hf.co/unsloth/Qwen3.8-27B-GGUF:UD-Q3_K_XL` (lid open, on AC) and
 `pkill -f "ollama serve"; OLLAMA_CONTEXT_LENGTH=16384 ollama serve > /tmp/ollama.log 2>&1 &`:
 

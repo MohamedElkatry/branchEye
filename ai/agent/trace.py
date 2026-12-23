@@ -31,6 +31,10 @@ class TurnTrace:
     llm_calls: list[dict[str, Any]] = field(default_factory=list)
     tool_calls: list[dict[str, Any]] = field(default_factory=list)
     error_codes: list[str] = field(default_factory=list)
+    numbers_rendered: int = 0  # written by code from the model's evidence tags
+    numbers_retyped: int = 0  # typed by the model, matched a field, rewritten from it
+    numbers_removed: int = 0  # no source: their sentences were removed
+    segments_removed: int = 0
     outcome: str = ""
     total_ms: int = 0
 
