@@ -400,3 +400,106 @@ def test_a_hostile_name_or_code_cannot_smuggle_an_amount():
         assert v.text == "", text
     ok = verify("Olaya 7 is open.", led, lang="en", question="q", args=[], branch_ids=["3"], names=hostile)
     assert ok.text == "Olaya 7 is open."
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("On 2023-06-30, net sales were 182,450.", "On 2023-06-30, net sales were 182,450."),
+        ("Orders were 1234, on 30 June 2023, in branch 3.", "Orders were 1,234, on 30 June 2023, in branch 3."),
+        (
+            "Sales in June 2023, were 182,450, with 1,234 orders.",
+            "Sales in June 2023, were 182,450, with 1,234 orders.",
+        ),
+        ("On 2023-06-29, net sales were 182,450.", ""),  # a date nobody gave
+        ("On 2023-06-30, net sales were 999,999, up again.", ""),
+    ],
+)
+def test_a_comma_after_a_date_or_number_is_punctuation(text, expected):
+    """Found 23 Dec 2026: "2023-06-30," read as the number "30,", so any sentence opening with a date was deleted."""
+    ledger = EvidenceLedger()
+    row = {"branch_id": "3", "date": "2023-06-30", "net_sales": 182450.0, "orders": 1234}
+    ledger.add("get_kpis", {"currency": "USD", "branches": [row]})
+    v = verify(text, ledger, lang="en", question="sales?", args=[], branch_ids=["3"])
+    assert v.text == expected
+
+
+def _two_branches(text, lang="en"):
+    """Branches 3 and 5, June 2023 (1 and 30 June are the known dates)."""
+    ledger = EvidenceLedger()
+    rows = [
+        {"branch_id": "3", "net_sales": 182450.0, "orders": 1234},
+        {"branch_id": "5", "net_sales": 95120.5, "orders": 810},
+    ]
+    ledger.add("get_kpis", {"currency": "SAR", "period": "2023-06-01..2023-06-30", "branches": rows})
+    return verify(text, ledger, lang=lang, question="sales?", args=[], branch_ids=["3", "5"])
+
+
+@pytest.mark.parametrize(
+    "text, lang",
+    [
+        ("Branches 3 and 5 are the ones you can see.", "en"),
+        ("For branches 3, 5: sales were 182,450 and 95,120.5.", "en"),
+        ("Branch-3 sold SAR 182,450.", "en"),
+        ("Between 1 and 30 June 2023, branch 3 sold SAR 182,450.", "en"),
+        ("June 1 to 30, 2023: SAR 182,450.", "en"),
+        ("In the period 1-30 June 2023, sales were SAR 182,450.", "en"),
+        ("| Branch | Net sales |\n|---|---|\n| 3 | 182,450 |\n| 5 | 95,120.5 |", "en"),
+        ("| # | Branch | Net sales |\n|---|---|---|\n| 1 | 3 | 182,450 |\n| 2 | **5** | 95,120.5 |", "en"),
+        ("الفرعان 3 و5 هما المتاحان لك.", "ar"),
+        ("من 1 إلى 30 يونيو 2023، بلغت المبيعات 182,450 ريال.", "ar"),
+        ("| الفرع | المبيعات |\n|---|---|\n| 3 | 182,450 |", "ar"),
+    ],
+)
+def test_natural_lists_ranges_and_tables_are_kept(text, lang):
+    """Found 23 Dec 2026: correct answers written like this were deleted, because the bare 3, 5 or 1 had no context."""
+    v = _two_branches(text, lang)
+    assert v.segments_removed == 0 and v.text == text
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Branches 3 and 8 sold well.",  # 8 is not the user's
+        "Branches 3 and 5 and 45 sold well.",
+        "Branch 3 and 5 orders were late.",  # one branch, then a number nobody gave
+        "Between 1 and 29 June 2023, sales were SAR 182,450.",
+        "From 2 to 30 June 2023, sales were SAR 182,450.",
+        "June 1 to 30, 2022: SAR 182,450.",
+    ],
+)
+def test_lists_and_ranges_with_an_unknown_number_are_removed(text):
+    assert _two_branches(text).text == ""
+
+
+@pytest.mark.parametrize(
+    "header, row",
+    [
+        ("| City | Branches |", "| Riyadh | 3 |"),  # a count of branches, not a branch
+        ("| Branch | Net sales |", "| 8 | 182,450 |"),
+        ("| Net sales | Branch |", "| 3 | 5 |"),
+        ("| Rank | Branch |", "| 2 | 3 |"),  # the first row is not in place 2
+        ("| Branch | Net sales |", "| 3 | 999,999 |"),
+    ],
+)
+def test_a_table_cell_is_only_what_its_column_says(header, row):
+    out = _two_branches(f"{header}\n|---|---|\n{row}").text
+    assert row not in out and not re.search(r"\d", out)
+
+
+def test_fuzzed_lists_ranges_and_tables_never_keep_an_unknown_number():
+    """Numbers that are no result, branch, date or row place never survive next to words that would vouch for one."""
+    poison = [8, 29, 45, 12, 2022, 999999]
+    words = ["branches", "branch", "Branch", "الفرعان", "الفروع", "فرع", "and", "or", "و", ",", "،", "&", "/", "-", "–"]
+    words += ["to", "إلى", "June", "يونيو", "June 2023", "يونيو 2023", "of", "|", "\n", ":", "SAR", "sales", "**"]
+    words += ["\n| Branch | Sales |\n|---|---|\n", "\n| # | Branch |\n|---|---|\n", "\n| Rank | الفرع |\n|---|---|\n"]
+    rng = random.Random(23)
+    for _ in range(6000):
+        parts = []
+        for _ in range(rng.randint(2, 14)):
+            parts.append(str(rng.choice([3, 5, 1, 30, 2023, *poison])) if rng.random() < 0.45 else rng.choice(words))
+            parts.append(rng.choice(["", " ", " "]))
+        answer = "".join(parts)
+        out = re.sub(r"(?m)^\s*\d{1,2}[.)](?:\s+|$)", "", _two_branches(answer).text)  # list markers are layout
+        kept = {float(n.replace(",", "")) for n in re.findall(r"\d[\d,]*(?:\.\d+)?", out)}
+        assert not kept & {float(n) for n in poison}, (answer, out)

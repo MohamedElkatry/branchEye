@@ -55,7 +55,7 @@ CURRENCY_CODES = {  # which data currencies a written currency word may stand fo
     "QAR": {"QAR"},
     "OMR": {"OMR"},
 }
-_NUM = re.compile(r"\d[\d,]*(?:\.\d+)?")
+_NUM = re.compile(r"\d(?:[\d,]*\d)?(?:\.\d+)?")  # never a comma after it: "on 2027-02-08, sales were ..."
 _SUFFIX = re.compile(r"\s?(?:(?P<k>[kK](?![A-Za-z])|ألف|thousand\b)|(?P<m>M(?![A-Za-z])|مليون|million\b))")
 _IDENT = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9_-]*[A-Za-z0-9])?")
 _CODE = re.compile(r"[A-Za-z]")  # starts with a letter: MILK-1L, PR-DRAFT-1042, Q1 ("5K" does not)
@@ -63,7 +63,14 @@ _LONG_NUMBER = re.compile(r"\d{5}")  # "Olaya 7" is a name; a name with 999999 i
 _MONEY_CODE = re.compile(r"^(?:SAR|USD|AED|EGP|KWD|QAR)|(?:SAR|USD|AED|EGP|KWD|QAR)$", re.IGNORECASE)
 _MARKER = re.compile(r"^\s*(?:[-*•]\s+|\d{1,2}[.)]\s+)?")
 _SENTENCE = re.compile(r"(?<=[.!?؟])\s+(?=\S)")
-_BRANCH_WORD = re.compile(r"(?:branch|فرع|فرع رقم)\s*#?\s*$", re.IGNORECASE)
+_BRANCH_WORD = re.compile(r"(?:branch|فرع|فرع رقم)[\s#-]*$", re.IGNORECASE)
+_BRANCH_LIST = re.compile(  # "branches 3, 5 and 8", "الفرعان 3 و5": what stands before the next id
+    r"(?:\bbranches|فروع|فرعان|فرعين)\s*:?\s*((?:#?\d+(?:\s*(?:,|،|&|/|\band\b|\bor\b|و|أو)\s*)+)*)#?$", re.IGNORECASE
+)
+# Table columns whose header says what a bare number in them is; "Branches" (a count) is not one of them
+_BRANCH_COLUMN = re.compile(r"branch(?:\s*(?:id|no\.?|number|#))?|(?:رقم\s+)?(?:ال)?فرع", re.IGNORECASE)
+_RANK_COLUMN = re.compile(r"#|no\.?|rank|position|م|(?:ال)?ترتيب|(?:ال)?مركز", re.IGNORECASE)
+_TABLE_RULE = re.compile(r"[\s|:]*-[\s|:-]*")  # |---|:--:|
 _DAY_LABEL = re.compile(r"(?:^|[-•:(,|]\s*)(?:day|يوم|اليوم)\s*$", re.IGNORECASE)  # "Day 3:", not "per day 25"
 _HOUR_WORD = re.compile(r"(?:hour|الساعة)\s*$", re.IGNORECASE)
 _ROW_NOUNS = {
@@ -104,6 +111,15 @@ _ISO = re.compile(r"(\d{4})-(\d{2})-(\d{2})(?:T[\d:.]+(?:Z|[+-]\d{2}:?\d{2})?)?"
 _DMY = re.compile(rf"(?<!\d)(\d{{1,2}})(?:st|nd|rd|th)?\s+(?:of\s+)?({_MONTH})(?:\s+(\d{{4}}))?", re.IGNORECASE)
 _MDY = re.compile(rf"\b({_MONTH})\s+(\d{{1,2}})(?:st|nd|rd|th)?(?!\d)(?:,?\s+(\d{{4}}))?", re.IGNORECASE)
 _MY = re.compile(rf"\b({_MONTH})\s+(\d{{4}})(?!\d)", re.IGNORECASE)
+_TO = r"\s*(?:-|–|—|&|\bto\b|\buntil\b|\btill\b|\band\b|إلى|الى|حتى|و)\s*"
+_DDMY = re.compile(  # "1-30 June 2023", "من 1 إلى 30 يونيو 2023"
+    rf"(?<!\d)(\d{{1,2}})(?:st|nd|rd|th)?{_TO}(\d{{1,2}})(?:st|nd|rd|th)?\s+(?:of\s+)?({_MONTH})(?:,?\s+(\d{{4}}))?",
+    re.IGNORECASE,
+)
+_MDDY = re.compile(  # "June 1 to 30, 2023"
+    rf"\b({_MONTH})\s+(\d{{1,2}})(?:st|nd|rd|th)?{_TO}(\d{{1,2}})(?:st|nd|rd|th)?(?!\d)(?:,?\s+(\d{{4}}))?",
+    re.IGNORECASE,
+)
 _ORDINAL = re.compile(r"(?<!\d)(\d{1,2})(?:st|nd|rd|th)\b", re.IGNORECASE)
 _TIME = re.compile(r"(?<!\d)(\d{1,2}):\d{2}(?!\d)")
 
@@ -139,6 +155,10 @@ TEXT = {
     "forecast": {
         "en": "Note: forecast values are estimates from the forecast engine, not official KPIs.",
         "ar": "ملاحظة: أرقام التوقع تقدير من محرك التوقع وليست مؤشرات رسمية.",
+    },
+    "expected": {
+        "en": "Note: expected dates may still change (for example Ramadan and Eid, until officially announced).",
+        "ar": "ملاحظة: التواريخ المتوقعة قد تتغير (مثل رمضان والعيد، حتى الإعلان الرسمي).",
     },
     "inferred": {"en": "Inferred: ", "ar": "استنتاج: "},
 }
@@ -179,7 +199,7 @@ class _Allowed:
     day_counts: set[int]
     hours: set[int]
     names: set[str]  # branch names: their digits belong to the name
-    phrases: set[str]  # Hijri dates from the calendar service
+    hijri: set[tuple[str, str, str]]  # Hijri dates from the calendar service
 
 
 def _normalize(text: str) -> str:
@@ -229,12 +249,16 @@ def _allowed(
         day_counts=set(ledger.day_counts),
         hours=set(ledger.hours),
         names={n for n in map(_normalize, names) if len(n) > 1 and not _LONG_NUMBER.search(n)},
-        phrases={_normalize(p) for p in ledger.phrases},
+        hijri={(day, _normalize(name), year) for day, name, year in ledger.hijri},
     )
 
 
 def _date_known(allowed: _Allowed, day: int, month: int, year: str | None) -> bool:
     return any(int(d[5:7]) == month and int(d[8:10]) == day and (year is None or d[:4] == year) for d in allowed.dates)
+
+
+_OF = r"(?:(?:of|من|شهر)\s+){0,2}"  # "1st of Ramadan", "1 من شهر رمضان"
+_DAY_BEFORE = re.compile(rf"\d(?:st|nd|rd|th)?\s+{_OF}$")
 
 
 def _protected(seg: str, allowed: _Allowed) -> list[tuple[int, int]]:
@@ -243,6 +267,11 @@ def _protected(seg: str, allowed: _Allowed) -> list[tuple[int, int]]:
     spans += [m.span() for m in _DMY.finditer(seg) if _date_known(allowed, int(m[1]), MONTHS[m[2].lower()], m[3])]
     spans += [m.span() for m in _MDY.finditer(seg) if _date_known(allowed, int(m[2]), MONTHS[m[1].lower()], m[3])]
     spans += [m.span() for m in _MY.finditer(seg) if (int(m[2]), MONTHS[m[1].lower()]) in allowed.months]
+    ranges = [(m.span(), (m[1], m[2]), m[3], m[4]) for m in _DDMY.finditer(seg)]
+    ranges += [(m.span(), (m[2], m[3]), m[1], m[4]) for m in _MDDY.finditer(seg)]
+    for span, days, month, year in ranges:  # both ends must be known dates
+        if all(_date_known(allowed, int(d), MONTHS[month.lower()], year) for d in days):
+            spans.append(span)
     dated = [(m.start(), m.end()) for pattern in (_DMY, _MDY) for m in pattern.finditer(seg)]
     spans += [
         m.span()
@@ -252,12 +281,49 @@ def _protected(seg: str, allowed: _Allowed) -> list[tuple[int, int]]:
     spans += [m.span() for m in _TIME.finditer(seg) if int(m[1]) in allowed.hours]
     spans += [m.span() for m in _IDENT.finditer(seg) if m.group() in allowed.identifiers]
     spans += [m.span() for name in allowed.names for m in re.finditer(re.escape(name), seg)]
-    for phrase in allowed.phrases:  # whole dates only: never inside another number, never after a different day
-        before = (
-            r"(?<!\d)" if phrase[0].isdigit() else r"(?<!\d)(?<!\d )(?<!\dst )(?<!\dnd )(?<!\drd )(?<!\dth )(?<!of )"
-        )
-        spans += [m.span() for m in re.finditer(before + re.escape(phrase) + r"(?!\d)", seg)]
+    for day, name, year in allowed.hijri:  # whole dates only
+        if day:
+            whole = rf"(?<!\d){day}(?:st|nd|rd|th)?\s+{_OF}{re.escape(name)}(?:\s+{year})?(?!\d)"
+            spans += [m.span() for m in re.finditer(whole, seg)]
+        else:  # month (or event) and year, unless another day number stands before it
+            found = re.finditer(rf"{re.escape(name)}\s+{year}(?!\d)", seg)
+            spans += [m.span() for m in found if not _DAY_BEFORE.search(seg[: m.start()])]
     return spans
+
+
+@dataclass
+class _Table:
+    """A markdown table being read: its header cells and the current row's place (1 = first row under the header)."""
+
+    header: list[str]
+    row: int = 0
+
+
+def _cells(line: str) -> list[tuple[int, int]]:
+    """Each cell's (start, end) in a table row."""
+    cells, start = [], 0
+    for end in [i for i, c in enumerate(line) if c == "|"] + [len(line)]:
+        cells.append((start, end))
+        start = end + 1
+    return cells[1:] if line.lstrip().startswith("|") else cells
+
+
+def _table_spans(seg: str, table: _Table, allowed: _Allowed) -> list[tuple[int, int]]:
+    """Cells that hold a branch id under "Branch", or the row's own place under "Rank"."""
+    spans = []
+    for (a, b), title in zip(_cells(seg), table.header, strict=False):
+        cell = seg[a:b].strip(" *_`#")
+        if (_BRANCH_COLUMN.fullmatch(title) and cell in allowed.branch_ids) or (
+            _RANK_COLUMN.fullmatch(title) and cell == str(table.row)
+        ):
+            spans.append((a, b))
+    return spans
+
+
+def _listed_branch(before: str, value: int, allowed: _Allowed) -> bool:
+    """The next id in "branches 3, 5 and ...", when every id so far is one of the user's."""
+    listed = _BRANCH_LIST.search(before)
+    return listed is not None and {*re.findall(r"\d+", listed[1]), str(value)} <= allowed.branch_ids
 
 
 def _context_number(seg: str, start: int, end: int, value: int, allowed: _Allowed) -> bool:
@@ -266,6 +332,7 @@ def _context_number(seg: str, start: int, end: int, value: int, allowed: _Allowe
     users = value in allowed.small
     return (
         (str(value) in allowed.branch_ids and _BRANCH_WORD.search(before) is not None)
+        or _listed_branch(before, value, allowed)
         or (0 <= value <= 31 and _DAY_LABEL.search(before) is not None)
         or (value in allowed.hours and _HOUR_WORD.search(before) is not None)
         or any(value in allowed.counts[k] and noun.match(seg, end) is not None for k, noun in _ROW_NOUNS.items())
@@ -346,7 +413,7 @@ def _units(seg: str, start: int, end: int, e: Evidence) -> tuple[list[tuple[int,
 
 
 def _check(
-    seg: str, ledger: EvidenceLedger, allowed: _Allowed, lang: str
+    seg: str, ledger: EvidenceLedger, allowed: _Allowed, lang: str, table: _Table | None = None
 ) -> tuple[str | None, list[Evidence], int, int, int]:
     """One sentence: (its text, or None to remove it; evidence used; rendered; retyped; untraced)."""
     if re.search(r"\{\{\s*ev", seg, re.IGNORECASE):  # a malformed tag
@@ -355,12 +422,12 @@ def _check(
     edits: list[tuple[int, int, str]] = []
     used: list[Evidence] = []
     rendered = retyped = untraced = 0
-    protected = _protected(seg, allowed)
+    protected = _protected(seg, allowed) + (_table_spans(seg, table, allowed) if table else [])
     for m in _NUM.finditer(seg):
         start, end = m.span()
         if any(a <= start and end <= b for a, b in protected):
             continue
-        negative = start > 0 and seg[start - 1] == "-" and not (start > 1 and seg[start - 2].isdigit())
+        negative = start > 0 and seg[start - 1] == "-" and not (start > 1 and seg[start - 2].isalnum())  # "Branch-3"
         start -= 1 if negative else 0
         digits = m.group().replace(",", "")
         value = -float(digits) if negative else float(digits)
@@ -450,7 +517,14 @@ def verify(
     allowed = _allowed(ledger, question, args, branch_ids, known_dates or set(), names or set())
     result = Verification(text="", used=[])
     lines: list[str] = []
+    table: _Table | None = None
     for line in text.split("\n"):
+        if line.count("|") < 2:
+            table = None
+        elif table is None:
+            table = _Table([line[a:b].strip(" *_`") for a, b in _cells(line)])
+        elif not _TABLE_RULE.fullmatch(line):
+            table.row += 1
         marker = _MARKER.match(line)
         prefix = marker.group() if marker else ""
         body = line[len(prefix) :]
@@ -458,8 +532,8 @@ def verify(
             lines.append(line)
             continue
         kept = []
-        for seg in _SENTENCE.split(body):
-            new, used, rendered, retyped, untraced = _check(seg, ledger, allowed, lang)
+        for seg in [body] if table else _SENTENCE.split(body):
+            new, used, rendered, retyped, untraced = _check(seg, ledger, allowed, lang, table)
             result.untraced += untraced
             if new is None:
                 result.segments_removed += 1
@@ -520,10 +594,11 @@ def _gap(o: Outcome, lang: str) -> str | None:
     if o.status == "partial" and o.missing:
         branches = ", ".join(o.missing)
         many = len(o.missing) > 1
+        what, what_ar = ("calendar data", "تقويم") if o.tool == "get_calendar_context" else ("forecast", "توقع")
         return _say(
             lang,
-            f"Incomplete: no forecast for branch{'es' if many else ''} {branches}.",
-            f"غير مكتمل: لا يوجد توقع {'للفروع' if many else 'للفرع'} {branches}.",
+            f"Incomplete: no {what} for branch{'es' if many else ''} {branches}.",
+            f"غير مكتمل: لا يوجد {what_ar} {'للفروع' if many else 'للفرع'} {branches}.",
         )
     if o.status == "partial":
         return _say(lang, f"Incomplete: {topic} is missing some data.", f"غير مكتمل: بعض بيانات {topic} ناقصة.")
@@ -560,6 +635,9 @@ def _old_data(stale_data: dict[str, str], lang: str) -> list[str]:
     ]
 
 
+_SAYS_EXPECTED = re.compile(r"\bexpected\b|متوقع|يتوقع|يُتوقع", re.IGNORECASE)
+
+
 def compose(
     v: Verification,
     ledger: EvidenceLedger,
@@ -581,8 +659,10 @@ def compose(
     for o in outcomes:
         lines = [None if not o.ok and o.tool in answered else _gap(o, lang), _stale(o, lang)]
         parts.extend(line for line in lines if line and line not in parts)
-    if stale_data and answered:  # only when this answer used data
+    if stale_data and answered - {"get_calendar_context"}:  # only when this answer used the branches' data
         parts.extend(_old_data(stale_data, lang))
+    if any(name in body for name in ledger.expected) and not _SAYS_EXPECTED.search(body):
+        parts.append(TEXT["expected"][lang])
     forecast = [e for e in v.used if e.tool == "get_forecast"]
     if forecast:
         note = TEXT["forecast"][lang]

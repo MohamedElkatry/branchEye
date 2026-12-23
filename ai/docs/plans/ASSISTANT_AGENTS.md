@@ -2,8 +2,8 @@
 
 Status: **Phase 0 approved by Mohamed on 23 Dec 2026, with conditions (§0); Phase 0 done (`ASSISTANT_PHASE_0.md`).
 Phases 1, 2 and 3 approved the same day ("continue Phase 1", "start Phase 2", "start Phase 3"): code done, every code
-gate green, reports `docs/review/ASSISTANT_PHASE_1.md` to `_3.md`; golden set v1 frozen; the calendar tool is blocked
-on D5; eval gates wait for the local model.** Each later phase starts after Mohamed's review of the one before. Local Qwen eval: **pending, runs tonight**
+gate green, reports `docs/review/ASSISTANT_PHASE_1.md` to `_3.md`; golden set v1 frozen; calendar tool
+wired (D5, §6.4) and hidden until the forecast branch merges; eval gates wait for the local model.** Each later phase starts after Mohamed's review of the one before. Local Qwen eval: **pending, runs tonight**
 (§2.1).
 Worktree `../brancheye-ai-assistant`, local branch `feat/assistant-agents`, from `ai/main` at `b14d8d3`. No push, no
 merge. Decision record: `docs/adr/0003-assistant-orchestrator-and-specialists.md`.
@@ -198,7 +198,7 @@ code path (the gateway refuses any `ToolSpec.kind` other than `read`/`draft`; a 
 | **0 Baseline + plan** ✅ | `ASSISTANT_PHASE_0.md` (done 23 Dec, `e4fab50`; A8 eval open) | its acceptance list; **stop for Mohamed's review** |
 | **1 P0 fixes + traces** ✅ code | TurnBudget + per-call time limits; safe error codes; output scope check; per-tool shaping + size cap + result statuses; forecast tool ≤ `HORIZON_DAYS`, target, label, AOV no interval; runtime context pinned in the runtime + a context check (script and eval pre-check; not in `/internal/health`, one long prefill per check) (G8); tool availability flags; page ∩ scope; tool-call caps and repeated-call reuse; read retry once, drafts never; `BE_LLM_ALLOW_EXTERNAL=false`; request traces (§5.4); stricter scorer; golden set v1 started (§6.2). Each finding first reproduced by a failing test (CLAUDE.md rule 3). Report: `docs/review/ASSISTANT_PHASE_1.md` | suite green, coverage ≥ 90% ✅; eval: security 100%, no leak, zero prompt truncation, p95 recorded (**tonight**) |
 | **2 Evidence** ✅ code | ledger, placeholders, renderer, verifier, Observed/Inferred/Unknown, `evidence_refs`. Report: `docs/review/ASSISTANT_PHASE_2.md` | 100% golden KPI exact ✅ pipeline (model: **tonight**), ≥ 95% claims traceable (every surviving number traced by construction ✅; model rate **tonight**) |
-| **3 Context Builder** ✅ code | page check, business date and branch profile through `calendar_context.v1` (stub), freshness, history-not-evidence; golden set v1 frozen (77 cases). Calendar **tool blocked on D5**. Report: `docs/review/ASSISTANT_PHASE_3.md` | tests ✅; frozen set hash recorded ✅; single-agent baseline on v1 **tonight** |
+| **3 Context Builder** ✅ code | page check, business date and branch profile through `calendar_context.v1` (stub), freshness, history-not-evidence; golden set v1 frozen (77 cases). Calendar tool wired (D5, §6.4), hidden until the forecast branch merges. Report: `docs/review/ASSISTANT_PHASE_3.md` | tests ✅; frozen set hash recorded ✅; single-agent baseline on v1 **tonight** |
 | **4 Orchestrator + specialists** | router tiers, orchestrator (code), 3 specialists, synthesis; multi-agent behind `BE_ASSISTANT_MULTI_AGENT` (off) | routing ≥ 90%, language ≥ 90%; **multi-agent beats the single-agent baseline (§6.2)** or stays off |
 | **5 Action policy** | tiers, explicit intent, idempotency, one draft per turn | zero unauthorized actions |
 | **6 Reports/files** | design only until a .NET file contract exists | **own gate: stop for Mohamed** |
@@ -258,41 +258,36 @@ Source: `fix/pre-launch-hardening` at `7d5f780` (unmerged), read with `git show`
   BranchCalendarProfile], now: datetime, custom_events=()) -> dict`, errors as `{"error": {"code", "message"}}`
   (`invalid_arguments`, `invalid_range`, `unknown_branch`); output unchanged.
 
-Phase 3 wires `run_tool` in as it is: no second calendar, no copy of its logic. Until the branch merges, a stub with
-exactly these names and signatures returns coverage `none` for every branch. What Phase 3 must add, and what needs the
-forecast owner and Mohamed (D5):
+**Wired on 23 Dec (D5 decided by Mohamed): `agent/calendar_tool.py`, a thin adapter.** In the service, `branches` are
+structured `BranchCalendarProfile` objects and the tool argument `branch_ids` holds ids, so nothing is renamed:
 
-1. **Argument clash (D5).** The Tool Gateway reserves `branch_ids` (`tool_gateway.py:25`): it drops that argument
-   from the LLM (`:79`) and, for any tool without `branch_id`, injects `branch_ids` as a comma-separated **string**
-   (`:96`), which `run_tool` rejects (it needs a list). `test_no_tool_schema_declares_a_reserved_arg` also forbids the
-   schema. Wired as published, every call would fail. Proposal: the forecast side renames the argument to `branches`
-   in `TOOL_SCHEMA` and `run_tool`; output and function unchanged.
-2. **An in-process tool path.** The gateway only calls .NET endpoints (`:98`). The calendar runs inside the AI
-   service, so the gateway gets a local-handler path with the same permission, schema and scope checks.
-3. **Branch profiles.** `allowed` = the user's branches, built from the tenant's latest snapshot (AI cache, the
-   forecast branch's C-016 fields), so C-032 can probably be withdrawn.
-4. **Size.** A 92-day, many-branch answer can exceed the context: the assistant asks for short ranges or
-   `include_days: false` and refuses with `RESULT_TOO_LARGE`; it never edits the service's output.
+1. **Scope.** `UserContext.branch_ids` stays the authorization scope. The adapter turns it (sorted) into profiles and
+   passes them as `allowed`; the model may only name one `branch_id`, checked by the gateway and again by the adapter.
+2. **An in-process tool path** in the Tool Gateway, with the same permission, schema and scope checks. A crash or a
+   coded error in the service is that tool's failure, never the turn's.
+3. **Size.** The service's answer passes unchanged when it fits the 12,000-byte tool limit. A longer one loses its
+   daily rows first (one branch and month is about 14 KB), then branches with one calendar are listed together; each
+   step is a note to the model. On the real service, 50 Saudi branches over 92 days are 3.9 KB.
+4. **Evidence.** Event dates and Hijri dates are quoted only as the service gave them; day, week and month positions
+   never count as numbers. An answer that names an unannounced date without saying "expected" gets a note.
+
+Until the forecast branch merges the service is `agent/calendar_stub.py` (coverage `none`) and the tool is hidden.
+Tested against the real service in a trial merge tree (`dee0756` + `b303152`, 23 Dec): same output, same order rules.
+**At the merge:** (a) import `data.calendar_context` in `agent/calendar_tool.py` and `agent/context.py` and delete the
+stub; (b) take the tool out of `NO_BACKEND`; (c) fill `BranchFacts` from the C-016 fields (cutoff, schedules, closures,
+payday) once .NET sends them: until then "is the branch open?" stays unknown, as the contract requires. The only
+conflicts are `CHANGELOG.md` and `CONTRACTS_CHANGELOG.md` (both branches add sections).
 
 The contract text says `-> CalendarContext`; the code returns `dict[str, Any]` with that shape.
 
 ## 7. Decisions
 
 Resolved 23 Dec: D1 orchestrator + specialists (C1) · D2 contracts proposed, pending agreement (C2) · D3 Mock
-Integration Ready (C3) · D4 calendar interface read (C4, §6.4).
+Integration Ready (C3) · D4 calendar interface read (C4, §6.4) · D5 a thin adapter maps `UserContext.branch_ids` to the
+service's branch profiles; nothing is renamed (Mohamed, §6.4).
 
 Open:
-- **D5** `get_calendar_context` argument name: wired as published, every call fails (§6.4 point 1). Proposal: the
-  forecast side renames `branch_ids` to `branches` in `TOOL_SCHEMA` and `run_tool`; function and output unchanged.
-  Needs the forecast owner. Blocks Phase 3's calendar wiring only.
 - **D6** Contract ids C-030..C-039 for this track (the forecast branch holds C-015..C-020); confirm or renumber at merge.
 
 Defaults kept: one local branch with a commit per phase, no push; tools with no backend hidden from the LLM (eval
 stories that used them expect an honest "not available yet"); Western digits in Arabic answers, as tools return them.
-
-## D5 resolved (23 Dec 2026)
-
-`branches` in the Calendar Context Service are structured `BranchCalendarProfile` objects; its tool entry takes
-`branch_ids` (ids) plus the session's profiles. Nothing is renamed: `agent/calendar_tool.py` maps the trusted scope
-(`UserContext.branch_ids`, sorted) to profiles, and the model may only name one `branch_id`. The tool is wired to the
-stub and hidden by default until the forecast branch merges; then swap the import and remove it from `NO_BACKEND`.

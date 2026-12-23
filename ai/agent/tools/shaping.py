@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from typing import Any
@@ -201,16 +202,39 @@ def _issued(value: Any) -> datetime | None:
     return stamp if stamp.tzinfo else None
 
 
-def _calendar(data: Any, user: UserContext) -> Shaped:
-    """The service's answer, unchanged, with a status from its own coverage: no coverage and no events is no data."""
+def size_of(data: Any) -> int:
+    return len(json.dumps(data, default=str, ensure_ascii=False))
+
+
+def _calendar(data: Any, user: UserContext, max_bytes: int | None = None) -> Shaped:
+    """The service's answer with a status from its own coverage, unchanged when it fits in `max_bytes`. A longer one
+    first loses its daily rows (one branch and month is about 14 KB), then lists the branches that share one calendar
+    together. Each step is said in a note, so the model can ask for less."""
     out = _generic(data, user)
     branches = data.get("branches") if isinstance(data, dict) else None
-    if out.error is None and isinstance(branches, list):
-        levels = {(b.get("coverage") or {}).get("status") for b in branches if isinstance(b, dict)}
-        if levels <= {"none"} and not any(b.get("events") for b in branches if isinstance(b, dict)):
-            out.status = "no_data"
-        elif levels != {"full"}:
-            out.status = "partial"
+    if out.error is not None or not isinstance(branches, list):
+        return out
+    rows = [b for b in branches if isinstance(b, dict)]
+    levels = {str(b.get("branch_id")): (b.get("coverage") or {}).get("status") for b in rows}
+    uncovered = [b for b, level in levels.items() if level == "none"]
+    if len(uncovered) == len(levels) and not any(b.get("events") for b in rows):
+        out.status = "no_data"
+    elif any(level != "full" for level in levels.values()):
+        out.status, out.missing = "partial", uncovered
+    if max_bytes is None or size_of(out.data) <= max_bytes:
+        return out
+    if any("days" in b for b in rows):
+        rows = [{k: v for k, v in b.items() if k != "days"} for b in rows]
+        out.data = {**data, "branches": rows}
+        out.notes.append("Daily rows left out (too long): ask for one branch or a shorter range to see them.")
+    if size_of(out.data) > max_bytes:
+        groups: dict[str, dict[str, Any]] = {}
+        for b in rows:
+            shared = {k: v for k, v in b.items() if k not in ("branch_id", "city")}
+            group = groups.setdefault(json.dumps(shared, sort_keys=True, default=str), {"branch_ids": [], **shared})
+            group["branch_ids"].append(b.get("branch_id"))
+        out.data = {k: v for k, v in out.data.items() if k != "branches"} | {"groups": list(groups.values())}
+        out.notes.append("Branches with the same calendar are listed together (branch_ids).")
     return out
 
 
@@ -221,6 +245,7 @@ def shape(
     user: UserContext,
     now: datetime | None = None,
     stale_after_hours: float = 48.0,
+    max_bytes: int | None = None,
 ) -> Shaped:
     if tool == "get_forecast":
         out = _forecast(args, data, user)
@@ -230,7 +255,7 @@ def shape(
             out.notes.append(f"This forecast was issued on {out.stale_since} and may be out of date.")
         return out
     if tool == "get_calendar_context":
-        return _calendar(data, user)
+        return _calendar(data, user, max_bytes)
     if tool == "get_insights":
         out = _insights(args, data, user)
         ends = [
