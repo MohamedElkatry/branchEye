@@ -1,26 +1,32 @@
 # Handoff: state of the pre-launch hardening workflow (23 Dec 2026)
 
-For a fresh session continuing this work. Nothing is pushed or merged; stop at the approval gate.
+For a fresh session continuing this work. Nothing is merged, released or switched on; stop at each approval gate.
 
 ## Branches and worktrees
-- `fix/pre-launch-hardening` at `../brancheye-ai-hardening` (engine 0.15.0); `feat/forecast-accuracy-experiments` at
-  `../brancheye-ai-experiments` (from `6a11cc9`). Base `b14d8d3` (`ai/main`, remote untouched).
-- Python: `/Users/mohamedfouda/Desktop/brancheye-ai/ai/.venv/bin/python` (run from a worktree's `ai/`). Demo data is
-  linked in the hardening worktree at `ai/datasets/coffee_chain` (git-ignored). External data:
-  `BE_EXTERNAL_DIR=/Users/mohamedfouda/Desktop/brancheye-ai/ai/data/external`, `HF_HUB_OFFLINE=1`.
+- `fix/pre-launch-hardening` at `../brancheye-ai-hardening` (engine 0.15.0), from `ai/main` `b14d8d3`. On 23 Dec
+  Mohamed approved opening it as a pull request into `ai/main` for review; merging needs his (or a teammate's) review
+  and approval. Never push to `ai/main`, `main` or `develop`.
+- `feat/chronos3-shadow` at `../brancheye-ai-chronos3` (from this branch): the Chronos-3 shadow plan with promotion
+  and rollback criteria (`docs/plans/CHRONOS3_SHADOW_PLAN.md`). Mohamed's condition: criteria approved before any
+  implementation. Not pushed; nothing implemented.
+- `feat/forecast-accuracy-experiments` at `../brancheye-ai-experiments`: research only, not pushed, not for merge.
+- Python: the main checkout's `ai/.venv/bin/python` (run from a worktree's `ai/`). Demo data is linked in the
+  hardening worktree at `ai/datasets/coffee_chain` (git-ignored). External data: `BE_EXTERNAL_DIR=<main
+  checkout>/ai/data/external`, `HF_HUB_OFFLINE=1`. On macOS, set `DYLD_LIBRARY_PATH` to torch's `lib` folder before
+  running the engine serially with the foundation and pooled models (`docs/FORECAST_ENGINE.md`, install and
+  deployment).
 
 ## Done (evidence in CHANGELOG, docs/review, docs/plans)
 Tasks 1, 2, 2b, 3, 9, Phase 8, 16, 10/11, handoffs, experiments 1–3 (Sandwich dev), Task 17 (synthetic), independent
-review (7 findings fixed), decisions 1–3 applied. Final engine code `54c1c61`: 867 passed, 22 skipped, 0 failed,
-95.65%. Holdout: protocol/guard/checksums `1668224`, code `a2547d5`, sources `9f1e51f`, key frozen `6e7d58b`
-(`0.15.0-aad028fd-89e1c05e`), NetSales mapping `c461769`; first attempt stopped at the header (no value read).
+review (7 findings fixed), decisions 1–3 applied, the new holdout run once (`0.15.0-aad028fd-89e1c05e`; deviation: no
+Ramadan scored; the dataset is now `CONTAMINATED_REUSE`), parity with 0.14.0, final report. On 23 Dec, at Mohamed's
+request: the observed Saudi 1447 month starts with their SPA sources (no forecast input moved; engine key now
+`0.15.0-a99a0923-89e1c05e`), hourly forecasting stated as unsupported (F11), the macOS crash investigated (three
+OpenMP runtimes; workaround documented; Linux unaffected).
 
-## In flight / remaining
-1. The single holdout run (`python -m eval.holdout_run`, log in the session scratchpad). Its result goes into
-   `docs/review/PRE_LAUNCH_FINAL_REPORT.md` and the protocol's run log; nothing is tuned on it.
-2. Numeric parity 0.14.0 vs final (scratchpad `numeric_parity.py`, temporary worktree `base014` at b14d8d3: remove
-   it afterwards with `git worktree remove`).
-3. Per-country before/after of decision 2: done: no published number changed in any of the 8 countries on the
-   synthetic tenants (served models were per-branch statistical ones; the pooled model, which gains the inputs,
-   was not served).
-4. Fill the placeholders in `docs/review/PRE_LAUNCH_FINAL_REPORT.md`, run the full suite, commit, stop.
+## Waiting for Mohamed
+1. Review and merge decision on the hardening pull request (CI runs on its head).
+2. Approval of the Chronos-3 plan: the criteria, proposing C-021 (shadow storage) to .NET, the nightly window, and
+   the 25-month history request.
+After the hardening pull request is merged, the assistant session (not the forecast session) rebases
+`feat/assistant-agents` onto the new `ai/main` and reruns its regression and contract tests.

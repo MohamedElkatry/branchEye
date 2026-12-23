@@ -1,30 +1,32 @@
 # Pre-launch hardening and forecast accuracy: final report (Final Approval Gate)
 
-22 Dec 2026. Workflow: "Production Hardening & Forecast Accuracy Improvement" v3.2 (Mohamed). **Nothing is pushed,
-merged, released, deployed or switched on.** This report stops at the approval gate.
+22–23 Dec 2026. Workflow: "Production Hardening & Forecast Accuracy Improvement" v3.2 (Mohamed). **Nothing is
+merged, released, deployed or switched on.** On 23 Dec Mohamed approved opening this branch as a pull request into
+`ai/main` for review; merging still needs his (or a teammate's) review and approval.
 
-## The one decision for Mohamed: serve Chronos-3 for all branches?
-**Recommendation: yes**, as each branch's default forecast once it has 56 usable days (seasonal naive below that),
-with the live-accuracy alert (C-005) as the guard, built as its own PR behind a switch. Nothing is switched now.
+## Chronos-3 for all branches: approved with conditions (23 Dec 2026), not part of this PR
+Mohamed approved it as a **separate, isolated PR**: Chronos-3 off by default, the current model kept as the fallback
+and not replaced globally, every eligible branch evaluated on its own, a **shadow mode** that scores Chronos-3 against
+actual sales without showing it to users, frozen rolling-origin evaluation, and **promotion and rollback criteria
+defined before implementation**; no claim of production readiness before real-data validation. The plan with numeric
+criteria is on branch `feat/chronos3-shadow` (`docs/plans/CHRONOS3_SHADOW_PLAN.md`) and waits for his approval;
+nothing of it is in this PR. The evidence behind the decision:
 
 | Evidence (public data, not client accuracy) | Chronos-3 for all vs Rule 7 as served: relative MASE (95% CI) | WAPE | Weekly WAPE |
 |---|---|---|---|
 | Sandwich development window (10 US stores, 2012) | **−6.56%** (−8.01, −5.23); every store better | 13.35 → 12.41 | 8.01 → 7.36 |
 | New holdout, run once (3 Indonesian outlets, Apr–Sep 2025, out of time) | **−9.9%** (−14.9, −5.0) | 16.39 → 14.74 | 12.33 → 10.70 |
 
-- **Why yes:** two independent datasets (different country, business type and year) agree in direction and size. The
+- **For:** two independent datasets (different country, business type and year) agree in direction and size. The
   largest gain is for young branches (−25% in the first months on Sandwich), which is every new client at launch.
-  Weekly totals improve too. Keep cross-learning on: turning it off costs 2.4%.
-- **Why carefully:** only 13 stores in total; **no Ramadan or Eid al-Fitr was evaluated** (holdout deviation, §4);
-  Chronos-3 under-forecast slightly more on the holdout (bias −1.8% vs −0.9%); it is one vendor's model; Rule 7's
-  per-branch holdout gate must be reworded for it.
-- **If yes, next (not done, needs your approval to merge and to switch on):** a PR on this branch with the rule
-  "Chronos-3 for every branch with 56 usable days, seasonal naive below that", off by default, with tests, plus the
-  C-005 drift alert as the guard. **If no:** engine 0.15.0 stays on Rule 7 as it is.
+  Weekly totals improve too. Cross-learning stays on: turning it off costs 2.4%.
+- **Limits:** only 13 stores in total; **no Ramadan or Eid al-Fitr was evaluated** (holdout deviation, §4), while
+  launch (1–2 Mar 2027) falls inside Ramadan 1448 (§8); Chronos-3 under-forecast slightly more on the holdout (bias
+  −1.8% vs −0.9%); it is one vendor's model. Engine 0.15.0 in this PR stays on Rule 7 as it is.
 
 ## 1. Repository, baseline, branches
-- Repository: `MohamedElkatry/branchEye` (remote `brancheye`), worktree `/Users/mohamedfouda/Desktop/brancheye-ai`
-  on `ai/main`. `Branch Eye-AI` (Desktop) is not a repository: it holds the 22 Dec review's materials.
+- Repository: `MohamedElkatry/branchEye` (remote `brancheye`), main checkout on `ai/main`; the 22 Dec review's
+  materials sit in a local folder outside the repository.
 - `BASE_SHA` = `b14d8d3` (`ai/main`, engine 0.14.0). The remote `ai/main` is still at `b14d8d3`.
 - `fix/pre-launch-hardening` (worktree `../brancheye-ai-hardening`): 19 local commits, engine **0.15.0**,
   final SHA: the commit holding this report (HEAD of the branch; see `git log`).
@@ -52,8 +54,10 @@ with the live-accuracy alert (C-005) as the guard, built as its own PR behind a 
 | New final holdout (decision 3) | **run once** (23 Dec 2026), with a protocol deviation (§4) | `1668224`, `a2547d5`, `9f1e51f`, `6e7d58b`, `c461769` |
 
 The 15 review findings (`FORECAST_ANY_POS_PLAN.md` §7, 22 Dec 2026): F1–F7, F9, F10, F12–F15 fixed; F8 fixed with
-decision 2; **F11 deferred** (the hourly split ignores Ramadan; hourly is off and never published; it needs the
-tenant's own Ramadan history). Full table: `docs/plans/PRE_LAUNCH_HARDENING.md`.
+decision 2; **F11 not fixed: hourly forecasting is unsupported in 0.15.0** (stated in `docs/FORECAST_ENGINE.md`): with
+the production calendar setting the hourly split has no Ramadan or Eid day classes and would use normal-day hour
+shares on those days. It is off (`BE_FORECAST_HOURLY=0`), nothing consumes it, and the contract has no hourly field
+(C-004 pending). Full table: `docs/plans/PRE_LAUNCH_HARDENING.md`.
 
 ## 3. Tests and CI evidence
 | State | Result |
@@ -129,13 +133,18 @@ interval (rejected by the acceptance rule). No interval change proposed on this 
 ## 8. Calendar coverage
 | Country | Hijri dates and events | Weekend | Status |
 |---|---|---|---|
-| SA | official: Umm al-Qura + announcements (none entered yet) | Fri–Sat since 29 Jun 2013 | full; every movable month of the last 18 months is flagged "passed without a recorded announcement" until an operator enters them |
+| SA | official: Umm al-Qura + announcements (1447 entered: observed, cited) | Fri–Sat since 29 Jun 2013 | full; no maintenance warning |
 | EG, AE, KW, QA, BH, OM, JO | unverified Umm al-Qura fallback, always `expected` | EG, AE (one federal rule) only; Sharjah unknown | partial |
 | others | none | where in the repo | partial / none |
 Next expected movable event for launch: **Ramadan 1448 begins 8 Feb 2027** (expected, Umm al-Qura; Eid al-Fitr
 9 Mar 2027); its confirmation is normal to arrive later. No expected date is missing in the next 18 months. The
-maintenance check flags Ramadan, Shawwal and Dhu al-Hijjah 1447 (18 Feb, 20 Mar, 18 May 2026) as passed without a
-recorded Saudi announcement: an operator should enter the announced starts, with sources, in `sa_overrides.csv`.
+observed 1447 starts are entered with their SPA sources (23 Dec 2026, at Mohamed's request): 1 Ramadan 18 Feb,
+1 Shawwal 20 Mar (crescent not sighted, 30-day Ramadan), 1 Dhu al-Hijjah 18 May 2026. All equal Umm al-Qura, so no
+forecast input moved; the maintenance check now reports nothing for Saudi Arabia.
+
+**Launch timing:** launch (1–2 Mar 2027) falls **inside Ramadan 1448**, in its last 8 days (8 Feb–8 Mar 2027 by Umm
+al-Qura; Eid al-Fitr about 9 Mar, to be confirmed by the Supreme Court). The first live forecasts are therefore late
+Ramadan and Eid al-Fitr days, which no holdout has scored (§4).
 
 ## 9. POS readiness L1–L8
 No provider is certified at any level. AI-side evidence only for L7 (quality gate, day classes, two-source
@@ -156,10 +165,13 @@ New, OFF: `BE_FORECAST_WEEKLY_CLOSURES=0`, `BE_FORECAST_PROMOTIONS=0`. New, expl
 - The pip-audit exception for CVE-2026-92786 (LightGBM 4.7.0) stays until LightGBM ships a fix: remove it then.
 - .NET contracts C-015 to C-020 are pending .NET confirmation; the assistant branch's `get_forecast` must pass
   `day_status` through (C-015 notes).
-- **Dev machine only:** running the engine with the foundation models AND the pooled LightGBM in one process
-  crashes this Mac (segfault, exit 139), in 0.14.0 and 0.15.0 alike; the harness and the tests never combine them
-  in one process, and the Linux image passes its container smoke test. Worth a separate look (two OpenMP
-  runtimes) before anyone runs the full engine serially on macOS.
+- **Dev machine only (investigated 23 Dec 2026; not fixed in code):** on macOS a process that uses both torch
+  (foundation models) and LightGBM (pooled model) hangs or segfaults, in 0.14.0 and 0.15.0 alike: three copies of
+  the LLVM OpenMP runtime load together (torch's, scikit-learn's, and Homebrew's through LightGBM's rpath).
+  `OMP_NUM_THREADS=1` and `KMP_DUPLICATE_LIB_OK=TRUE` do not help; starting Python with `DYLD_LIBRARY_PATH` set to
+  torch's `lib` folder loads one runtime, and every reproduction passes, the serial engine run included. Linux is not
+  affected (GNU OpenMP; the serial 24-branch run in the image, with the pooled and foundation models, completed).
+  Details and the command: `docs/FORECAST_ENGINE.md`, install and deployment.
 - Security and tenant isolation: no secrets or data committed; the calendar service and tool reject a second tenant
   and unknown branches; caches are per tenant; the holdout is git-ignored and guarded.
 

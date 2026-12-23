@@ -54,6 +54,23 @@ Code: `engines/forecast/`. Result kind: `forecasts` (`POST /ai/results/forecasts
   Above `CHRONOS_BATCH_SIZE` (128) eligible branches the batch is cut in branch id order, so the chunk matters too.
   TiRex-2 is identical across batches of 2 or more (1e-7); a batch of one branch takes another float32 kernel path
   (1.5e-4 relative). Both settings are in the config hash. Keeping or dropping cross-learning is Mohamed's decision.
+- **Known issue, macOS development machines only (investigated 23 Dec 2026; not fixed in code):** a process that
+  uses both torch (the foundation models) and LightGBM (the pooled model) hangs or crashes on macOS. **Cause:** three
+  copies of the LLVM OpenMP runtime load into one process: torch's bundled `torch/lib/libomp.dylib`, scikit-learn's
+  bundled `sklearn/.dylibs/libomp.dylib`, and Homebrew's `libomp`, which LightGBM finds through its rpath
+  (`/opt/homebrew/opt/libomp/lib`). **Evidence** (torch 2.15.0, LightGBM 4.7.0, macOS 27.2 arm64, each case in a
+  fresh process): torch then LightGBM, LightGBM then torch, and alternating each hang past 90 s, while each library
+  alone finishes in under a second; the engine run serially at its production defaults (pooled + foundation)
+  segfaults after 6 s while the foundation weights load, in 0.14.0 and 0.15.0 alike. `OMP_NUM_THREADS=1` and
+  `KMP_DUPLICATE_LIB_OK=TRUE` do not help. **Workaround:** make every library load torch's copy by starting Python
+  with `DYLD_LIBRARY_PATH="$(python -c 'import os, torch; print(os.path.join(os.path.dirname(torch.__file__), "lib"))')"`
+  (dyld reads it only at process start; it works with the uv-managed Python, not with SIP-protected system
+  binaries). One runtime is then loaded and every case above passes, the serial engine run included (74 s). The
+  parallel path keeps the foundation models in the parent, but the parent can also run LightGBM (a branch redone in
+  the parent), so set it for any engine run on macOS. **Linux is not affected:** the image uses the GNU OpenMP
+  runtime (LightGBM links the system `libgomp.so.1`), and the serial 24-branch run in the image with the engine's
+  defaults (pooled + foundation models) completed (1460 s, engine 0.14.0). The CI smoke test is weaker evidence:
+  its demo tenant has 28 days per branch, too short to backtest, so it may not fit the pooled model.
 
 ## Data source of the research numbers (notebook 03)
 
@@ -296,10 +313,18 @@ closed weekday.
   other branches, served only where a tenant gate (the method replayed on other branches cut to the same length)
   beats seasonal naive. Model `cold_start_profile`, status `short_history`, no intervals. Proof:
   `python -m eval.cold_start_proof --dataset <d>`; it helps only the youngest branches (CHANGELOG).
-- **Hourly split (step 9, engine 0.13.0), off by default** (`engines/forecast/hourly.py`, `BE_FORECAST_HOURLY=1`):
+- **Hourly split (step 9, engine 0.13.0): UNSUPPORTED in 0.15.0, off by default** (`engines/forecast/hourly.py`,
+  `BE_FORECAST_HOURLY=1`):
   daily point x the branch's hour shares over its last 8 same-weekday usable days (fallback all normal days);
   Ramadan and Eid only from the branch's own such days, otherwise no split with the reason. In-process only
-  (`EngineOutput.data["hourly"]`) until `hourly_points` (C-004). Proof: `python -m eval.hourly_proof`.
+  (`EngineOutput.data["hourly"]`) until `hourly_points` (C-004); no engine consumes it. Proof: `python -m eval.hourly_proof`.
+  **Why unsupported (review finding F11, not fixed):** the split takes its Ramadan and Eid day classes from
+  `calendar_features.features_for` without `force`, so with the production setting `BE_FORECAST_CALENDAR=0` it gets
+  none and would split Ramadan and Eid days with normal-day hour shares, which D12 rules out (the iftar and suhoor
+  peaks cannot be guessed). Do not switch `BE_FORECAST_HOURLY` on for a client. It can become supported only when
+  (1) the split reads its day classes from the Calendar Context Service whatever `BE_FORECAST_CALENDAR` says, with a
+  test that a Ramadan day without the branch's own Ramadan history gets no split; (2) the tenant's own Ramadan and
+  Eid hourly history is present; (3) `hourly_points` (C-004) is agreed with .NET; (4) Mohamed approves.
 - **Live accuracy (step 10, engine 0.13.0), off by default** (`engines/forecast/accuracy.py`,
   `BE_FORECAST_ACCURACY=1`): scores the forecasts published before the run (read through `RunContext.results_reader`,
   the .NET client's `published_results`; the mock serves it, C-006 pending) on usable days only, with scale and

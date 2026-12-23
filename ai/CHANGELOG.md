@@ -2,7 +2,7 @@
 
 Changes to `.NET`-facing contracts are recorded separately in `docs/dotnet/CONTRACTS_CHANGELOG.md`.
 
-## Engine 0.15.0, unreleased (branch `fix/pre-launch-hardening`, from `ai/main` b14d8d3; not merged, not pushed)
+## Engine 0.15.0, unreleased (branch `fix/pre-launch-hardening`, from `ai/main` b14d8d3; pull request for review, not merged)
 
 **What changes in the output, against 0.14.0** (defaults unchanged: foundation + bias on, weekday intervals on,
 `BE_FORECAST_WORKERS=auto`, calendar and cleaning off; Rule 7 unchanged):
@@ -19,13 +19,33 @@ Changes to `.NET`-facing contracts are recorded separately in `docs/dotnet/CONTR
   instead of failing the run (F3).
 - **Branches in Kuwait, Qatar, Bahrain, Oman and Jordan** get Ramadan and Eid inputs (decision 2, F8): their
   forecasts change (per-country numbers in the decision 2 entry below).
-- **No number changes from F9 today:** `data/calendars/sa_overrides.csv` has no announcement (header only), so
-  Egyptian and Emirati branches got no override before or after. What changes is what happens once an operator
+- **No number changes from F9 today:** `data/calendars/sa_overrides.csv` holds only the observed 1447 starts, which
+  equal Umm al-Qura (entered 23 Dec 2026, below), so Egyptian and Emirati branches got no different date before or after. What changes is what happens once an operator
   enters a Saudi announcement: before, it also moved Egyptian and Emirati calendar inputs (the pooled model takes the
   calendar whatever `BE_FORECAST_CALENDAR` says); now it moves Saudi branches only. That row now also changes the
   config hash (F14).
 - **Unchanged:** every other branch's points, intervals, selected model and scores on single-source tenants without
   the cases above (the existing serial = parallel equivalence tests and the full suite pass unchanged).
+
+### After the gate, at Mohamed's request (23 Dec 2026; nothing here is based on the holdout result)
+- **Observed Saudi 1447 month starts entered** in `data/calendars/sa_overrides.csv`, each with its official source
+  (Supreme Court determination, published by SPA): 1 Ramadan **18 Feb 2026** (Royal Court statement,
+  spa.gov.sa/en/N2516805); 1 Shawwal **20 Mar 2026** (crescent not sighted on 29 Ramadan, so Ramadan had 30 days;
+  spa.gov.sa/en/N2541040); 1 Dhu al-Hijjah **18 May 2026** (Arafat 26 May; spa.gov.sa/en/N2587986). The pages show no
+  announcement time, so each row uses the end of the announcement day (Riyadh), the conservative choice. All three
+  equal Umm al-Qura: **no forecast or anomaly input changes** (verified: the calendar frame differs only in its
+  `status` and `source` columns on those 88 days, and neither the forecast's calendar features nor the anomaly engine
+  read them). The Calendar Context Service now returns those days as `confirmed` (observed) with the source, beside
+  the `expected` (calculated) records it always keeps, and the 1447 maintenance warnings are gone. The calendar
+  version is part of the config hash, so the engine key moves from `0.15.0-aad028fd-89e1c05e` (frozen for the
+  holdout) to `0.15.0-a99a0923-89e1c05e`; the holdout's numbers still describe this engine because no input moved.
+- **Hourly forecasting is unsupported in 0.15.0** (review finding F11, not fixed): with the production calendar
+  setting the hourly split has no Ramadan or Eid day classes; it stays off, unpublished and unused. Conditions for
+  supporting it: `docs/FORECAST_ENGINE.md` (hourly split).
+- **macOS crash investigated** (development machines only; not fixed in code): torch and LightGBM in one process
+  hang or segfault on macOS because three copies of the LLVM OpenMP runtime load together. Workaround (one runtime,
+  every reproduction passes) and the evidence that Linux is not affected: `docs/FORECAST_ENGINE.md`, install and
+  deployment.
 
 ### Final gate: the new holdout, run once (23 Dec 2026)
 - Indonesian food-and-beverage POS data (Mendeley `kcgf45y24m` v2, CC BY 4.0), approved by Mohamed as the new final
@@ -116,8 +136,8 @@ Changes to `.NET`-facing contracts are recorded separately in `docs/dotnet/CONTR
 - Egypt, the UAE, Kuwait, Qatar, Bahrain, Oman, Jordan: Umm al-Qura as an unverified `expected` fallback
   (`umm_al_qura_fallback`, coverage `partial`), the countries data/calendar.py already treats as Hijri-holiday
   countries. Sharjah (`AE-SH`): `is_weekend` null until its rule is verified. Other countries: no Hijri date.
-- `maintenance_warnings`: an expected start that passed without a recorded announcement is flagged (today every
-  Saudi movable month of the last 18 months: `sa_overrides.csv` has no rows); a missing expected date is flagged.
+- `maintenance_warnings`: an expected start that passed without a recorded announcement is flagged (on 22 Dec 2026
+  the three Saudi movable months of 1447; cleared on 23 Dec when their observed starts were entered); a missing expected date is flagged.
 - `run_tool` + `TOOL_SCHEMA`: the assistant's tool, validated arguments, the service output unchanged. The assistant
   wires it into its Tool Gateway on `feat/assistant-agents`; tenant and allowed branches come from the session.
 - Consumers (forecast features, M3) are **not** moved yet: a parity test shows the service's Hijri dates and weekends

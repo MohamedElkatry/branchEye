@@ -152,8 +152,10 @@ tool with the branches whose `city` is Jeddah and next week's dates, then explai
 Saudi Arabia: Hijri dates (Umm al-Qura + announced overrides), weekend (Fri-Sat since 29 Jun 2013), Ramadan, last ten
 nights, Eid al-Fitr, Eid al-Adha, Arafah, Hajj season (Makkah/Madinah), Islamic New Year, National Day (23 Sep),
 Founding Day (22 Feb, from 2022), payday (27th, moved off weekends), school holidays and Riyadh Season only where a
-cited source is entered. `data/calendars/sa_overrides.csv` holds **no announcement yet** (header only): every Saudi
-Hijri date is `expected` until an operator enters a cited one.
+cited source is entered. `data/calendars/sa_overrides.csv` holds the **observed 1447 starts** (1 Ramadan 18 Feb, 1 Shawwal 20 Mar,
+1 Dhu al-Hijjah 18 May 2026; Supreme Court via SPA, cited per row; entered 23 Dec 2026): those months are
+`confirmed` (observed). Every other Saudi Hijri date is `expected` (calculated, Umm al-Qura) until an operator enters
+a cited announcement.
 Egypt, the UAE, Kuwait, Qatar, Bahrain, Oman, Jordan: Hijri events from the temporary Umm al-Qura fallback (rule 4),
 always `expected`, coverage `partial`. Weekend rules exist in the repo for SA, AE (one federal rule) and EG only:
 other countries list `weekend:<CC>` as missing, and Sharjah (`AE-SH`, whose government rest days differ) gets

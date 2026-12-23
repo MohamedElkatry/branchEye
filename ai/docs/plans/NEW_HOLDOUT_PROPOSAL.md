@@ -111,4 +111,9 @@ once to the guard's results folder. Tested on synthetic files only (`tests/test_
 - **Consequence:** the files have now been read, and March was used as history for the April origins. Any later use
   of this dataset, its Ramadan included, is `CONTAMINATED_REUSE`. Ramadan evidence still needs another separately
   governed holdout or the first client's own data.
+- **After the run (23 Dec 2026, at Mohamed's request, not because of the result):** the observed Saudi 1447 month
+  starts were entered in the calendar table. They equal Umm al-Qura, so no forecast input changed, but the calendar
+  version is part of the config hash: the final engine's key is `0.15.0-a99a0923-89e1c05e` (frozen and run:
+  `0.15.0-aad028fd-89e1c05e`). The holdout's numbers describe the final engine's forecasts exactly; the guard still
+  refuses any further run (one run used).
 

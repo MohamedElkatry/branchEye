@@ -40,7 +40,7 @@ Files in `engines/forecast/`, line numbers at b14d8d3. Each gets a failing test 
 | F8 | calendar_features.py:52 | Kuwait, Qatar, Bahrain, Oman, Jordan get no Ramadan or Eid | fixed with decision 2 (forecast on the calendar service, unverified fallback) |
 | F9 | calendar_features.py:74 | a Saudi moon-sighting change also moves Egypt and the UAE | fixed, Task 2b (both call sites) |
 | F10 | closures.py:115 | with two sales systems on one branch, half-received days can be trusted | fixed, Task 2 (6589f21) |
-| F11 | engine.py:245 | the hourly split ignores Ramadan (hourly is gated off) | deferred: off, never published; needs tenant history |
+| F11 | engine.py:245 | the hourly split ignores Ramadan (hourly is gated off) | **not fixed: hourly forecasting is unsupported in 0.15.0** (off, never published, no consumer); conditions for support in `docs/FORECAST_ENGINE.md` |
 | F12 | data_checks.py:165 | one sale just before opening can hide a day cut short | fixed, Task 2 (6589f21) |
 | F13 | versioning.py:43 | torch/chronos versions are not in the config hash | fixed, Task 9 (`provenance.libraries`) |
 | F14 | calendar_features.py:188 | calendar changes are not in the config hash | fixed, Task 2b (`calendar_tables`) |

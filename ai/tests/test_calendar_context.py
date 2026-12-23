@@ -1,8 +1,8 @@
 """Task 16: the Calendar Context Service (data/calendar_context.py) and its assistant tool, against the contract
 docs/contracts/CALENDAR_CONTEXT.md. Known Umm al-Qura dates come from the hijridate tables the repo already uses
 (data/calendars/sa_month_starts.csv): Ramadan 1446 starts 1 Mar 2025, 1447 on 18 Feb 2026, 1448 on 8 Feb 2027, and
-1 Shawwal 1448 is 9 Mar 2027. No Saudi announcement is in the repo's table yet, so every Saudi record is `expected`
-unless a test enters one."""
+1 Shawwal 1448 is 9 Mar 2027. The repo's table holds the observed 1447 starts (Supreme Court via SPA, all equal to
+Umm al-Qura); every other Saudi month is `expected` unless a test enters an announcement."""
 
 from __future__ import annotations
 
@@ -56,7 +56,8 @@ def test_hijri_dates_match_umm_al_qura_including_month_boundaries(day, hijri):
     ctx = cc.calendar_context([_branch()], day, day, NOW)
     h = _day(ctx, day)["hijri"]
     assert (h["year"], h["month"], h["day"]) == hijri
-    assert h["authority"] == "umm_al_qura" and h["status"] == "expected"
+    observed_1447 = hijri[0] == 1447  # announced by the Supreme Court (sa_overrides.csv)
+    assert h["authority"] == "umm_al_qura" and h["status"] == ("confirmed" if observed_1447 else "expected")
     assert h["month_ar"] == cc.MONTHS[hijri[1]][1]
 
 
@@ -71,10 +72,17 @@ def test_hijri_dates_match_umm_al_qura_including_month_boundaries(day, hijri):
 def test_ramadan_and_eid_records_for_2025_to_2027_are_expected_with_their_source(year, ramadan, eid):
     ctx = cc.calendar_context([_branch()], ramadan, eid, NOW)
     r, e = _events(ctx, "ramadan"), _events(ctx, "eid_al_fitr")
-    assert [x["start_date"] for x in r] == [ramadan.isoformat()]
-    assert r[0]["end_date"] == date.fromordinal(eid.toordinal() - 1).isoformat()  # Ramadan ends the day before Eid
-    assert [x["start_date"] for x in e] == [eid.isoformat()]
-    assert {x["status"] for x in r + e} == {"expected"} and "Umm al-Qura" in r[0]["source_ref"]
+    assert {x["start_date"] for x in r} == {ramadan.isoformat()}  # expected and (once observed) confirmed: same day
+    assert {x["end_date"] for x in r} == {date.fromordinal(eid.toordinal() - 1).isoformat()}  # ends the day before Eid
+    assert {x["start_date"] for x in e} == {eid.isoformat()}
+    expected = [x for x in r + e if x["status"] == "expected"]
+    assert len(expected) == 2 and "Umm al-Qura" in expected[0]["source_ref"]  # the calculated records, always kept
+    confirmed = [x for x in r + e if x["status"] == "confirmed"]
+    if year == 2026:  # 1447 is observed: a confirmed record beside each expected one, with the SPA link
+        assert len(confirmed) == 2 and all("spa.gov.sa" in x["source_ref"] for x in confirmed)
+        assert all(x["superseded_by"] for x in expected)
+    else:
+        assert confirmed == []
     assert r[0]["calendar_version"] == ctx["calendar_version"] == cal.calendar_version()
 
 
@@ -313,9 +321,9 @@ def test_an_announcement_without_offset_is_read_as_riyadh_time(monkeypatch, tmp_
     with open(tables / "sa_overrides.csv", "a") as f:
         f.write("ramadan,1448,2027-02-09,2027-02-07T20:00:00,typed without offset\n")
     monkeypatch.setattr(cal, "OVERRIDES", tables / "sa_overrides.csv")
-    (a,) = cc.announcements()
+    (a,) = [x for x in cc.announcements() if x.hijri_year == 1448]
     assert a.announced_at == datetime(2027, 2, 7, 20, 0, tzinfo=RIYADH)
-    assert cc.known_overrides(datetime(2027, 2, 7, 16, 59, tzinfo=timezone.utc)) == {}  # 19:59 in Riyadh
+    assert (1448, 9) not in cc.known_overrides(datetime(2027, 2, 7, 16, 59, tzinfo=timezone.utc))  # 19:59 in Riyadh
     assert (1448, 9) in cc.known_overrides(datetime(2027, 2, 7, 17, 0, tzinfo=timezone.utc))
 
 
