@@ -25,6 +25,7 @@ from typing import Any
 
 from jsonschema import Draft202012Validator
 
+from agent.actions import DRAFT, DraftPolicy
 from agent.errors import ErrorCode, message
 from agent.tools.catalog import BY_NAME, TOOLS
 from agent.tools.shaping import shape, size_of
@@ -130,6 +131,7 @@ class ToolGateway:
         now: datetime | None = None,
         stale_after_hours: float = 48.0,
         local: dict[str, Callable[[dict[str, Any]], Any]] | None = None,
+        drafts: DraftPolicy | None = None,
     ):
         self.client = client
         self.user = user
@@ -137,6 +139,7 @@ class ToolGateway:
         self.max_result_bytes = max_result_bytes
         self.now = now  # None: freshness is not checked
         self.stale_after_hours = stale_after_hours
+        self.drafts = drafts  # the turn's action policy; without one nothing can be created
         self.local = local or {}  # tools answered inside the AI service, by name (same checks, no .NET call)
 
     def available_tools(self) -> list[ToolSpec]:
@@ -193,6 +196,13 @@ class ToolGateway:
             return self.refuse(call, ErrorCode.OUT_OF_SCOPE, f"branch {branch} is outside this user's scope")
         if branch is None:  # every tool, even ones without a branch_id argument (e.g. branch ranking)
             args["branch_ids"] = ",".join(self.user.branch_ids)
+        key = None
+        if spec.kind != "read":
+            if spec.name != DRAFT or self.drafts is None:  # the only action there is
+                return self.refuse(call, ErrorCode.ACTION_REFUSED)
+            if refusal := self.drafts.refusal(args):
+                return self.refuse(call, ErrorCode.ACTION_REFUSED, refusal)
+            self.drafts.sent, key = True, self.drafts.idempotency_key(args)
         handler = self.local.get(spec.name)
         detail = None
         if handler is not None:
@@ -201,13 +211,18 @@ class ToolGateway:
         elif spec.endpoint.startswith("local:"):
             return self.refuse(call, ErrorCode.NOT_AVAILABLE)
         else:
-            data, failed, attempts = self._call(spec, args, time_limit, started)
+            data, failed, attempts = self._call(spec, args, time_limit, started, key)
         if failed is not None:
-            if spec.kind == "draft" and failed in TRANSIENT:  # .NET may have created it before the failure
+            if self.drafts and spec.kind == "draft" and failed in (*TRANSIENT, ErrorCode.BAD_RESULT):
+                self.drafts.uncertain = True  # .NET may have created it before the failure
                 detail = f"{message(failed)}; the draft may have been created: check drafts in the app before retrying"
             out = self.refuse(call, failed, detail)
             out.attempts = attempts
             return out
+        if spec.kind == "draft" and self.drafts is not None:
+            made = data if isinstance(data, dict) else {}
+            self.drafts.draft_id = str(made.get("draft_id") or made.get("id") or "")
+            self.drafts.uncertain = not self.drafts.draft_id
         shaped = shape(
             spec.name,
             args,
@@ -259,7 +274,7 @@ class ToolGateway:
         return None, failed, detail or None
 
     def _call(
-        self, spec: ToolSpec, args: dict[str, Any], time_limit: float | None, started: float
+        self, spec: ToolSpec, args: dict[str, Any], time_limit: float | None, started: float, key: str | None = None
     ) -> tuple[Any, ErrorCode | None, int]:
         """(data, error code, attempts). A read gets one more try on a transient failure if time is left; a draft
         (POST) never: a retry could create a second draft."""
@@ -268,6 +283,8 @@ class ToolGateway:
             attempts += 1
             left = None if time_limit is None else time_limit - (time.perf_counter() - started)
             extra: dict[str, Any] = {} if left is None else {"timeout": max(left, 0.001)}
+            if key is not None:
+                extra["idempotency_key"] = key
             try:
                 data = self.client.call_tool(
                     spec.method, spec.endpoint, args, self.user.user_token, tenant_id=self.user.tenant_id, **extra

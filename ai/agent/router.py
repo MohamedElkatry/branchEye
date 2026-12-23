@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Any
 
+from agent.actions import DRAFT, asks_for_draft, normalize
 from agent.context import TenantFacts, safe_page
 from agent.tools.catalog import FORECAST_HORIZON_DAYS
 from contracts.tools import ChatRequest
@@ -40,7 +41,6 @@ DOMAIN_TOOLS: dict[str, frozenset[str]] = {
         {"create_purchase_request_draft", "get_inventory_status", "get_waste_summary", "get_staffing_plan"}
     ),
 }
-DRAFT = "create_purchase_request_draft"
 
 
 @dataclass
@@ -56,15 +56,6 @@ class Route:
 
 
 # ---------------------------------------------------------------- words, after normalize()
-_ALEF = str.maketrans({"أ": "ا", "إ": "ا", "آ": "ا", "ى": "ي", "ة": "ه", "ـ": None, "،": ",", "؟": "?", "’": "'"})
-_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")
-_TASHKEEL = re.compile("[ً-ْ]")
-
-
-def normalize(text: str) -> str:
-    return _TASHKEEL.sub("", text).translate(_ALEF).translate(_DIGITS).lower()
-
-
 METRICS = {
     "operating_margin_pct": r"margin|هامش",
     "operating_profit": r"\bprofits?\b|(?<!هامش )(?:ال)?ربح",
@@ -95,13 +86,6 @@ _ADVICE = re.compile(
     r"(?:what|how much|how many|which)\b[^.?!]{0,40}\b(?:should|do|must) (?:i|we)\b[^.?!]{0,30}\b(?:re)?order\b"
     r"|\b(?:should|need to) (?:re)?order\b|\breorder\b"
     r"|(?:اطلب|نطلب) (?:ايه|كام|كم|شو|وش|ماذا)|(?:وش|ايش|ايه|ماذا|كم|كام) (?:اطلب|نطلب)"
-)
-_CREATE = re.compile(
-    r"\b(?:create|make|draft|prepare|raise|open|submit|place)\b[^.?!]{0,30}\bpurchase (?:request|order)"
-    r"|(?:اعمل|اعملي|انشئ|جهز|سوي|سو|اكتب|افتح)[^.?!]{0,20}طلب شراء"
-)
-_NOT_A_REQUEST = re.compile(
-    r"\bhow (?:do|can|to|would)\b|\b(?:don't|do not|never|without)\b|(?:لا|ما|بدون) (?:ت|اع)|\bكيف\b"
 )
 
 # ---------------------------------------------------------------- time
@@ -247,7 +231,7 @@ def route(
         else []
     )
     kpi = bool(metrics or _OTHER_KPI.search(text))
-    explicit = bool(_CREATE.search(text)) and not _NOT_A_REQUEST.search(text)
+    explicit = asks_for_draft(req.message)
 
     wanted = []
     if analysis or (kpi and not ahead) or (ahead and past):  # "sales" next to "forecast" is the forecast's subject

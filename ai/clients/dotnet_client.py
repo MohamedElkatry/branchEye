@@ -69,10 +69,19 @@ class DotNetClient:
         return r.json()
 
     def _post(
-        self, path: str, body: Any, token: str | None = None, tenant_id: str | None = None, timeout: float | None = None
+        self,
+        path: str,
+        body: Any,
+        token: str | None = None,
+        tenant_id: str | None = None,
+        timeout: float | None = None,
+        idempotency_key: str | None = None,
     ) -> Any:
         extra: dict[str, Any] = {} if timeout is None else {"timeout": timeout}
-        r = self.http.post(path, json=body, headers=self._headers(token, tenant_id), **extra)
+        headers = self._headers(token, tenant_id)
+        if idempotency_key:  # C-033, proposed; .NET may ignore it
+            headers["Idempotency-Key"] = idempotency_key
+        r = self.http.post(path, json=body, headers=headers, **extra)
         if r.status_code >= 400:
             raise DotNetError(f"POST {path} -> {r.status_code}: {r.text[:300]}", status=r.status_code)
         return r.json()
@@ -132,13 +141,21 @@ class DotNetClient:
         user_token: str,
         tenant_id: str | None = None,
         timeout: float | None = None,
+        idempotency_key: str | None = None,
     ) -> Any:
         """One assistant tool call. Every failure is a DotNetError with a `kind`, so the Tool Gateway can answer
         with a fixed code; `timeout` is the time left in the turn for this call."""
         try:
             if method == "GET":
                 return self._get(endpoint, args, token=user_token, tenant_id=tenant_id, timeout=timeout)
-            return self._post(endpoint, args, token=user_token, tenant_id=tenant_id, timeout=timeout)
+            return self._post(
+                endpoint,
+                args,
+                token=user_token,
+                tenant_id=tenant_id,
+                timeout=timeout,
+                idempotency_key=idempotency_key,
+            )
         except httpx.TimeoutException as exc:
             raise DotNetError(f"{method} {endpoint} timed out", kind="timeout") from exc
         except httpx.HTTPError as exc:

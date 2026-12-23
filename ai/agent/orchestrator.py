@@ -21,8 +21,7 @@ from dataclasses import dataclass, field
 from functools import partial
 from typing import TYPE_CHECKING
 
-from agent.router import DOMAIN_TOOLS, DRAFT, Route
-from agent.tool_gateway import TRANSIENT
+from agent.router import DOMAIN_TOOLS, Route
 from agent.verify import _TAG, Verification
 from contracts.tools import ChatResponse
 
@@ -62,18 +61,6 @@ SPECIALIST_PROMPT = {
     "Keep the evidence tags.",
     "ar": "## دورك في هذه الرسالة\nأنت واحد من عدة متخصصين في هذا السؤال. {part} الأجزاء الأخرى يجيب عنها غيرك، "
     "فلا تذكرها.\nاكتب نتائج قصيرة فقط، كل نتيجة في سطر، بدون مقدمة وبدون خطوة تالية. حافظ على وسوم الأدلة.",
-}
-DRAFT_MADE = {
-    "en": "A purchase request draft was created ({id}). Confirm it in the app; don't ask for it again.",
-    "ar": "تم إنشاء مسودة طلب شراء ({id}). أكّدها في التطبيق ولا تطلبها مرة أخرى.",
-}
-NO_DRAFT = {
-    "en": "No purchase request draft was created.",
-    "ar": "لم يتم إنشاء مسودة طلب شراء.",
-}
-MAYBE_DRAFT = {
-    "en": "The purchase request draft may have been created: check your drafts in the app before asking again.",
-    "ar": "ربما تم إنشاء مسودة طلب الشراء: راجع المسودات في التطبيق قبل أن تطلبها مرة أخرى.",
 }
 RETRY = {
     "en": "\n\n(Your last findings had numbers that are not in the tool results. Use only the evidence tags.)",
@@ -174,18 +161,7 @@ def _specialist(agent: Agent, turn: Turn, system: str, route: Route, domain: str
     except Exception:  # failure isolation: this part is unknown, the others still answer
         log.exception("specialist %s failed", domain)
         section.status, section.reason, section.findings, section.used = "failed", "error", [], []
-    if section.status != "ok" and (draft := _draft_made(section)):  # it exists, whatever failed after it
-        note = DRAFT_MADE[lang].format(id=draft)
-        section.status, section.findings, section.used = "ok", [note], [agent.check(turn, section.work, note)]
     return section
-
-
-def _draft_made(section: Section) -> str:
-    """The id of a draft this specialist created."""
-    for out, _ in section.work.reused.values():
-        if out.result.ok and out.result.name == DRAFT and isinstance(out.result.data, dict):
-            return str(out.result.data.get("draft_id") or out.result.data.get("id") or "draft")
-    return ""
 
 
 def _specialists(agent: Agent, turn: Turn, system: str, route: Route) -> list[Section]:
@@ -211,10 +187,8 @@ def _specialists(agent: Agent, turn: Turn, system: str, route: Route) -> list[Se
 
 
 def _covers(checked: Verification, section: Section) -> bool:
-    """Whether the merged answer still carries this part: one of its values, or its draft's id."""
+    """Whether the merged answer still carries this part: one of its values."""
     values = {(e.path.rsplit("/", 1)[-1], e.value) for v in section.used for e in v.used}
-    if draft := _draft_made(section):
-        return draft in checked.text
     return not values or bool(values & {(e.path.rsplit("/", 1)[-1], e.value) for e in checked.used})
 
 
@@ -244,15 +218,13 @@ def orchestrate(agent: Agent, turn: Turn, system: str, route: Route) -> ChatResp
     if not good and all(s.reason in ("unavailable", "deadline") for s in sections):
         return agent.fallback(turn, sections[0].reason)
     # a failed tool already says so in the answer (compose); this covers a specialist that failed some other way
-    told = {d for d in route.domains for o in merged.outcomes if not o.ok and o.tool in DOMAIN_TOOLS[d]}
+    # and what became of a draft is always said (Turn.draft_note)
+    told = {"operations"} | {
+        d for d in route.domains for o in merged.outcomes if not o.ok and o.tool in DOMAIN_TOOLS[d]
+    }
     unknown = [
         UNKNOWN[lang].format(part=TITLES[s.domain][lang]) for s in sections if s.status != "ok" and s.domain not in told
     ]
-
-    for s in sections:  # the model's words can't settle whether something was created
-        if s.domain == "operations" and not _draft_made(s):
-            sent = any(o.tool == DRAFT and o.code in {str(c) for c in TRANSIENT} for o in s.work.outcomes)
-            unknown.append((MAYBE_DRAFT if sent else NO_DRAFT)[lang])
 
     def written(parts: list[Section]) -> str:
         return "\n\n".join(f"**{TITLES[s.domain][lang]}**\n" + "\n".join(s.findings) for s in parts)
