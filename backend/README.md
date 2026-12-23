@@ -53,7 +53,7 @@ Email and password, with ASP.NET Core Identity on the `users` table. The code is
 | Endpoint | What it does |
 |---|---|
 | `POST /api/auth/login` | `{ email, password }`. Sets the session cookie and returns the user, like `/api/auth/me`. Five wrong passwords lock the account for 2 minutes. |
-| `GET /api/auth/me` | The signed-in user, with their company and their one role (`{ id, name, isAdmin }`). 401 when nobody is signed in. |
+| `GET /api/auth/me` | The signed-in user, with their company, their one role (`{ id, name, isAdmin }`) and their `permissions` (keys; every key for an admin). 401 when nobody is signed in. |
 | `POST /api/auth/logout` | Ends the session. |
 | `POST /api/auth/change-password` | `{ currentPassword, newPassword }`. Signs the user out of every other browser. |
 | `POST /api/auth/forgot-password` | `{ email }`. Emails a link to set a new password. Always answers 202, so nobody can use it to find out which emails have accounts. |
@@ -89,4 +89,12 @@ With the API and the web app (`npm run dev` in `frontend/`) running, open that l
 - On load, `GET /api/auth/me`. A 401 means nobody is signed in: show the sign-in page.
 - When `mustChangePassword` is true, show only a change-password page (`POST /api/auth/change-password`). Every other `/api` endpoint answers 403 until then.
 - A `/set-password` page for invitation and reset links: read `email` and `token` from the address and send them with the new password to `POST /api/auth/reset-password`.
-- Errors come as `{ "error": code, "message": text, "details": [...] }`. The codes: `invalid_request`, `invalid_credentials`, `locked_out`, `two_factor_unsupported`, `not_signed_in`, `wrong_password`, `password_rejected`, `invalid_link`, `password_change_required`.
+- Errors come as `{ "error": code, "message": text, "details": [...] }`. The codes: `invalid_request`, `invalid_credentials`, `locked_out`, `two_factor_unsupported`, `not_signed_in`, `wrong_password`, `password_rejected`, `invalid_link`, `password_change_required`, `forbidden`.
+- Use `permissions` from `/api/auth/me` to hide pages and buttons the user can't use. The API still checks every request.
+
+## Roles and permissions
+
+- **Roles** belong to a company, and every user has exactly one (`users.role_id`). Each company has one **Admin** role (`is_admin`): every permission and every branch. The database refuses to change or delete it, or to turn another role into it. The other roles start as copies of the defaults (`Role.CreateDefaults`) and are the company's to edit.
+- **Permissions** are a product-wide catalog, `app.permissions`, seeded from `Permissions.All` in `src/BranchEye.Core/Access/Permission.cs`, so a new permission needs a migration. `admin_only` permissions (`users.manage`, `roles.manage`, `company.manage`) belong to the Admin role alone. `app.role_permissions` holds what each company gives its other roles; the database refuses rows for the Admin role or for admin-only permissions.
+- **The check:** mark an endpoint in `app.MapBranchEyeApi()` with `.RequirePermission(Permissions.X)`. The group's one filter (`Access/RequirePermission.cs`) answers 403 `forbidden` when the user lacks it. An endpoint with no permission is open to every signed-in user.
+- **The branch filter:** get the user's `UserAccess` from `AccessService` and filter branch data in the query with `.VisibleTo(access)` (branches) or `.InBranchesOf(access)` (rows that implement `IBranchScoped`). Admins and users with `all_branches` see every branch; anyone else sees the branches in `user_branch_scope`.

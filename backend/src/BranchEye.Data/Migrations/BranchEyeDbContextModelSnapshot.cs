@@ -249,6 +249,47 @@ namespace BranchEye.Data.Migrations
                     b.ToTable("audit_log", "app");
                 });
 
+            modelBuilder.Entity("BranchEye.Core.Access.Permission", b =>
+                {
+                    b.Property<string>("Key")
+                        .HasColumnType("text")
+                        .HasColumnName("key");
+
+                    b.Property<bool>("AdminOnly")
+                        .HasColumnType("boolean")
+                        .HasColumnName("admin_only");
+
+                    b.Property<string>("Module")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("module");
+
+                    b.HasKey("Key")
+                        .HasName("pk_permissions");
+
+                    b.ToTable("permissions", "app");
+
+                    b.HasData(
+                        new
+                        {
+                            Key = "users.manage",
+                            AdminOnly = true,
+                            Module = "users"
+                        },
+                        new
+                        {
+                            Key = "roles.manage",
+                            AdminOnly = true,
+                            Module = "roles"
+                        },
+                        new
+                        {
+                            Key = "company.manage",
+                            AdminOnly = true,
+                            Module = "company"
+                        });
+                });
+
             modelBuilder.Entity("BranchEye.Core.Access.Role", b =>
                 {
                     b.Property<Guid>("Id")
@@ -286,6 +327,32 @@ namespace BranchEye.Data.Migrations
                         .HasDatabaseName("ix_roles_company_id_name");
 
                     b.ToTable("roles", "app");
+                });
+
+            modelBuilder.Entity("BranchEye.Core.Access.RolePermission", b =>
+                {
+                    b.Property<Guid>("RoleId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("role_id");
+
+                    b.Property<string>("PermissionKey")
+                        .HasColumnType("text")
+                        .HasColumnName("permission_key");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("company_id");
+
+                    b.HasKey("RoleId", "PermissionKey")
+                        .HasName("pk_role_permissions");
+
+                    b.HasIndex("PermissionKey")
+                        .HasDatabaseName("ix_role_permissions_permission_key");
+
+                    b.HasIndex("CompanyId", "RoleId")
+                        .HasDatabaseName("ix_role_permissions_company_id_role_id");
+
+                    b.ToTable("role_permissions", "app");
                 });
 
             modelBuilder.Entity("BranchEye.Core.Access.UserBranchScope", b =>
@@ -526,6 +593,24 @@ namespace BranchEye.Data.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_roles_companies_company_id");
+                });
+
+            modelBuilder.Entity("BranchEye.Core.Access.RolePermission", b =>
+                {
+                    b.HasOne("BranchEye.Core.Access.Permission", null)
+                        .WithMany()
+                        .HasForeignKey("PermissionKey")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_role_permissions_permissions_permission_key");
+
+                    b.HasOne("BranchEye.Core.Access.Role", null)
+                        .WithMany()
+                        .HasForeignKey("CompanyId", "RoleId")
+                        .HasPrincipalKey("CompanyId", "Id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_role_permissions_roles_company_id_role_id");
                 });
 
             modelBuilder.Entity("BranchEye.Core.Access.UserBranchScope", b =>

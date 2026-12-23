@@ -1,4 +1,5 @@
 using System.Net;
+using BranchEye.Api.Access;
 using BranchEye.Api.Email;
 using BranchEye.Core.Access;
 using BranchEye.Core.Tenancy;
@@ -18,6 +19,8 @@ public sealed record SessionUser(
     Guid CompanyId,
     string CompanyName,
     SessionRole Role,
+    // The permission keys the user has (all of them for an admin), so the web app can hide what they can't use.
+    string[] Permissions,
     bool AllBranches,
     bool MustChangePassword);
 
@@ -28,6 +31,7 @@ public sealed class AuthService(
     BranchEyeDbContext db,
     TenantContext tenant,
     UserManager<AppUser> users,
+    AccessService accessService,
     IEmailSender emailSender,
     IOptions<AuthOptions> options)
 {
@@ -86,8 +90,9 @@ public sealed class AuthService(
             .Where(r => r.CompanyId == user.CompanyId && r.Id == user.RoleId)
             .Select(r => new SessionRole(r.Id, r.Name, r.IsAdmin))
             .SingleAsync(cancellationToken);
+        var access = await accessService.GetAsync(user, cancellationToken);
         return new SessionUser(user.Id, EmailOf(user), user.FullName, user.JobTitle, user.CompanyId, companyName,
-            role, user.AllBranches, user.MustChangePassword);
+            role, access.PermissionKeys.Order().ToArray(), user.AllBranches, user.MustChangePassword);
     }
 
     /// <summary>

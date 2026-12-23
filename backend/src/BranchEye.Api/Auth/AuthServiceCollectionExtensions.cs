@@ -1,3 +1,4 @@
+using BranchEye.Api.Access;
 using BranchEye.Api.Email;
 using BranchEye.Core.Access;
 using BranchEye.Data;
@@ -61,6 +62,7 @@ public static class AuthServiceCollectionExtensions
         services.AddDataProtection().SetApplicationName("BranchEye");
         services.Configure<DataProtectionTokenProviderOptions>(o => o.TokenLifespan = LinkLifetime);
         services.AddScoped<AuthService>();
+        services.AddScoped<AccessService>();
 
         if (environment.IsDevelopment())
             services.AddSingleton<IEmailSender, LogEmailSender>();

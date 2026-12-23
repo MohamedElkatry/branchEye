@@ -60,6 +60,32 @@ internal sealed class RoleConfiguration : IEntityTypeConfiguration<Role>
     }
 }
 
+internal sealed class PermissionConfiguration : IEntityTypeConfiguration<Permission>
+{
+    public void Configure(EntityTypeBuilder<Permission> b)
+    {
+        b.ToTable("permissions");
+        b.HasKey(p => p.Key);
+        b.HasData(Permissions.All.Select(p => new Permission { Key = p.Key, Module = p.Module, AdminOnly = p.AdminOnly }));
+    }
+}
+
+internal sealed class RolePermissionConfiguration : IEntityTypeConfiguration<RolePermission>
+{
+    public void Configure(EntityTypeBuilder<RolePermission> b)
+    {
+        b.ToTable("role_permissions");
+        b.HasKey(x => new { x.RoleId, x.PermissionKey });
+        // Includes the company, so the row's company_id always matches its role's.
+        b.HasOne<Role>().WithMany()
+            .HasForeignKey(x => new { x.CompanyId, x.RoleId })
+            .HasPrincipalKey(r => new { r.CompanyId, r.Id })
+            .OnDelete(DeleteBehavior.Cascade);
+        // Taking a permission out of the catalog takes it away from every role.
+        b.HasOne<Permission>().WithMany().HasForeignKey(x => x.PermissionKey).OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
 internal sealed class UserBranchScopeConfiguration : IEntityTypeConfiguration<UserBranchScope>
 {
     public void Configure(EntityTypeBuilder<UserBranchScope> b)
