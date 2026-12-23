@@ -6,6 +6,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from agent.actions import DraftPolicy
 from agent.errors import ErrorCode
 from agent.loop import Agent
 from agent.tool_gateway import ToolGateway
@@ -91,7 +92,8 @@ def test_a_draft_is_never_retried():
         name="create_purchase_request_draft",
         arguments={"branch_id": "3", "lines": [{"item_id": "m", "qty": 1}]},
     )
-    out = ToolGateway(dotnet(handler), user(permissions=["purchasing.create"])).execute_detailed(draft)
+    policy = DraftPolicy("Create a purchase request for 1 of m")
+    out = ToolGateway(dotnet(handler), user(permissions=["purchasing.create"]), drafts=policy).execute_detailed(draft)
     assert not out.result.ok and out.code == ErrorCode.UPSTREAM_ERROR and len(sent) == 1
 
 
@@ -115,7 +117,11 @@ def test_a_failed_draft_is_not_sent_again_when_the_model_repeats_the_call():
         ]
     )
     Agent(llm, dotnet(handler)).chat(
-        ChatRequest(conversation_id="x", message="draft", user=user(permissions=["purchasing.create"]))
+        ChatRequest(
+            conversation_id="x",
+            message="Create a purchase request for 1 of m",
+            user=user(permissions=["purchasing.create"]),
+        )
     )
     assert len(sent) == 1
     told = json.loads([m for m in llm.seen[1] if m["role"] == "tool"][-1]["content"])

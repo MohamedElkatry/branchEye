@@ -27,6 +27,7 @@ class ErrorCode(StrEnum):
     TURN_DEADLINE = "turn_deadline"
     LLM_UNAVAILABLE = "llm_unavailable"
     INTERNAL = "internal_error"
+    ACTION_REFUSED = "action_refused"  # not asked for by the user, or against the action policy (agent/actions.py)
 
 
 MESSAGES: dict[ErrorCode, str] = {
@@ -47,6 +48,7 @@ MESSAGES: dict[ErrorCode, str] = {
     ErrorCode.TURN_DEADLINE: "no time left in this turn",
     ErrorCode.LLM_UNAVAILABLE: "the language model is unavailable",
     ErrorCode.INTERNAL: "internal error",
+    ErrorCode.ACTION_REFUSED: "this action is not allowed",
 }
 
 
