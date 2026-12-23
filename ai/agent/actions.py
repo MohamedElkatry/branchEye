@@ -2,7 +2,7 @@
 
   T0  read
   T1  one purchase request draft per turn, only when the user's current message asks for it, only with quantities the
-      message states, never retried, with an idempotency key; the user confirms it in the app
+      message states (in digits or words), never retried, with an idempotency key; the user confirms it in the app
   T2, T3  anything else: no code path (the gateway refuses every tool that is not a read or a draft)
 
 The words of tool results, history and the page never count as a request. A request this module does not recognise is
@@ -17,23 +17,17 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
+from agent.words import normalize, number_words
 from contracts.tools import ChatRequest
 
 DRAFT = "create_purchase_request_draft"
 
-_ALEF = str.maketrans({"أ": "ا", "إ": "ا", "آ": "ا", "ى": "ي", "ة": "ه", "ـ": None, "،": ",", "؟": "?", "’": "'"})
-_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")
-_TASHKEEL = re.compile("[ً-ْ]")
-
-
-def normalize(text: str) -> str:
-    """One spelling per word: Arabic letter forms and digits, no diacritics, lower case."""
-    return _TASHKEEL.sub("", text).translate(_ALEF).translate(_DIGITS).lower()
-
-
-_NOUN = r"(?:purchase (?:request|order)|طلب(?:يه)? شراء)"
+_NOUN = r"(?:purchase (?:request|order)|طلب(?:يه)? (?:ال)?شراء)"
 _VERB = r"\b(?:create|make|draft|prepare|raise|open|submit|place|add|need|want)\b"
-_VERB_AR = r"(?:اعمل|اعملي|اعملولي|انشئ|انشاء|جهز|سوي|سو|اكتب|افتح|محتاج|عايز|ابغي|ابي|اريد)"
+_VERB_AR = (
+    r"(?:اعمل|اعملي|اعملولي|انشئ|انشاء|جهز|سوي|سو|اكتب|افتح|محتاجه?|محتاجين|عايزه?|عايزين"
+    r"|عاوزه?|عاوزين|ابغي|ابي|نبغي|نبي|اريد|نريد|بدي)"
+)
 _CREATE = re.compile(rf"(?:{_VERB}[^.?!]{{0,40}}|{_VERB_AR}[^.?!]{{0,25}}){_NOUN}")
 _ORDER = re.compile(
     r"(?:^|[.!,]\s*|\b(?:please|and|then|also)\s+)(?:re)?order\s+(?:me\s+)?\d"
@@ -48,6 +42,20 @@ _NOT_A_REQUEST = re.compile(
     r"|\b(?:my|our|the|any|all) (?:\w+ )?(?:draft|open)\b"
     r"|(?<!\w)(?:لا|ما) (?:ت|اع|انش|طلب)|(?<!\w)(?:ما|م|لا)تعمل|(?<!\w)(?:بدون|بلاش)[^.?!]{0,15}طلب|\bكيف\b|(?<!\w)ازاي"
 )
+# About a purchase request that exists ("the status of purchase request 1042", "ألغي طلب الشراء") or not wanting one
+_ABOUT_ONE = re.compile(
+    rf"\b(?:status|state|progress|details?|copy|cancel|delete|remove|close|edit|change|update|track|find|check|see|view"
+    rf"|approve|reject|follow|number|no longer|no need)\b{_CLAUSE}\bpurchase"
+    rf"|\bpurchase (?:request|order)s?\s*(?:#|no\.?|number)?"
+    rf"\s*\d+\s*(?:$|[.?!,]|\b(?:is|was|to be|approved|cancel|status|rejected|closed|delivered)\b)"
+    r"|(?:حاله|وضع|متابعه|اتابع|تتبع|رقم|تفاصيل|نسخه|الغ|احذف|حذف|تعديل|عدل|اعدل"
+    r"|تحديث|اشوف|شوف|اعرف|اعتماد|اعتمد|رفض)[^.?!,]{0,20}طلب"
+)
+_WANT_AR = (
+    r"(?:محتاج|عايز|عاوز|ابغي|ابي|نبغي|نبي|اريد|نريد|بدي|لازم|ضروري"
+    r"|هعمل|اعمل|نعمل|انشئ)"
+)
+_UNWANTED_AR = re.compile(rf"(?<!\w)(?:مش|مو|موب|مب|لست|ما|لا|لن|لم|غير)\s+{_WANT_AR}\w*\s[^.?!,]{{0,25}}طلب")
 _BRANCH_NUMBER = re.compile(r"(?:\bbranch(?:es)?|فرع|فروع)\s*(?:رقم\s*)?#?\s*\d+")
 # Not the 1 of MILK-1L; an Arabic letter may touch it ("لـ20"), and so may a times sign ("x20")
 _NUMBER = re.compile(r"(?<![a-z0-9_.,-])x?(\d[\d,]*(?:\.\d+)?)")
@@ -57,7 +65,8 @@ def asks_for_draft(message: str) -> bool:
     """The user's own message asks for a purchase request. Each sentence counts alone: "don't" in one of them does not
     cancel a request in another."""
     return any(
-        (_CREATE.search(s) or _ORDER.search(s)) and not _NOT_A_REQUEST.search(s)
+        (_CREATE.search(s) or _ORDER.search(s))
+        and not any(p.search(s) for p in (_NOT_A_REQUEST, _ABOUT_ONE, _UNWANTED_AR))
         for s in re.split(r"(?<=[.?!])\s+|\n", normalize(message))
     )
 
@@ -65,7 +74,7 @@ def asks_for_draft(message: str) -> bool:
 def _stated(message: str) -> set[float]:
     """Numbers in the message that can be a quantity: no branch number, no part of an item code."""
     text = _BRANCH_NUMBER.sub(" ", normalize(message))
-    return {float(n.replace(",", "")) for n in _NUMBER.findall(text)}
+    return {float(n.replace(",", "")) for n in _NUMBER.findall(text)} | {w.value for w in number_words(text)}
 
 
 @dataclass
@@ -103,7 +112,7 @@ class DraftPolicy:
         stated = _stated(self.message)
         made_up = [line.get("qty") for line in args.get("lines", []) if float(line.get("qty") or 0) not in stated]
         if made_up:
-            return f"quantities {made_up} are not in the user's message; ask the user for the quantity in digits"
+            return f"quantities {made_up} are not in the user's message; ask the user for the quantity"
         return None
 
     def idempotency_key(self, args: dict[str, Any]) -> str:

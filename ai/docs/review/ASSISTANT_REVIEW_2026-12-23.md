@@ -15,6 +15,14 @@ that wrote the code, by reading it and by running each suspicion; an independent
 | 6 | With the calendar tool on, a user without forecast access got the calendar for a forecast question | no clear refusal |
 | 7 | An interrupted benchmark lost every answer | hours of model time |
 
+## Independent review (24 Dec 2026)
+
+| Finding | Answer |
+|---|---|
+| The fixes above were not on the branch | they are (`ccffd4a`); it had read an older copy |
+| "عايز حالة طلب شراء 1042" and "مش عايز طلب شراء" counted as requests for a draft | real; status, cancel, approve and negated messages no longer do, in Arabic and English. No draft could have been sent without a quantity the message states |
+| "عشرين بالمئة" passed unchecked | real, and wider: so did "مليون ريال", "two hundred thousand riyals" and a correct value followed by "million". Numbers in words now need a source like digits (`agent/words.py`), so quantities in words are accepted too |
+
 ## Checked, no problem found
 
 - Defaults: specialists, C-031 fields and external models are off; the action policy is on.
@@ -28,15 +36,15 @@ that wrote the code, by reading it and by running each suspicion; an independent
 - A crash in the calendar service never failed the whole turn; the gateway already contained it.
 - "Two changelog conflicts" with the forecast branch is out of date: there are five, two of them in code.
 
-## Tests
+## Tests (24 Dec 2026, after both reviews)
 
-- This branch: 1,151 passed, 124 skipped (data not in git), 0 failed; coverage 93.79%; lint, types and bandit clean.
-- Trial merge with the forecast branch at `71b7fbf`: 1,312 passed, 0 failed. It then moved to `a4a8be2`: the merge was
-  redone; 1316 passed, 0 failed.
+- This branch: 1,199 passed, 124 skipped (data not in git), 0 failed; coverage 93.84%; lint, types and bandit clean.
+- Trial merge with the forecast branch at `9ddaa44`: 1,365 passed, 124 skipped, 0 failed.
 
 ## Left
 
 1. `make assistant-benchmark`: answer quality, language, speed and the specialists' verdict are all unmeasured.
 2. .NET: agreement on C-030..C-036; C-034 blocks release.
 3. The merge, after the forecast branch (`../plans/merge/README.md`).
-4. Known limits: quantities in words ("twenty") are refused with a hint; item codes are not checked on our side.
+4. Known limits: item codes are not checked on our side; fractions in words ("half the sales", "doubled") are not checked
+   against the data.

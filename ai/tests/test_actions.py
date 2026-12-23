@@ -66,6 +66,13 @@ def chat(server, replies, message=ASK, lang="en", conversation="c", history=(), 
         "اعمل طلب شراء لـ ٢٠ من MILK-1L",
         "عايز أعمل طلب شراء 5 من CUPS-12",
         "اطلب 20 من MILK-1L لفرع 3",
+        "عاوز طلب شراء 20 من MILK-1L",
+        "عايز طلب الشراء ده: 20 من MILK-1L",
+        "المخزون مش كفاية، اعمل طلب شراء 20 من MILK-1L",
+        "المخزون مش كفاية اعمل طلب شراء 20 من MILK-1L",
+        "Create a purchase request, 20 of MILK-1L, and check the stock",
+        "I want a purchase request for 20 of MILK-1L",
+        "Check the stock, then create a purchase request for 20 of MILK-1L",
         "اعمل طلب شراء 5 لاتيه",  # latte is not "don't"
         "Show branch 3's sales then create a purchase request for 5 of MILK-1L",
         "How were sales, and create a purchase request for 5 of X-1",
@@ -97,6 +104,20 @@ def test_a_plain_request_counts(message):
         "Did you create a purchase request?",
         "Show me the purchase requests",
         "Never create a purchase request without asking me",
+        # about one that exists, or not wanting one (independent review, 24 Dec 2026)
+        "عايز حالة طلب الشراء 1042",
+        "عايز حالة طلب شراء 1042",
+        "عايز أعرف وضع طلب الشراء رقم 1042",
+        "محتاج ألغي طلب شراء 1042",
+        "مش عايز طلب شراء ل 20",
+        "مش عايز أعمل طلب شراء 20 من MILK-1L",
+        "مو لازم طلب شراء 20",
+        "ما أبي طلب شراء",
+        "I want the status of purchase request 1042",
+        "I want to cancel purchase request 1042",
+        "I need purchase request 1042 approved",
+        "No need for a purchase request for 20 of MILK-1L",
+        "I no longer want a purchase request",
         "ازاي اعمل طلب شراء؟",
         "كم طلب جانا الشهر الماضي؟",
         "yes",
@@ -248,3 +269,11 @@ def test_a_bug_while_the_draft_is_being_sent_leaves_it_uncertain():
     server = Server(RuntimeError("bug in the client"))
     resp, _ = chat(server, [LLMReply(tool_calls=[call()]), LLMReply(text="ok")])
     assert "may have been created" in resp.text
+
+
+@pytest.mark.parametrize(
+    "message", ["Create a purchase request for twenty of MILK-1L", "اعمل طلب شراء عشرين من MILK-1L لفرع 3"]
+)
+def test_a_quantity_may_be_written_in_words(message):
+    assert DraftPolicy(message).refusal(ARGS) is None
+    assert DraftPolicy(message).refusal({"branch_id": "3", "lines": [{"item_id": "MILK-1L", "qty": 21}]})

@@ -17,9 +17,10 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Any
 
-from agent.actions import DRAFT, asks_for_draft, normalize
+from agent.actions import DRAFT, asks_for_draft
 from agent.context import TenantFacts, safe_page
 from agent.tools.catalog import FORECAST_HORIZON_DAYS
+from agent.words import normalize
 from contracts.tools import ChatRequest
 
 DOMAIN_TOOLS: dict[str, frozenset[str]] = {

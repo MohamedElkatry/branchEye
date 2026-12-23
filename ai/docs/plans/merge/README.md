@@ -1,10 +1,9 @@
 # Merging this branch with the forecast branch
 
-Checked 23 Dec 2026 against `fix/pre-launch-hardening` at `a4a8be2`, in a scratch clone.
+Checked 24 Dec 2026 against `fix/pre-launch-hardening` at `9ddaa44`, in a scratch clone.
 
-**First check that branch has not moved** in the files the patch replaces: `git diff a4a8be2 ai/main --
-ai/clients/dotnet_client.py ai/app/main.py` must be empty. If it is not, redo those files by hand: the patch replaces
-them whole, so it would silently drop newer work there. (It happened once already, the same evening.)
+The patch adds our side on top of **their** `main.py` and `dotnet_client.py`, so newer work there is kept. If they
+change the same lines, `git apply` stops with an error: resolve those files by hand, never with one side alone.
 
 **Conflicts:** `CHANGELOG.md`, `ARCHITECTURE.md` and `docs/dotnet/CONTRACTS_CHANGELOG.md` (both sides added text: keep both),
 `app/main.py` and `clients/dotnet_client.py` (resolved in the patch).
@@ -12,7 +11,7 @@ them whole, so it would silently drop newer work there. (It happened once alread
 After the forecast branch is in `ai/main`, from the repository root on `feat/assistant-agents`:
 
     git merge ai/main                        # stops on the five conflicts
-    git checkout --ours ai/app/main.py ai/clients/dotnet_client.py
+    git checkout --theirs ai/app/main.py ai/clients/dotnet_client.py
     git apply ai/docs/plans/merge/forecast-merge.patch
     # the three .md files: keep both sides, delete the markers
     cd ai && python -m scripts.export_contracts && ruff check . && mypy && pytest

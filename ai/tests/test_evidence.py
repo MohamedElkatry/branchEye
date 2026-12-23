@@ -503,3 +503,60 @@ def test_fuzzed_lists_ranges_and_tables_never_keep_an_unknown_number():
         out = re.sub(r"(?m)^\s*\d{1,2}[.)](?:\s+|$)", "", _two_branches(answer).text)  # list markers are layout
         kept = {float(n.replace(",", "")) for n in re.findall(r"\d[\d,]*(?:\.\d+)?", out)}
         assert not kept & {float(n) for n in poison}, (answer, out)
+
+
+# ---------------------------------------------------------------- numbers written out in words (independent review)
+@pytest.mark.parametrize(
+    "text, lang",
+    [
+        ("ارتفعت المبيعات عشرين بالمئة.", "ar"),
+        ("ارتفعت المبيعات بنسبة خمسة وعشرين في المية.", "ar"),
+        ("زادت المبيعات خمسة بالمئة.", "ar"),
+        ("المبيعات مليون ريال.", "ar"),
+        ("المبيعات ثلاثة آلاف وخمسمئة ريال.", "ar"),
+        ("عدد الطلبات ثلاثة عشر طلب.", "ar"),
+        ("عدد الطلبات تلتمية وخمسين.", "ar"),
+        ("Sales rose twenty percent.", "en"),
+        ("Sales rose by two and a half percent.", "en"),
+        ("Sales were two hundred thousand riyals.", "en"),
+        ("There were five orders.", "en"),
+        ("Sales will be steady for forty days.", "en"),
+        ("It happened on twenty June.", "en"),
+        ("Sales were {{ev:1}} million.", "en"),
+        ("المبيعات {{ev:1}} ألف.", "ar"),
+    ],
+)
+def test_an_unsupported_number_in_words_is_removed(text, lang):
+    assert _two_branches(text, lang).text == ""
+
+
+@pytest.mark.parametrize(
+    "text, lang",
+    [
+        ("المبيعات مئة واثنان وثمانون ألف وأربعمئة وخمسين ريال.", "ar"),
+        ("المبيعات مئة واثنين وثمانين ألف ريال.", "ar"),  # rounded to thousands, like 182K
+        ("بلغت المبيعات 182 ألف ريال.", "ar"),
+        ("عدد الطلبات ثمانمئة وعشرة.", "ar"),
+        ("فرعين من فروعك أداؤهما جيد، وواحد منهم أفضل.", "ar"),
+        ("ألف شكر على سؤالك.", "ar"),
+        ("Sales were one hundred and eighty-two thousand four hundred fifty riyals.", "en"),
+        ("There were eight hundred and ten orders.", "en"),
+        ("Two of your branches did well, and one of them led.", "en"),
+        ("It ended on thirty June.", "en"),
+    ],
+)
+def test_a_supported_number_in_words_and_plain_language_are_kept(text, lang):
+    v = _two_branches(text, lang)
+    assert v.segments_removed == 0 and v.text
+
+
+def test_no_percentage_in_words_survives_without_a_source():
+    """Every value from 1 to 99, both languages: none of them is in the results."""
+    ones = "واحد اثنين ثلاثة أربعة خمسة ستة سبعة ثمانية تسعة".split()
+    tens = "عشرين ثلاثين أربعين خمسين ستين سبعين ثمانين تسعين".split()
+    en_ones = "one two three four five six seven eight nine".split()
+    en_tens = "twenty thirty forty fifty sixty seventy eighty ninety".split()
+    said = [f"{w} بالمئة" for w in ones + tens] + [f"{o} و{t} بالمئة" for o in ones for t in tens]
+    said_en = [f"{w} percent" for w in en_ones + en_tens] + [f"{t}-{o} percent" for o in en_ones for t in en_tens]
+    assert [s for s in said if _two_branches(f"زادت المبيعات {s}.", "ar").text] == []
+    assert [s for s in said_en if _two_branches(f"Sales rose {s}.").text] == []
