@@ -54,6 +54,8 @@ will go). Frozen before any model has run on it, so it cannot be tuned to a resu
 
 ## 5. Tonight: two eval runs (model needed)
 
+*Superseded the same day by `ASSISTANT_MODELS.md` §5 (model registry, native Ollama).*
+
 From `ai/`, after `caffeinate -ims ollama pull hf.co/unsloth/Qwen3.8-27B-GGUF:UD-Q3_K_XL` (lid open, on AC) and
 `pkill -f "ollama serve"; OLLAMA_CONTEXT_LENGTH=16384 ollama serve > /tmp/ollama.log 2>&1 &`:
 

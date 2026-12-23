@@ -2,14 +2,17 @@
 
 The agent loop only depends on this interface, so switching or benchmarking providers is a config
 change (BE_LLM_PROVIDER / BE_LLM_MODEL). Adapters:
-  - `local` (default): self-hosted open-weight model (Qwen) over Ollama / llama.cpp / vLLM (clients/local_llm.py)
+  - `local` (default) / `ollama`: any Ollama model over its native API (clients/ollama_llm.py)
+  - `vllm`, `llamacpp`, `openai_compatible` (or `local` with a non-Ollama URL): clients/local_llm.py
   - `anthropic` (optional, paid, off by default): clients/anthropic_llm.py
+Named profiles and a choice per role: clients/registry.py and config/models.yaml.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 from typing import Any, Protocol
+from urllib.parse import urlparse
 
 from contracts.tools import ToolCall, ToolSpec
 
@@ -95,17 +98,26 @@ class ScriptedLLM:
         return self.replies.pop(0) if self.replies else LLMReply(text="(no more scripted replies)")
 
 
-LOCAL_PROVIDERS = ("local", "ollama", "vllm", "llamacpp")
+LOCAL_PROVIDERS = ("local", "ollama", "vllm", "llamacpp", "openai_compatible")
+_LOCAL_ONLY_OPTIONS = ("base_url", "think", "temperature", "num_ctx", "allow_cloud", "client")
+
+
+def _is_ollama_url(url: str) -> bool:
+    return not url or urlparse(url).port == 11434
 
 
 def get_llm(provider: str, model: str = "", api_key: str = "", **options: Any) -> LLMClient:
     """Build the configured adapter.
 
-    `options`: timeout, max_retries, max_tokens, base_url, think (local); effort, fallbacks (anthropic).
-    Options a provider does not use are ignored.
+    `options`: timeout, max_retries, max_tokens, base_url, think, temperature, num_ctx, allow_cloud, client (local);
+    effort, fallbacks (anthropic). Options a provider does not use are ignored.
     """
     if not provider:
         return NotConfiguredLLM()
+    if provider == "ollama" or (provider == "local" and _is_ollama_url(options.get("base_url", ""))):
+        from clients.ollama_llm import OllamaLLM
+
+        return OllamaLLM(model=model, api_key=api_key, **options)
     if provider in LOCAL_PROVIDERS:
         from clients.local_llm import LocalLLM
 
@@ -113,7 +125,7 @@ def get_llm(provider: str, model: str = "", api_key: str = "", **options: Any) -
     if provider == "anthropic":
         from clients.anthropic_llm import AnthropicLLM  # imported lazily: the SDK is only needed here
 
-        options.pop("base_url", None)
-        options.pop("think", None)
+        for name in _LOCAL_ONLY_OPTIONS:
+            options.pop(name, None)
         return AnthropicLLM(model=model, api_key=api_key or None, **options)
     raise ValueError(f"unknown LLM provider '{provider}' (supported: {', '.join(LOCAL_PROVIDERS)}, anthropic)")

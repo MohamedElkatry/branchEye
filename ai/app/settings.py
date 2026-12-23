@@ -34,6 +34,14 @@ class Settings(BaseSettings):
     # Any provider outside our own infrastructure (anthropic, ...) sends tenant data abroad: off until a PDPL review
     # and Mohamed's approval (CLAUDE.md). With it off, such a provider answers the fixed "unavailable" text.
     llm_allow_external: bool = False
+    # Model registry (config/models.yaml; docs/LOCAL_MODELS.md "Choosing a model"): one setting switches the model, and
+    # a role can have its own (specialists from Phase 4). Empty = the file's choice (or the old variables above).
+    llm_profile: str = ""
+    llm_profile_master: str = ""
+    llm_profile_analytics: str = ""
+    llm_profile_forecast: str = ""
+    llm_profile_operations: str = ""
+    models_file: str = "config/models.yaml"
     llm_min_context_tokens: int = 8192  # scripts/check_llm_context.py and the eval refuse a runtime that keeps less
     # Assistant turn (plan docs/plans/ASSISTANT_AGENTS.md, Phase 1)
     assistant_deadline_s: float = 45.0  # one turn; the .NET chat gateway allows 60 s

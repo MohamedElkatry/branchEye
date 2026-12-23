@@ -43,33 +43,52 @@ To run Q4_K_M on this Mac you can raise the GPU limit (resets on reboot): `sudo 
 
 ### Runtimes
 
-| Use | Runtime | Base URL (`BE_LLM_BASE_URL`) |
-|---|---|---|
-| Dev on Mac (default) | Ollama | `http://localhost:11434/v1` |
-| Dev, alternative | llama.cpp `llama-server --jinja` | `http://localhost:8080/v1` |
-| Production GPU | vLLM `--enable-auto-tool-choice --tool-call-parser hermes` | `http://<host>:8000/v1` |
+| Use | Runtime (`provider`) | URL | Adapter |
+|---|---|---|---|
+| Dev on Mac (default) | Ollama (`ollama`, or `local`) | `http://localhost:11434` | native `/api/chat` (`clients/ollama_llm.py`) |
+| Dev, alternative | llama.cpp `llama-server --jinja` (`llamacpp`) | `http://localhost:8080/v1` | OpenAI-compatible (`clients/local_llm.py`) |
+| Production GPU | vLLM `--enable-auto-tool-choice --tool-call-parser hermes` (`vllm`) | `http://<host>:8000/v1` | OpenAI-compatible |
 
-All three serve the same OpenAI-compatible Chat Completions API with tool calling, so **one adapter**
-(`clients/local_llm.py`) covers all of them. Moving from dev to production is a URL change, not a code change.
+The prompts and tools are the same for every model; only the wire format differs. Moving from dev to production is a
+profile change, not a code change.
 
 ### Setup (dev)
 
 ```bash
-OLLAMA_CONTEXT_LENGTH=16384 ollama serve                   # the context window is set HERE, not per request
+ollama serve                                               # if not already running
 caffeinate -ims ollama pull hf.co/unsloth/Qwen3.8-27B-GGUF:UD-Q3_K_XL   # 13.1 GB, once; lid open, on AC
-cd ai && python -m scripts.check_llm_context               # OK, or CUT if the runtime cuts long prompts
-python -m eval.agent_eval                                  # golden set v1; runs the same context check first
+cd ai && python -m tools.models test qwen-local            # context, tool calling and Arabic on this machine
+python -m eval.agent_eval                                  # golden set v1 on the profile in use
 ```
 
-The default settings need no `.env` (`BE_LLM_PROVIDER=local`, model and URL default to the values above).
+No `.env` is needed: the default profile is `qwen-local` (`config/models.yaml`).
 
-**Context window (measured 23 Dec 2026, `docs/review/evidence/assistant-phase-0/v1-context.txt`).** Ollama's
-OpenAI-compatible endpoint ignores a per-request `num_ctx`, and its default on this Mac is 4,096 tokens: a longer prompt
-is cut from the front (a 10,823-token prompt became 2,050), so the system rules and tool definitions are lost first.
-The assistant's fixed prompt alone is about 10k characters per round. Set the context in the runtime:
-`OLLAMA_CONTEXT_LENGTH=16384` (or a Modelfile with `PARAMETER num_ctx 16384`) for Ollama, `-c 16384` for llama.cpp,
-`--max-model-len 16384` (or more) for vLLM. `python -m scripts.check_llm_context` sends ~1.3 × 8,192 tokens and fails
-if the runtime processed fewer than 8,192 (`BE_LLM_MIN_CONTEXT_TOKENS`); the eval refuses to run on such a runtime.
+### Choosing a model
+
+```bash
+python -m tools.models list                                 # profiles, who uses them, installed Ollama models
+python -m tools.models test ollama:llama3.3                 # can this model serve the assistant here?
+BE_LLM_PROFILE=ollama:llama3.3 uvicorn app.main:app         # any installed Ollama model, by name, no profile needed
+python -m tools.models use qwen-local --role default        # save a choice for this machine (models.local.yaml)
+python -m eval.compare --profiles qwen-local,ollama:llama3.3   # same golden set, one leaderboard and a pick
+```
+
+`config/models.yaml` holds named profiles (provider, model, URL, context, temperature, thinking, timeout, tool and
+Arabic flags, the *name* of a key variable) and an optional profile per role (`master`, `analytics`, `forecast`,
+`operations`; used once specialists exist, Phase 4). Order: `BE_LLM_PROFILE_<ROLE>`, `BE_LLM_PROFILE`, the old
+`BE_LLM_PROVIDER`/`MODEL`/`BASE_URL` (only when they say something new), the files. Traces and eval records carry the
+profile and model id. **External models are blocked** unless `BE_LLM_ALLOW_EXTERNAL=true` (PDPL review first):
+cloud providers, public URLs, and Ollama "cloud" models (`…-cloud`), which run on ollama.com.
+
+A model must **call tools** (the assistant gets its data that way) and **keep a long prompt**: `test` checks both, and
+`list` shows each installed model's abilities (gemma2, for example, has no tools and an 8,192-token maximum).
+
+**Context window (23 Dec 2026).** The assistant sets `num_ctx` on every Ollama request, so no server setting is needed
+(verified: a server started without `OLLAMA_CONTEXT_LENGTH` loaded the model with 16,384 and kept a 9,400-token prompt).
+Ollama's OpenAI-compatible `/v1` ignores it: that cut a 10,823-token prompt to 2,050
+(`docs/review/evidence/assistant-phase-0/v1-context.txt`). For llama.cpp and vLLM set it on the server (`-c 16384`,
+`--max-model-len 16384`). `python -m scripts.check_llm_context` and the eval send ~1.3 × 8,192 tokens and fail if fewer
+than 8,192 were kept (`BE_LLM_MIN_CONTEXT_TOKENS`); a model whose own maximum is 8,192 is rejected.
 Downloads: Ollama keeps no per-part progress here, so an interrupted pull (network drop, a sleeping Mac) restarts all
 13 GB.
 
@@ -80,7 +99,7 @@ Downloads: Ollama keeps no per-part progress here, so an interrupted pull (netwo
 | File | What it does |
 |---|---|
 | `clients/local_llm.py` | **New.** The `LocalLLM` adapter: converts the agent's neutral messages and tools to the OpenAI format, parses tool calls, strips `<think>` text, turns timeouts, a runtime that is down, or a missing model into `LLMError` (the user sees "assistant unavailable", never invented content), refuses to run a tool call that was cut off, and records latency. Only `httpx`, no vendor SDK. |
-| `clients/llm_client.py` | `get_llm("local" \| "ollama" \| "vllm" \| "llamacpp")` builds `LocalLLM`. The Anthropic adapter is unchanged and still available as `anthropic`. |
+| `clients/llm_client.py` | `get_llm` builds the adapter: Ollama → `clients/ollama_llm.py` (native API, since 23 Dec 2026), vLLM / llama.cpp → `LocalLLM`; the Anthropic adapter is still `anthropic`. Profiles: `clients/registry.py`. |
 | `app/settings.py` | **Default provider is now `local`.** New `BE_LLM_BASE_URL` and `BE_LLM_THINK`. `BE_LLM_FALLBACKS` (the paid Anthropic fallback) now defaults to **off**. Timeout raised to 120 s for local hardware. |
 | `app/main.py` | Passes `base_url` / `think` to the adapter. |
 | `pyproject.toml` | `anthropic` moved out of the core dependencies into the optional extra `.[anthropic]` (still in `.[dev]` so its tests run). |

@@ -28,6 +28,7 @@ class TurnTrace:
     route: str = "single_agent"
     tier: str = "M"  # R/S/M/L effort tiers arrive with the router (Phase 4); today every turn is the single agent
     model: str = ""
+    profile: str = ""  # the registry profile (config/models.yaml)
     llm_calls: list[dict[str, Any]] = field(default_factory=list)
     tool_calls: list[dict[str, Any]] = field(default_factory=list)
     error_codes: list[str] = field(default_factory=list)
