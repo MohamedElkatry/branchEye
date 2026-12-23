@@ -1,0 +1,12 @@
+# 2026-12-23 12:47 +0200 commit b14d8d3: captured by the Assistant session. Not re-run for this commit (no model runs
+# after Mohamed's 23 Dec instruction); probe_v1_context.py reproduces it and prints the same two values with "G8" prefixes.
+# Ollama 0.40.19, plain `ollama serve` (OLLAMA_CONTEXT_LENGTH unset), model hf.co/bartowski/Llama-3.2-1B-Instruct-GGUF:latest
+/v1 with options.num_ctx=16384 -> prompt_tokens 2050
+/api/chat with options.num_ctx=16384 -> prompt_eval_count 10823
+# Ollama server log lines from the same server (startup on 22 Dec 21:30, then the two calls):
+level=INFO source=routes.go:2596 msg="vram-based default context" total_vram="17.8 GiB" default_num_ctx=4096
+level=WARN source=llama_server.go:350 msg="truncating input prompt" limit=2050 prompt=10823 keep=4 new=2050
+slot   operator(): id  0 | task 0 | new prompt, n_ctx_slot = 4096, n_keep = 4, task.n_tokens = 2050
+llama_context: n_ctx                 = 16384
+slot   operator(): id  0 | task 0 | new prompt, n_ctx_slot = 16384, n_keep = 4, task.n_tokens = 10823
+slot      release: id  0 | task 0 | stop processing: n_tokens = 10825, truncated = 0

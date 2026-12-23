@@ -11,7 +11,7 @@ This file covers `ai/` (Python AI service, the agent's scope). The rest of the r
 - `data/` snapshot (parquet + fingerprint), quality gate, marts
 - `engines/` 12 engines; real today: `metrics`, `forecast` (F0-F5), `anomaly` and `product_performance` (M3), plus `connect/insight_builder.py` (texts: `connect/i18n.py`). The other 7 are `PlannedEngine`
 - `connect/` DAG orchestrator, SQLite signal store, insight builder
-- `agent/` one tool-calling agent (`loop.py`), Tool Gateway, tool catalog, prompts (ar/en)
+- `agent/` one tool-calling agent (`loop.py`), Tool Gateway, tool catalog, prompts (ar/en). Approved target (ADR-0003, `docs/plans/ASSISTANT_AGENTS.md`): code router + code orchestrator + 3 bounded specialists, with a direct single-agent path
 - `mock_dotnet/` fake .NET backend: `demo-coffee-chain` (token `dev-service-token`), `demo-multi-pos` (`multi-pos-token`), Rossmann (`rossmann-token`, Kaggle files git-ignored)
 - `eval/`, `notebooks/` (research only; production logic lives in the packages), `tests/`
 
@@ -20,7 +20,7 @@ This file covers `ai/` (Python AI service, the agent's scope). The rest of the r
 uv venv -p 3.12 .venv && source .venv/bin/activate
 uv sync --locked --extra dev --extra ml   # from uv.lock; ml is REQUIRED for the forecast (add --extra notebooks for Jupyter)
 ruff check . && ruff format --check . && mypy
-pytest                             # ~370 tests, about 80 s; BE_STRICT_SKIPS=1 as in CI
+pytest                             # 772 tests, about 5 min on an M5 Pro without the git-ignored data (23 Dec 2026); BE_STRICT_SKIPS=1 as in CI
 uvx pre-commit run --all-files     # from the repo root: ruff, gitleaks, hadolint
 docker build -t brancheye-ai . && docker run --rm brancheye-ai python -m scripts.container_smoke --in-container
 make contracts                     # after any change in contracts/; commit docs/dotnet
@@ -32,7 +32,7 @@ python -m scripts.run_metrics      # metrics vs datasets/coffee_chain consistenc
 1. Plan first: write `ai/docs/plans/PHASE_N.md` and wait for Mohamed's approval before changing code.
 2. One branch per phase from `ai/main` (e.g. `ai/phase-1-...`). Small commits. Never push to main, develop or ai/main directly. Every change lands through a PR with CI green. Never merge your own PR.
 3. Verify before you fix: reproduce each finding with a failing test, then fix it. Line numbers in the audit are from commit bdc640d.
-4. No rewrite, no new framework, no multi-agent framework. Keep the layering, contracts, single .NET data path, snapshots, quality gate, engine interface, DAG, Tool Gateway, metric ownership, insight ids with i18n keys, forecast provenance.
+4. No rewrite, no new framework (no LangChain, CrewAI or similar agent framework). The assistant's orchestrator and specialists (ADR-0003) are plain Python in `agent/`. Keep the layering, contracts, single .NET data path, snapshots, quality gate, engine interface, DAG, Tool Gateway, metric ownership, insight ids with i18n keys, forecast provenance.
 5. Numbers come only from deterministic code or .NET. The LLM never computes money and never retypes a number.
 6. Unknown is never zero. Missing cost, price or waste stays NaN with a coverage flag. Forward-fill only, never back-fill.
 7. Forecasts: never tune on a holdout; never serve a model that does not beat seasonal naive on the holdout. The Rossmann test period 2015-06-20..2015-07-31 is spent.
@@ -52,6 +52,17 @@ python -m scripts.run_metrics      # metrics vs datasets/coffee_chain consistenc
 - add paid infrastructure or an external service
 - enable the Anthropic adapter or any cross-border transfer for a Saudi tenant (PDPL review first)
 - add a write action to the assistant
+- turn on the assistant's multi-agent path or a contract flag (C-030..C-034), or give the assistant any label above Mock Integration Ready
+
+## Assistant rules (ADR-0003, approved 23 Dec 2026; plan `docs/plans/ASSISTANT_AGENTS.md`)
+- No LLM routes, delegates or authorizes: the router and the orchestrator are code; depth-1 delegation; limits on time (45 s per turn), rounds, tool calls and tokens; model effort only when the question needs it (tiers R/S/M/L).
+- The single-agent path always exists. The multi-agent path stays off until it beats the single-agent baseline on the frozen golden set (plan §6.2).
+- Tenant and branch scope: enforced by .NET (C-034, mandatory P0); the Tool Gateway checks results again in code.
+- Evidence first: every number comes from a current-turn tool result through the evidence ledger; claims are Observed, Inferred or Unknown; missing, partial, stale or insufficient data is said, never zero; one failing part gives a partial answer, not an error.
+- Every request leaves a redacted trace: route, tier, model, tokens, latency, tool calls.
+- Calendar facts only through the forecast track's Calendar Context Service (`calendar_context.v1`); no second calendar.
+- The forecast engine and its worktree belong to the forecast track: the assistant only reads published forecasts.
+- Readiness labels: Mock Integration Ready (the most this track reaches), Staging Integration Ready, Production Ready. Never call the assistant production- or launch-ready on mock or eval results.
 
 ## Known state (Phase 0, 16 Dec 2026)
 Baseline: `ai/docs/review/BASELINE.md`. Phase 0 (`ai/docs/plans/PHASE_0.md`) makes the image install `ml` from the lock and
@@ -60,3 +71,5 @@ pip-audit, bandit, gitleaks, trivy and both container smoke tests, plus the suit
 Without the Kaggle files the Rossmann tests skip; without the coffee_chain files the demo tenant is a seeded synthetic
 stand-in (`tests/synthetic_coffee_chain.py`) and only tests of the real file's own facts skip; any other skip fails CI
 (`tests/skip_guard.py`). Branch protection (D4) and GitHub Pages (D5) wait on other people.
+Assistant track (23 Dec 2026): Phase 0 (baseline + plan, `docs/plans/ASSISTANT_PHASE_0.md`) on `feat/assistant-agents`;
+baseline `docs/review/ASSISTANT_BASELINE.md`; the local Qwen eval has not run yet.

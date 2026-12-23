@@ -412,3 +412,18 @@ Examples:
 
 **.NET:** nothing to build. Show `reasons` and engine `warnings` only to operators or tenant admins, never in a chat
 answer. If you match on the old texts, match on the code: the list can only grow, and a code keeps its meaning.
+
+## C-030 to C-034: assistant contracts, proposed (23 Dec 2026, branch `feat/assistant-agents`, not merged)
+
+**Proposed, pending .NET agreement. None is built and none is agreed.** Each one is reviewed with the .NET developer
+before its AI side is built; that side then ships behind a switch that stays off until the .NET developer confirms.
+IDs C-030 to C-039 are reserved for the assistant, so they cannot collide with the forecast branch's entries (C-015 to
+C-020, unmerged). Plan: `docs/plans/ASSISTANT_AGENTS.md` §6.3; decision record: `docs/adr/0003-...`.
+
+| Id | Change | Compatibility | Needed |
+|---|---|---|---|
+| **C-034** | **Results read with the user's token are trimmed to that user's scope.** `GET /ai/results/{kind}` called by the assistant (user JWT + `X-Tenant-Id`) returns only the caller's tenant and only rows of the caller's branches (`branch_id` or `branch_ids` filter applied to rows and points, not whole payloads); by default only the latest run per target. Today's C-006 read returns "whole payloads, not trimmed": a user of one branch would receive every branch's forecast points | behaviour change of a read; the engines' service-token reads (C-006) keep today's behaviour | **mandatory P0, release blocker.** Enforced by .NET; the AI side checks again in code, never through the LLM |
+| C-030 | `get_forecast` sends `horizon_days` ≤ 14 (the engine's horizon) and always `target` (`net_sales` default); `DOTNET_INTEGRATION.md` §5 still says ≤ 28 and has no `target` | the AI side sends a subset of what .NET accepts | before the assistant reads forecasts |
+| C-031 | `ChatResponse` gains optional fields: `status` (`ok`, `partial`, `refused`, `unavailable`), `error_code`, `evidence` (value, unit, source, as-of per item, matching `evidence_refs`), `proposed_actions` (draft references), `model` (profile + model id) | additive; .NET must ignore unknown fields until it uses them | before the chat gateway (23 Apr 2027) |
+| C-032 | Branch context for chat (IANA timezone, country, business-day cutoff) | may be withdrawn: the AI side first tries the branch profile from the tenant's latest snapshot (the forecast branch's C-016 fields) | with the Context Builder |
+| C-033 | `Idempotency-Key` header on `POST /purchase-requests/drafts` (conversation + request hash): a retried request returns the same draft, never a second one | optional header | before drafts go live (2 Apr 2027) |
