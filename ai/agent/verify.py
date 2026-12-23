@@ -59,6 +59,7 @@ _NUM = re.compile(r"\d[\d,]*(?:\.\d+)?")
 _SUFFIX = re.compile(r"\s?(?:(?P<k>[kK](?![A-Za-z])|ألف|thousand\b)|(?P<m>M(?![A-Za-z])|مليون|million\b))")
 _IDENT = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9_-]*[A-Za-z0-9])?")
 _CODE = re.compile(r"[A-Za-z]")  # starts with a letter: MILK-1L, PR-DRAFT-1042, Q1 ("5K" does not)
+_LONG_NUMBER = re.compile(r"\d{5}")  # "Olaya 7" is a name; a name with 999999 in it is not protected
 _MONEY_CODE = re.compile(r"^(?:SAR|USD|AED|EGP|KWD|QAR)|(?:SAR|USD|AED|EGP|KWD|QAR)$", re.IGNORECASE)
 _MARKER = re.compile(r"^\s*(?:[-*•]\s+|\d{1,2}[.)]\s+)?")
 _SENTENCE = re.compile(r"(?<=[.!?؟])\s+(?=\S)")
@@ -151,6 +152,7 @@ class Outcome:
     status: str = "ok"
     code: str | None = None
     missing: list[str] = field(default_factory=list)  # branches without a forecast
+    stale_since: str | None = None  # old data: the date it dates from
 
 
 @dataclass
@@ -175,6 +177,7 @@ class _Allowed:
     counts: dict[str, set[int]]
     day_counts: set[int]
     hours: set[int]
+    names: set[str]  # branch names: their digits belong to the name
 
 
 def _normalize(text: str) -> str:
@@ -190,10 +193,17 @@ def _normalize(text: str) -> str:
     return "".join(out)
 
 
-def _allowed(ledger: EvidenceLedger, question: str, args: list[dict[str, Any]], branch_ids: list[str]) -> _Allowed:
+def _allowed(
+    ledger: EvidenceLedger,
+    question: str,
+    args: list[dict[str, Any]],
+    branch_ids: list[str],
+    known_dates: set[str],
+    names: set[str],
+) -> _Allowed:
     small: set[int] = set()
-    identifiers = set(ledger.identifiers)
-    dates = set(ledger.dates)
+    identifiers = {t for t in ledger.identifiers if not _MONEY_CODE.search(t)}  # never an amount in disguise
+    dates = set(ledger.dates) | known_dates
     months: set[tuple[int, int]] = set()
     for source in [question, *(json.dumps(a, default=str, ensure_ascii=False) for a in args)]:
         text = _normalize(source)
@@ -216,6 +226,7 @@ def _allowed(ledger: EvidenceLedger, question: str, args: list[dict[str, Any]], 
         counts={"branch": ledger.counts["branch"] | {len(branch_ids)}, "insight": set(ledger.counts["insight"])},
         day_counts=set(ledger.day_counts),
         hours=set(ledger.hours),
+        names={n for n in map(_normalize, names) if len(n) > 1 and not _LONG_NUMBER.search(n)},
     )
 
 
@@ -237,6 +248,7 @@ def _protected(seg: str, allowed: _Allowed) -> list[tuple[int, int]]:
     ]
     spans += [m.span() for m in _TIME.finditer(seg) if int(m[1]) in allowed.hours]
     spans += [m.span() for m in _IDENT.finditer(seg) if m.group() in allowed.identifiers]
+    spans += [m.span() for name in allowed.names for m in re.finditer(re.escape(name), seg)]
     return spans
 
 
@@ -419,13 +431,15 @@ def verify(
     question: str,
     args: list[dict[str, Any]],
     branch_ids: list[str],
+    known_dates: set[str] | None = None,
+    names: set[str] | None = None,
 ) -> Verification:
     # the model cannot forge a tag stand-in or a number boundary
     text = re.sub("[\x00-\x08]", "", _SENTINEL.sub("", _normalize(text)))
     text = _TAG.sub(
         lambda m: chr(_BASE + ref) if (ref := int(m[1] or m[2])) in ledger.entries and ref < 0x1800 else _BAD, text
     )
-    allowed = _allowed(ledger, question, args, branch_ids)
+    allowed = _allowed(ledger, question, args, branch_ids, known_dates or set(), names or set())
     result = Verification(text="", used=[])
     lines: list[str] = []
     for line in text.split("\n"):
@@ -508,7 +522,44 @@ def _gap(o: Outcome, lang: str) -> str | None:
     return None
 
 
-def compose(v: Verification, ledger: EvidenceLedger, outcomes: list[Outcome], *, lang: str) -> str:
+def _stale(o: Outcome, lang: str) -> str | None:
+    if not o.ok or o.stale_since is None:
+        return None
+    if o.tool == "get_forecast":
+        return _say(
+            lang,
+            f"Note: the forecast was issued on {o.stale_since} and may be out of date.",
+            f"ملاحظة: التوقع صادر بتاريخ {o.stale_since} وقد يكون قديمًا.",
+        )
+    return _say(
+        lang,
+        f"Note: the latest insights cover up to {o.stale_since}.",
+        f"ملاحظة: أحدث الملاحظات تغطي حتى {o.stale_since}.",
+    )
+
+
+def _old_data(stale_data: dict[str, str], lang: str) -> list[str]:
+    by_date: dict[str, list[str]] = {}
+    for branch, until in sorted(stale_data.items()):
+        by_date.setdefault(until, []).append(branch)
+    return [
+        _say(
+            lang,
+            f"Note: data is complete only until {until} for branch{'es' if len(b) > 1 else ''} {', '.join(b)}.",
+            f"ملاحظة: البيانات مكتملة حتى {until} فقط {'للفروع' if len(b) > 1 else 'للفرع'} {', '.join(b)}.",
+        )
+        for until, b in by_date.items()
+    ]
+
+
+def compose(
+    v: Verification,
+    ledger: EvidenceLedger,
+    outcomes: list[Outcome],
+    *,
+    lang: str,
+    stale_data: dict[str, str] | None = None,
+) -> str:
     """The reply: the verified text with inferences labelled, then what code knows is missing or must be shown."""
     body = _label_inferences(v.text, lang) if v.text else ""
     parts: list[str] = []
@@ -520,9 +571,10 @@ def compose(v: Verification, ledger: EvidenceLedger, outcomes: list[Outcome], *,
         parts.append(TEXT["unverified"][lang])
     answered = {o.tool for o in outcomes if o.ok}
     for o in outcomes:
-        line = None if not o.ok and o.tool in answered else _gap(o, lang)
-        if line and line not in parts:
-            parts.append(line)
+        lines = [None if not o.ok and o.tool in answered else _gap(o, lang), _stale(o, lang)]
+        parts.extend(line for line in lines if line and line not in parts)
+    if stale_data and answered:  # only when this answer used data
+        parts.extend(_old_data(stale_data, lang))
     forecast = [e for e in v.used if e.tool == "get_forecast"]
     if forecast:
         note = TEXT["forecast"][lang]

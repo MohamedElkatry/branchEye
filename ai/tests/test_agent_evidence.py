@@ -95,7 +95,7 @@ PERIOD_ARGS = {"period": "2023-06-01..2023-06-30", "compare_to": "2023-01-01..20
 @pytest.mark.parametrize("case", GOLDEN, ids=[c["id"] for c in GOLDEN])
 def test_golden_values_are_exact_when_the_model_uses_tags(case):
     tool = next(t for t in case["expect_tools"] if t)
-    args: dict[str, Any] = dict(case.get("expect_args") or {})
+    args: dict[str, Any] = dict(case.get("golden_args") or case.get("expect_args") or {})
     args.pop("period_contains", None)
     needs = {"get_kpis": ["period"], "compare_periods": ["period", "compare_to"]}
     needs |= {"get_branch_ranking": ["period"], "get_sales_breakdown": ["period"]}
@@ -106,4 +106,4 @@ def test_golden_values_are_exact_when_the_model_uses_tags(case):
 
 
 def test_golden_set_has_kpi_cases_with_values():
-    assert len(GOLDEN) >= 8
+    assert len(GOLDEN) >= 40

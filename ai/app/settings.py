@@ -41,6 +41,9 @@ class Settings(BaseSettings):
     assistant_max_calls_per_turn: int = 8
     assistant_max_result_bytes: int = 12000  # one shaped tool result; larger answers are refused, never cut
     assistant_tools: str = ""  # "" = every tool with a backend; "all"; or a comma-separated list
+    assistant_message_max_chars: int = 4000
+    assistant_history_max_chars: int = 6000
+    assistant_stale_after_hours: float = 48.0  # a forecast issued longer ago is flagged as possibly out of date
     snapshots_to_keep: int = 7  # per tenant; older snapshots are deleted after each run
     # POST /internal/runs answers 503 when an engine that would run lacks its packages (see app/readiness.py).
     # Off until the .NET developer confirms the new status code (ai/docs/dotnet/CONTRACTS_CHANGELOG.md, C-001).

@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta
 from typing import Any
 
 from agent.errors import ErrorCode
@@ -34,6 +35,7 @@ class Shaped:
     dropped: int = 0  # rows outside the user's scope that .NET sent and the gateway removed
     error: ErrorCode | None = None
     missing: list[str] = field(default_factory=list)  # asked branches with no forecast
+    stale_since: str | None = None  # the date old data dates from (forecast issue date, latest insight period)
 
 
 def scope_scan(obj: Any, allowed: frozenset[str], tenant: str) -> tuple[int, bool]:
@@ -188,9 +190,41 @@ def _forecast(args: dict[str, Any], data: Any, user: UserContext) -> Shaped:
     return Shaped(data=shaped, status=status, notes=notes, dropped=out_of_scope, missing=without)
 
 
-def shape(tool: str, args: dict[str, Any], data: Any, user: UserContext) -> Shaped:
+INSIGHTS_STALE_DAYS = 14
+
+
+def _issued(value: Any) -> datetime | None:
+    try:
+        stamp = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return stamp if stamp.tzinfo else None
+
+
+def shape(
+    tool: str,
+    args: dict[str, Any],
+    data: Any,
+    user: UserContext,
+    now: datetime | None = None,
+    stale_after_hours: float = 48.0,
+) -> Shaped:
     if tool == "get_forecast":
-        return _forecast(args, data, user)
+        out = _forecast(args, data, user)
+        issued = _issued(out.data.get("issued_at")) if isinstance(out.data, dict) else None
+        if now is not None and issued is not None and now - issued > timedelta(hours=stale_after_hours):
+            out.stale_since = issued.date().isoformat()
+            out.notes.append(f"This forecast was issued on {out.stale_since} and may be out of date.")
+        return out
     if tool == "get_insights":
-        return _insights(args, data, user)
+        out = _insights(args, data, user)
+        ends = [
+            str(r["period"]["end"])
+            for r in (out.data or {}).get("insights", [])
+            if isinstance(r.get("period"), dict) and r["period"].get("end")
+        ]
+        if now is not None and ends and (now.date() - date.fromisoformat(max(ends)[:10])).days > INSIGHTS_STALE_DAYS:
+            out.stale_since = max(ends)[:10]
+            out.notes.append(f"The latest insights cover up to {out.stale_since}.")
+        return out
     return _generic(data, user)

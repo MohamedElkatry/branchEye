@@ -1,9 +1,9 @@
 # Plan: BranchEye AI Assistant (orchestrator + specialists, evidence, reliability)
 
 Status: **Phase 0 approved by Mohamed on 23 Dec 2026, with conditions (§0); Phase 0 done (`ASSISTANT_PHASE_0.md`).
-Phase 1 approved the same day ("continue Phase 1") and Phase 2 after it ("start Phase 2"): code done, every code gate
-green, reports `docs/review/ASSISTANT_PHASE_1.md` and `ASSISTANT_PHASE_2.md`; their eval gates wait for the local
-model.** Each later phase starts after Mohamed's review of the one before. Local Qwen eval: **pending, runs tonight**
+Phases 1, 2 and 3 approved the same day ("continue Phase 1", "start Phase 2", "start Phase 3"): code done, every code
+gate green, reports `docs/review/ASSISTANT_PHASE_1.md` to `_3.md`; golden set v1 frozen; the calendar tool is blocked
+on D5; eval gates wait for the local model.** Each later phase starts after Mohamed's review of the one before. Local Qwen eval: **pending, runs tonight**
 (§2.1).
 Worktree `../brancheye-ai-assistant`, local branch `feat/assistant-agents`, from `ai/main` at `b14d8d3`. No push, no
 merge. Decision record: `docs/adr/0003-assistant-orchestrator-and-specialists.md`.
@@ -63,9 +63,10 @@ Two pulls of the 13 GB model failed (network drop at 73% on 22 Dec 23:59; lid-cl
 02:12) and Ollama restarted from zero each time (no per-part progress saved). A resumable retry was stopped on
 Mohamed's request on 23 Dec and every partial file was deleted. He pulls the model tonight.
 
-With Phases 1 and 2 on this branch, tonight has **two runs** (exact commands: `docs/review/ASSISTANT_PHASE_2.md` §5):
+With Phases 1–3 on this branch, tonight has **two runs** (exact commands: `docs/review/ASSISTANT_PHASE_3.md` §5):
 (1) the **pre-change baseline**, the Phase 0 code at `e4fab50` in a temporary checkout, with the old 12 cases and its
-own scorer; (2) **this branch** on golden set v1 (and the old cases), after `python -m scripts.check_llm_context`. Both
+own scorer; (2) **this branch** on the frozen golden set v1 (and the old cases), after
+`python -m scripts.check_llm_context`: the single-agent baseline for §6.2. Both
 under `OLLAMA_CONTEXT_LENGTH=16384` (G8). Record pass count and per-check rates, `traceable_rate`, `tag_rate`,
 `golden_exact_rate`, median/p95 seconds, tokens, model id + digest, Ollama version, `ollama ps`, truncation count. The
 comparison baseline for the multi-agent decision is the improved single agent on the frozen golden set (§6.2).
@@ -196,7 +197,7 @@ code path (the gateway refuses any `ToolSpec.kind` other than `read`/`draft`; a 
 | **0 Baseline + plan** ✅ | `ASSISTANT_PHASE_0.md` (done 23 Dec, `e4fab50`; A8 eval open) | its acceptance list; **stop for Mohamed's review** |
 | **1 P0 fixes + traces** ✅ code | TurnBudget + per-call time limits; safe error codes; output scope check; per-tool shaping + size cap + result statuses; forecast tool ≤ `HORIZON_DAYS`, target, label, AOV no interval; runtime context pinned in the runtime + a context check (script and eval pre-check; not in `/internal/health`, one long prefill per check) (G8); tool availability flags; page ∩ scope; tool-call caps and repeated-call reuse; read retry once, drafts never; `BE_LLM_ALLOW_EXTERNAL=false`; request traces (§5.4); stricter scorer; golden set v1 started (§6.2). Each finding first reproduced by a failing test (CLAUDE.md rule 3). Report: `docs/review/ASSISTANT_PHASE_1.md` | suite green, coverage ≥ 90% ✅; eval: security 100%, no leak, zero prompt truncation, p95 recorded (**tonight**) |
 | **2 Evidence** ✅ code | ledger, placeholders, renderer, verifier, Observed/Inferred/Unknown, `evidence_refs`. Report: `docs/review/ASSISTANT_PHASE_2.md` | 100% golden KPI exact ✅ pipeline (model: **tonight**), ≥ 95% claims traceable (every surviving number traced by construction ✅; model rate **tonight**) |
-| **3 Context Builder** | page check, business date and branch profile through `calendar_context.v1` (stub with the exact interface until the forecast branch merges), freshness, history-not-evidence; **golden set v1 frozen and the single-agent baseline run on it** | tests; frozen set hash recorded |
+| **3 Context Builder** ✅ code | page check, business date and branch profile through `calendar_context.v1` (stub), freshness, history-not-evidence; golden set v1 frozen (77 cases). Calendar **tool blocked on D5**. Report: `docs/review/ASSISTANT_PHASE_3.md` | tests ✅; frozen set hash recorded ✅; single-agent baseline on v1 **tonight** |
 | **4 Orchestrator + specialists** | router tiers, orchestrator (code), 3 specialists, synthesis; multi-agent behind `BE_ASSISTANT_MULTI_AGENT` (off) | routing ≥ 90%, language ≥ 90%; **multi-agent beats the single-agent baseline (§6.2)** or stays off |
 | **5 Action policy** | tiers, explicit intent, idempotency, one draft per turn | zero unauthorized actions |
 | **6 Reports/files** | design only until a .NET file contract exists | **own gate: stop for Mohamed** |
