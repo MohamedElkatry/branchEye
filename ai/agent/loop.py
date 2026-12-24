@@ -16,6 +16,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import logging
+import threading
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -77,6 +78,10 @@ FALLBACK_TEXT = {
     "deadline": {
         "en": "I couldn't finish this answer in time. Please try again or narrow the question.",
         "ar": "ما قدرت أكمل الإجابة في الوقت المحدد. حاول مرة ثانية أو حدّد السؤال أكثر.",
+    },
+    "deadline_partial": {  # after the checked part of an answer the turn ran out of time for
+        "en": "I ran out of time: this is only part of the answer. Ask again for the rest, or narrow the question.",
+        "ar": "انتهى الوقت: هذا جزء من الإجابة فقط. اسأل مرة ثانية عن الباقي أو حدّد السؤال أكثر.",
     },
     "too_long": {
         "en": "Your message is too long. Please shorten it and try again.",
@@ -157,6 +162,9 @@ class AgentConfig:
     domain_calls: int = 4
     specialist_workers: int = 3  # specialists at a time; 1 for a runtime that serves one request at a time
     synthesis_reserve_s: float = 10.0  # kept back from the specialists for the merged answer
+    # The hard wall: whatever is still running this long after the turn started (real time), the turn answers with what
+    # is already checked. The budget above stops new calls first; this covers a call that overruns its time limit.
+    hard_grace_s: float = 1.0
 
 
 def system_prompt(req: ChatRequest, context: TurnContext | None = None) -> str:
@@ -203,6 +211,14 @@ def draft_note(d: DraftPolicy, req: ChatRequest, text: str) -> str:
 
 
 @dataclass
+class Checked:
+    """What the turn has already verified, for an answer the hard wall cuts short (written from another thread)."""
+
+    parts: list[tuple[str, Verification]] = field(default_factory=list)  # (title, checked findings)
+    closed: bool = False  # the turn has answered: later progress and results are dropped
+
+
+@dataclass
 class Turn:
     """What every part of one turn shares."""
 
@@ -215,10 +231,11 @@ class Turn:
     drafts: DraftPolicy
     calls: list[ToolCall] = field(default_factory=list)
     progress: Callable[[ChatProgress], None] | None = None
+    checked: Checked = field(default_factory=Checked)
 
     def tell(self, stage: Stage, part: str = "", tool: str = "") -> None:
         """Report progress to whoever listens. A listener that fails never costs the answer."""
-        if self.progress is not None:
+        if self.progress is not None and not self.checked.closed:
             try:
                 self.progress(ChatProgress(stage=stage, part=part or None, tool=tool or None))
             except Exception as exc:
@@ -272,10 +289,29 @@ class Agent:
         )
         self.last_trace = trace
         drafts = DraftPolicy.of(req)
-        try:
-            resp = self._turn(req, budget, trace, drafts, progress)
-        except Exception:  # failure isolation: an unexpected bug gives the fixed reply, never a 500
-            log.exception("assistant turn failed")
+        checked = Checked()
+        box: dict[str, Any] = {}
+
+        def work() -> None:
+            try:
+                box["resp"] = self._turn(req, budget, trace, drafts, progress, checked)
+            except BaseException as exc:  # KeyboardInterrupt too: the caller decides (the benchmark stops and resumes)
+                box["error"] = exc
+
+        started = time.monotonic()
+        worker = threading.Thread(target=work, daemon=True, name="assistant-turn")
+        worker.start()
+        worker.join(cfg.deadline_s + cfg.hard_grace_s)
+        checked.closed = True
+        if worker.is_alive():  # still running past the wall: answer now, with what is already checked
+            log.warning("assistant turn passed its deadline after %.1f s", time.monotonic() - started)
+            resp = self._too_late(req, trace, drafts, checked)
+        elif "error" not in box:
+            resp = box["resp"]
+        elif not isinstance(box["error"], Exception):
+            raise box["error"]  # an interrupt or exit is never an answer
+        else:  # failure isolation: an unexpected bug gives the fixed reply, never a 500
+            log.error("assistant turn failed", exc_info=box["error"])
             trace.add_error(ErrorCode.INTERNAL)
             trace.outcome = "fallback:unavailable"
             text = FALLBACK_TEXT["unavailable"][req.user.language]
@@ -285,6 +321,23 @@ class Agent:
         trace.total_ms = budget.elapsed_ms()
         trace.emit()
         return resp
+
+    def _too_late(self, req: ChatRequest, trace: TurnTrace, drafts: DraftPolicy, checked: Checked) -> ChatResponse:
+        """The hard wall's answer: the findings already checked, a clear message, and what became of a draft."""
+        lang = req.user.language
+        trace.add_error(ErrorCode.TURN_DEADLINE)
+        parts = list(checked.parts)  # a snapshot: the turn's thread may still be adding to it
+        body = "\n\n".join(f"**{title}**\n{v.text}" for title, v in parts if v.text)
+        used = [e for _, v in parts for e in v.used]
+        if body:
+            body = compose(Verification(text=body, used=used), EvidenceLedger(), [], lang=lang)
+        # with checked findings: "answered", status partial and error code turn_deadline; without: the fixed reply
+        trace.outcome = "answered" if body else "fallback:deadline"
+        message = FALLBACK_TEXT["deadline_partial" if body else "deadline"][lang]
+        text = "\n\n".join(t for t in (body, message) if t)
+        if drafts.sent:  # "try again" after a draft may exist would order twice
+            text = "\n".join(t for t in (text, draft_note(drafts, req, text)) if t)
+        return self._respond(req, trace, text, drafts=drafts, used=used, partial=bool(body))
 
     def _respond(
         self,
@@ -344,6 +397,7 @@ class Agent:
         trace: TurnTrace,
         drafts: DraftPolicy,
         progress: Callable[[ChatProgress], None] | None = None,
+        checked: Checked | None = None,
     ) -> ChatResponse:
         cfg = self.config
         lang = req.user.language
@@ -359,6 +413,8 @@ class Agent:
         trace.snapshot_id = context.snapshot_id or ""
         turn = Turn(req, context, now, budget, trace, safe_history(req.history, cfg.history_max_chars), drafts)
         turn.progress = progress
+        if checked is not None:
+            turn.checked = checked
         turn.tell("reading")
         system = system_prompt(req, context)
         if not cfg.multi_agent:
@@ -430,10 +486,17 @@ class Agent:
         trace.numbers_removed += checked.untraced
         trace.segments_removed += checked.segments_removed
         text = compose(checked, work.ledger, work.outcomes, lang=lang, stale_data=turn.context.stale)
+        late = FALLBACK_TEXT["deadline_partial"][lang] if ErrorCode.TURN_DEADLINE in trace.error_codes else ""
         text = "\n".join(
             [
                 t
-                for t in (text, turn.draft_note(text), *(unknown or []), *(LIMITATIONS[k][lang] for k in limitations))
+                for t in (
+                    text,
+                    turn.draft_note(text),
+                    *(unknown or []),
+                    *(LIMITATIONS[k][lang] for k in limitations),
+                    late,
+                )
                 if t
             ]
         )
@@ -442,7 +505,7 @@ class Agent:
         trace.outcome = "answered"
         answered = {o.tool for o in work.outcomes if o.ok}
         gaps = any(o.status != "ok" if o.ok else o.tool not in answered for o in work.outcomes)
-        partial = bool(gaps or unknown or limitations or checked.segments_removed)
+        partial = bool(gaps or unknown or limitations or checked.segments_removed or late)
         return self._respond(turn.req, trace, text, turn=turn, used=checked.used, partial=partial)
 
     def _single(self, turn: Turn, system: str, chosen: Route | None = None) -> ChatResponse:
