@@ -24,6 +24,7 @@ from engines.base import Engine, EngineOutput, MissingDependencyError, RunContex
 from engines.forecast.baselines import ModelError
 from engines.forecast.engine import ForecastEngine
 from engines.registry import all_engines
+from tests.runs_helper import run_and_wait
 
 KEY = {"X-Internal-Key": "dev-internal-key"}
 
@@ -193,15 +194,15 @@ def test_a_native_library_failure_is_a_missing_dependency_not_a_crash():
 
 
 def test_run_reports_partial_not_ok_when_a_package_is_missing(api, without_statsmodels):
-    r = api().post("/internal/runs", headers=KEY, json={"tenant_id": "demo-coffee-chain", "engines": ["forecast"]})
-    assert r.status_code == 200  # the 503 on runs waits for the .NET developer (flag off by default)
-    body = r.json()
+    r, state = run_and_wait(api(), KEY, {"tenant_id": "demo-coffee-chain", "engines": ["forecast"]})
+    assert r.status_code == 202  # the 503 on runs waits for the .NET developer (flag off by default)
+    body = state["result"]
     assert body["status"]["forecast"] == "failed" and body["outcome"] == "partial"
 
 
 def test_run_outcome_completed_on_a_full_install(api):
-    r = api().post("/internal/runs", headers=KEY, json={"tenant_id": "demo-coffee-chain", "engines": ["metrics"]})
-    assert r.status_code == 200 and r.json()["outcome"] == "completed"
+    r, state = run_and_wait(api(), KEY, {"tenant_id": "demo-coffee-chain", "engines": ["metrics"]})
+    assert r.status_code == 202 and state["result"]["outcome"] == "completed"
 
 
 def test_run_refused_with_503_when_the_flag_is_on(api, without_statsmodels, monkeypatch):
@@ -217,10 +218,10 @@ def test_run_refused_with_503_when_the_flag_is_on(api, without_statsmodels, monk
 
 
 def test_flag_on_still_runs_engines_that_need_nothing_missing(api, without_statsmodels):
-    r = api(refuse_runs_when_not_ready=True).post(
-        "/internal/runs", headers=KEY, json={"tenant_id": "demo-coffee-chain", "engines": ["metrics"]}
+    r, state = run_and_wait(
+        api(refuse_runs_when_not_ready=True), KEY, {"tenant_id": "demo-coffee-chain", "engines": ["metrics"]}
     )
-    assert r.status_code == 200 and r.json()["outcome"] == "completed"
+    assert r.status_code == 202 and state["result"]["outcome"] == "completed"
 
 
 def test_refuse_flag_is_off_by_default():
@@ -247,5 +248,5 @@ def test_every_engine_skipped_is_nothing_to_do_on_the_report(snapshot):
 @pytest.mark.parametrize(("flag", "outcome"), [(False, "completed"), (True, "nothing_to_do")])
 def test_run_outcome_nothing_to_do_only_behind_its_flag(api, monkeypatch, flag, outcome):
     monkeypatch.setattr(service, "all_engines", lambda: [_engine("e0", "skipped")])
-    r = api(outcome_nothing_to_do=flag).post("/internal/runs", headers=KEY, json={"tenant_id": "demo-coffee-chain"})
-    assert r.status_code == 200 and r.json()["outcome"] == outcome
+    r, state = run_and_wait(api(outcome_nothing_to_do=flag), KEY, {"tenant_id": "demo-coffee-chain"})
+    assert r.status_code == 202 and state["result"]["outcome"] == outcome

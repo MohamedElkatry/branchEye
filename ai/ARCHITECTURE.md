@@ -40,7 +40,7 @@ flowchart TB
 
 ### 3 أنواع traffic
 
-1. **Batch (أغلب الشغل):** Scheduler → `POST /internal/runs` → snapshot من `/ai/data/*` → engines → `POST /ai/results/*`. الشاشات بتقرا النتايج المتخزّنة من الـ .NET، فبتبقى سريعة.
+1. **Batch (أغلب الشغل):** Scheduler → `POST /internal/runs` (202 + `run_id`، والـ .NET بيسأل `GET /internal/runs/{run_id}`، C-024) → snapshot من `/ai/data/*` → engines → `POST /ai/results/*`. الشاشات بتقرا النتايج المتخزّنة من الـ .NET، فبتبقى سريعة.
 2. **Chat:** Frontend → .NET `/assistant/chat` → AI `/internal/chat` → agent → tools = .NET endpoints بالـ **user token** → الإجابة ترجع stream عن طريق الـ .NET (SSE).
 3. **Voice:** مؤجل (later phase). النسخة الأولى text only.
 
@@ -163,7 +163,7 @@ message ─► .NET /assistant/chat (JWT → UserContext) ─► AI /internal/ch
 | Results | `POST/GET /ai/results/{kind}` (metrics, forecasts, alerts, insights, products, inventory, labour) | service |
 | Tools | `GET /ai/tools/*`, `POST /ai/workflows/investigate`, `POST /purchase-requests/drafts` | **user** |
 | Assistant | `POST /assistant/chat` (frontend → .NET) | user |
-| Internal (AI service) | `/internal/health`, `/internal/runs`, `/internal/chat` | `X-Internal-Key` |
+| Internal (AI service) | `/internal/health`, `POST /internal/runs` (202), `GET /internal/runs/{run_id}`, `/internal/chat` | `X-Internal-Key` |
 
 الـ datasets وأسماء الأعمدة: `contracts/data.py` (`DATASETS`). الـ mock في `mock_dotnet/` بيطبّقها بالظبط.
 

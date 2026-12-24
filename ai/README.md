@@ -46,6 +46,8 @@ uvicorn app.main:app --port 8000 --reload             # AI service على http:/
 curl -X POST localhost:8000/internal/runs -H "X-Internal-Key: dev-internal-key" \
      -H "Content-Type: application/json" \
      -d '{"tenant_id": "demo-coffee-chain", "service_token": "dev-service-token", "engines": ["metrics"], "publish": true}'
+# بيرجع 202 فورًا ومعاه run_id و status_url (C-024)؛ الـ run بيتنفّذ في الخلفية، run واحد في الوقت
+curl "localhost:8000/internal/runs/<run_id>?tenant_id=demo-coffee-chain" -H "X-Internal-Key: dev-internal-key"
 curl localhost:8001/ai/results/metrics -H "Authorization: Bearer dev-service-token" | head -c 500
 ```
 

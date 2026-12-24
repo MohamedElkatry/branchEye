@@ -388,27 +388,54 @@ Request you send to `POST /internal/chat` (`ChatRequest` in `DATA_CONTRACTS.md`)
 ## 7. Part E — scheduler (priority 5)
 
 Once per tenant, after that tenant's nightly sync (or at a fixed local time, e.g. 02:00 in the tenant's
-timezone), call:
+timezone), **start a run, then poll it** (asynchronous since C-024: a large tenant's run takes far longer than an
+HTTP request should stay open; 192 branches took over 90 minutes on the reference machine):
 
 ```http
 POST {AI}/internal/runs
 X-Internal-Key: <key>
 Content-Type: application/json
 
-{"tenant_id": "demo-multi-pos", "service_token": "<short-lived token for this tenant>",
+{"tenant_id": "demo-multi-pos", "service_token": "<token for this tenant, valid for the whole run>",
  "engines": null, "publish": true}
 ```
 
-`engines: null` runs everything the tenant has data for. The response contains `tenant_id`, `run_id`,
-`snapshot_id`, engine `status` (completed / skipped / failed), `outcome` (completed / partial / failed, see
-`CONTRACTS_CHANGELOG.md` C-001), `quality_errors`, `quality_warnings` and `quality_checks`. Errors: `400` invalid
-tenant id, `409` a run for this tenant is already in progress or .NET returned another tenant's data, `502` .NET
-refused the token, and, **pending your confirmation (C-001 part 3)**, `503` the AI deployment is missing packages
-(retry later and alert us; nothing was fetched). Please:
-- log the response and **alert us if `outcome` is not `completed`** (an engine failed, or the quality gate blocked the run);
+`engines: null` runs everything the tenant has data for. The answer comes at once:
+
+```http
+HTTP/1.1 202 Accepted
+Location: /internal/runs/run_3f2a9c1e5b7d?tenant_id=demo-multi-pos
+
+{"run_id": "run_3f2a9c1e5b7d", "tenant_id": "demo-multi-pos", "status": "queued", "runs_ahead": 0,
+ "status_url": "/internal/runs/run_3f2a9c1e5b7d?tenant_id=demo-multi-pos", "accepted_at": "...", ...}
+```
+
+Errors answered at once (nothing was fetched): `400` invalid tenant id or unknown engine, `409` a run for this
+tenant is already queued or running, and, **pending your confirmation (C-001 part 3)**, `503` the AI deployment is
+missing packages (retry later and alert us).
+
+Then poll `GET {AI}/internal/runs/{run_id}?tenant_id=<tenant>` (same `X-Internal-Key`), e.g. every 30 seconds:
+
+| `status` | Meaning | What to do |
+|---|---|---|
+| `queued` | waiting for the run before it (one run at a time per AI container) | keep polling |
+| `running` | fetching the snapshot, running the engines, publishing the results | keep polling |
+| `finished` | done: `result` holds the run report: `tenant_id`, `run_id`, `snapshot_id`, engine `status` (completed / skipped / failed), `outcome` (completed / partial / failed, `CONTRACTS_CHANGELOG.md` C-001), `quality_errors`, `quality_warnings`, `quality_checks`, `warnings` | read the report |
+| `failed` | the run could not complete: `error` = `{code, http_status, detail}`: `dotnet_error` (502: you refused the token or failed to answer), `tenant_mismatch` (409: your data named another tenant), `internal_error` (500: see our log for the run id) | alert us; retry the next night, or once now for `dotnet_error` |
+
+`404` means the container does not know the run: it was restarted (runs live in its memory) or the run is long
+forgotten (the last 500 ended runs are kept). Start the run again. A `404` also answers a `run_id` of another
+tenant. The `run_id` is the one in every result the run publishes (`run.run_id`).
+
+Please:
+- log the final state and **alert us if `outcome` is not `completed`** (an engine failed, or the quality gate blocked
+  the run) **or the run `failed`**;
 - show `quality_warnings` to tenant admins (e.g. "SUP03 lead time differs from the supplier master");
-- allow up to 10 minutes per run; run tenants one after another at first (one run per tenant at a time is
-  enforced on our side). With many tenants this moves to a job queue.
+- give the run time: poll for up to **3 hours** before treating it as lost (192 branches took over 90 minutes),
+  and issue a `service_token` that stays valid for that long (the run reads your data at its start and publishes
+  results as each engine finishes);
+- one AI container runs **one run at a time**; other tenants' runs queue behind it. With many tenants, add
+  containers and send each tenant to one of them, or move to a job queue.
 
 ---
 

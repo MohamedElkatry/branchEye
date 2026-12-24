@@ -5,9 +5,9 @@ Run inside the image (CI does this for every PR):
     docker run --rm brancheye-ai python -m scripts.container_smoke --in-container
     docker run --rm brancheye-ai-noml python -m scripts.container_smoke --in-container --expect not-ready
 
---expect ready      (default) ML packages really import, health is 200, and a demo run completes: outcome "completed",
-                    forecast "completed", at least one forecast published to the mock .NET. If the
-                    forecast fails, the engine's error, traceback and the API log tail are printed.
+--expect ready      (default) ML packages really import, health is 200, and a demo run (202, then polled until it
+                    ends) completes: outcome "completed", forecast "completed", at least one forecast published to the
+                    mock .NET. If the forecast fails, the engine's error, traceback and the API log tail are printed.
 --expect not-ready  an image built with INSTALL_ML=false: health is 503 naming the forecast engine, a run reports
                     outcome "partial" with the forecast failed, and with BE_REFUSE_RUNS_WHEN_NOT_READY=true it is 503.
 --in-container      also check, as the container's user: not root; `import app.main` works; every file under the
@@ -107,8 +107,19 @@ def wait_for(url: str, proc: subprocess.Popen[bytes], log: Path, seconds: float 
     raise SystemExit(f"FAIL  {url} did not start within {seconds:.0f} s")
 
 
-def run_demo(api: str) -> httpx.Response:
-    return httpx.post(f"{api}/internal/runs", headers=KEY, json=TENANT, timeout=300)
+def run_demo(api: str, seconds: float = 600) -> tuple[httpx.Response, dict]:
+    """POST the demo run (202, C-024) and poll its state until it ends: (the POST response, the run report; on a
+    failed run {"error": ...}; {} when the POST was not accepted)."""
+    r = httpx.post(f"{api}/internal/runs", headers=KEY, json=TENANT, timeout=30)
+    if r.status_code != 202:
+        return r, {}
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        state = httpx.get(f"{api}{r.json()['status_url']}", headers=KEY, timeout=30).json()
+        if state["status"] not in ("queued", "running"):
+            return r, state.get("result") or {"error": state.get("error")}
+        time.sleep(1)
+    raise SystemExit(f"FAIL  run {r.json()['run_id']} did not end within {seconds:.0f} s")
 
 
 def main() -> int:
@@ -148,14 +159,13 @@ def main() -> int:
         wait_for("http://127.0.0.1:8001/health", procs[0], logs / "8001.log")
         wait_for("http://127.0.0.1:8000/internal/health", procs[1], logs / "8000.log")
         health = httpx.get("http://127.0.0.1:8000/internal/health")
-        run = run_demo("http://127.0.0.1:8000")
-        body = run.json()
+        run, body = run_demo("http://127.0.0.1:8000")
         published = httpx.get("http://127.0.0.1:8001/ai/results/forecasts", headers=MOCK_AUTH).json()["items"]
         forecast, outcome = body.get("status", {}).get("forecast"), body.get("outcome")
 
         if args.expect == "ready":
             c.check(health.status_code == 200 and health.json() == {"status": "ok"}, "health 200 ok", health.text)
-            c.check(run.status_code == 200, "run answers 200", run.status_code)
+            c.check(run.status_code == 202, "run accepted with 202", run.status_code)
             c.check(forecast == "completed", "forecast engine completed", forecast)
             c.check(outcome == "completed", "run outcome completed", outcome)
             c.check(len(published) >= 1, "forecast published to .NET", len(published))
@@ -164,11 +174,11 @@ def main() -> int:
         else:
             missing = health.json().get("missing", {}) if health.status_code == 503 else {}
             c.check(health.status_code == 503 and "forecast" in missing, "health 503 names the forecast", health.text)
-            c.check(run.status_code == 200 and forecast == "failed", "run 200 with forecast failed", forecast)
+            c.check(run.status_code == 202 and forecast == "failed", "run 202 with forecast failed", forecast)
             c.check(outcome == "partial", "run outcome partial, not completed", outcome)
             c.check(not published, "no forecast published", len(published))
             wait_for("http://127.0.0.1:8002/internal/health", procs[2], logs / "8002.log")
-            refused = run_demo("http://127.0.0.1:8002")
+            refused, _ = run_demo("http://127.0.0.1:8002")
             c.check(refused.status_code == 503, "flag on: run refused with 503", refused.text[:120])
     finally:
         for p in procs:

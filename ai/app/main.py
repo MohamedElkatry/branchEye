@@ -1,8 +1,9 @@
 """Branch Eye AI service. Only .NET calls these endpoints (protected by an internal API key).
 
-  GET  /internal/health   200 ok, or 503 not_ready when an engine's Python packages are missing
-  POST /internal/runs     build a snapshot of ONE tenant from .NET, run the engines, publish results
-  POST /internal/chat     one assistant turn (text only in version 1)
+  GET  /internal/health          200 ok, or 503 not_ready when an engine's Python packages are missing
+  POST /internal/runs            queue a run of ONE tenant (snapshot from .NET, engines, publish): 202 + run_id
+  GET  /internal/runs/{run_id}   the run's state, and its report once finished (app/runs.py, C-024)
+  POST /internal/chat            one assistant turn (text only in version 1)
 
 Multi-tenant: every run names its tenant and brings that tenant's service token; the data .NET returns
 must belong to that tenant, each tenant has its own cache and Signal Store, and one run per tenant at a time.
@@ -17,23 +18,25 @@ import hmac
 from functools import lru_cache
 from typing import Any
 
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException, Query
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from agent.loop import Agent
 from app.readiness import import_errors, missing_packages
+from app.runs import RunFailure, RunQueue
 from app.settings import DEV_INTERNAL_KEY, Settings, get_settings
 from app.tenancy import TenantBusy, TenantError, check_tenant_id, tenant_dir, tenant_run_lock
 from clients.dotnet_client import DotNetClient, DotNetError
 from clients.llm_client import LLMClient, get_llm
-from connect.orchestrator import Orchestrator, UnknownEngine
+from connect.orchestrator import Orchestrator, UnknownEngine, new_run_id
 from connect.signal_store import SignalStore
 from contracts.tools import ChatRequest, ChatResponse
 from data.snapshot import TenantMismatch, build_snapshot, save_snapshot
 from engines.registry import all_engines
 
 app = FastAPI(title="Branch Eye AI service", version="0.1.0")
+RUNS = RunQueue()  # this process's runs, one at a time (app/runs.py)
 
 
 def require_internal_key(
@@ -75,31 +78,56 @@ def health() -> JSONResponse:
     return JSONResponse(content={"status": "ok"})
 
 
-@app.post("/internal/runs", dependencies=[Depends(require_internal_key)])
-def run_engines(body: RunRequest, settings: Settings = Depends(get_settings)) -> dict[str, Any]:
+@app.post("/internal/runs", status_code=202, dependencies=[Depends(require_internal_key)])
+def run_engines(body: RunRequest, settings: Settings = Depends(get_settings)) -> JSONResponse:
+    """Check the request, queue the run and answer 202 at once (C-024). What can be checked without .NET is answered
+    here: 400 invalid tenant or unknown engine, 503 missing packages (flag), 409 a run of this tenant is already
+    queued or running. Everything else (.NET refusing the token, another tenant's data) ends the run as `failed`."""
     try:
         tenant = check_tenant_id(body.tenant_id)
+        planned = Orchestrator(all_engines()).plan(body.engines)
         if settings.refuse_runs_when_not_ready:  # pending .NET confirmation (CONTRACTS_CHANGELOG C-001)
-            planned = set(Orchestrator(all_engines()).plan(body.engines))
-            missing = missing_packages(e for e in all_engines() if e.name in planned)
+            missing = missing_packages(e for e in all_engines() if e.name in set(planned))
             if missing:
                 raise HTTPException(
                     status_code=503,
                     detail=f"deployment error: missing packages {missing}; the image needs the ml extra",
                 )
+        job = RUNS.submit(tenant, new_run_id(), lambda run_id: _run(settings, tenant, body, run_id))
+    except (TenantError, UnknownEngine) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except TenantBusy as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    url = f"/internal/runs/{job.run_id}?tenant_id={tenant}"
+    content = {**(RUNS.view(job.run_id, tenant) or {}), "runs_ahead": RUNS.ahead_of(job), "status_url": url}
+    return JSONResponse(status_code=202, content=content, headers={"Location": url})
+
+
+@app.get("/internal/runs/{run_id}", dependencies=[Depends(require_internal_key)])
+def run_status(run_id: str, tenant_id: str = Query(...)) -> dict[str, Any]:
+    """The run's state; 404 for a run this process does not know (restarted, forgotten) or of another tenant."""
+    state = RUNS.view(run_id, tenant_id)
+    if state is None:
+        raise HTTPException(status_code=404, detail="unknown run")
+    return state
+
+
+def _run(settings: Settings, tenant: str, body: RunRequest, run_id: str) -> dict[str, Any]:
+    """One run, in the queue's thread; the report is what GET shows once it is finished."""
+    try:
         with tenant_run_lock(tenant), tenant_client(settings, tenant, body.service_token) as client:
             snap = build_snapshot(client, expected_tenant=tenant)
             save_snapshot(snap, settings.cache_dir, keep=settings.snapshots_to_keep)
             store = SignalStore(tenant_dir(settings.cache_dir, tenant) / "signals.db", tenant_id=tenant)
             report = Orchestrator(all_engines(), store, publisher=client).run(
-                snap, only=body.engines, publish=body.publish
+                snap, only=body.engines, publish=body.publish, run_id=run_id
             )
-    except (TenantError, UnknownEngine) as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except (TenantBusy, TenantMismatch) as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except TenantMismatch as exc:  # .NET returned another tenant's data
+        raise RunFailure("tenant_mismatch", 409, str(exc)) from exc
+    except TenantBusy as exc:  # a run of this tenant outside the queue (another caller of the lock)
+        raise RunFailure("tenant_busy", 409, str(exc)) from exc
     except DotNetError as exc:  # e.g. .NET refused the token for this tenant (401/403)
-        raise HTTPException(status_code=502, detail=f".NET backend: {exc}") from exc
+        raise RunFailure("dotnet_error", 502, f".NET backend: {exc}") from exc
     return {
         "tenant_id": tenant,
         "run_id": report.run_id,

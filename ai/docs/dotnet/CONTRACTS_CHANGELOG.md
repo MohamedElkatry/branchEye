@@ -229,3 +229,28 @@ cutoff. Full list of where each provenance item lives: `docs/handoff/FORECAST_PE
 **.NET:** reject a POST whose `run.tenant_id` (or any `items[].tenant_id`) is not the token's tenant; upsert by
 (`tenant_id`, `insight_id`); store insight feedback (DOTNET_INTEGRATION.md §4) with the tenant. Schema:
 `InsightsResult` in `contracts.schema.json` and `DATA_CONTRACTS.md`.
+
+---
+
+## C-024: `/internal/runs` is asynchronous (24 Dec 2026, branch `fix/pre-launch-2`, not merged)
+
+**Changes how .NET's scheduler calls us; pending .NET confirmation.** `POST /internal/runs` (same body) no longer
+answers when the run is over: it answers **`202 Accepted`** at once with `run_id`, `status` (`queued`),
+`runs_ahead`, `status_url` and a `Location` header, and runs in the background. The run report (the body the
+synchronous endpoint returned, unchanged) is read with **`GET /internal/runs/{run_id}?tenant_id=<tenant>`**
+(`X-Internal-Key`): `status` `queued` | `running` | `finished` (with `result`) | `failed` (with `error`: `code`,
+`http_status`, `detail`). Why: a large tenant's run takes far longer than an HTTP request should stay open (192
+branches took over 90 minutes; the guide said "allow up to 10 minutes").
+
+| Before (synchronous) | Now |
+|---|---|
+| `200` + report | `202` + `run_id`; later `GET` → `finished` + `result` (the same report) |
+| `400` invalid tenant | `400` at once (also an unknown engine) |
+| `409` run in progress | `409` at once: a run of this tenant is queued or running |
+| `409` .NET returned another tenant's data | `GET` → `failed`, `error.code` `tenant_mismatch` (409) |
+| `502` .NET refused the token | `GET` → `failed`, `error.code` `dotnet_error` (502) |
+| `503` missing packages (flag, C-001) | `503` at once (unchanged) |
+| `500` unexpected error | `GET` → `failed`, `error.code` `internal_error` (500, no internal detail) |
+
+Run state lives in the container's memory: after a restart, or for a run of another tenant, `GET` answers `404`;
+start the run again. The service token must stay valid for the whole run. Guide: `DOTNET_INTEGRATION.md` §7.

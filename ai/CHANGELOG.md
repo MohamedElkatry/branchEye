@@ -13,6 +13,12 @@ The rest of the launch fix list, one commit each; contract changes in `docs/dotn
 - **Anomaly 0.1.1:** a day's `expected` is the published forecast with the latest training cutoff before that day,
   whatever order .NET returns the results in (it was the last one read: newest-first served the oldest forecast); a
   rerun with the same cutoff is decided by the later `run.created_at` (UTC), then `run_id`.
+- **Asynchronous runs (C-024):** `POST /internal/runs` answers `202` with a `run_id` at once and the run goes on in
+  a background thread (`app/runs.py`); `GET /internal/runs/{run_id}?tenant_id=` reports `queued`, `running`,
+  `finished` (with the unchanged run report) or `failed` (with a code: `dotnet_error`, `tenant_mismatch`,
+  `internal_error`). A second run of a tenant that is queued or running is refused with `409`; a run of another
+  tenant, or one this container does not know (restart), is `404`. `DOTNET_INTEGRATION.md` §7 rewritten (192
+  branches take over 90 minutes; it said 10). The container smoke test posts, then polls.
 
 ## Engine 0.15.0, unreleased (branch `fix/pre-launch-hardening`, from `ai/main` b14d8d3; pull request for review, not merged)
 

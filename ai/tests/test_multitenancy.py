@@ -20,6 +20,7 @@ from contracts.signals import Signal
 from data.marts import Marts
 from data.quality import run_quality
 from data.snapshot import TenantMismatch, build_snapshot
+from tests.runs_helper import run_and_wait
 
 COFFEE, MULTI = "demo-coffee-chain", "demo-multi-pos"
 
@@ -137,13 +138,13 @@ def api(tmp_path, mock_http, monkeypatch):
 
 def test_run_api_runs_one_tenant_in_its_own_folder(api):
     client, cache = api
-    r = client.post(
-        "/internal/runs",
-        headers={"X-Internal-Key": "dev-internal-key"},
-        json={"tenant_id": MULTI, "service_token": "multi-pos-token", "engines": ["metrics"], "publish": False},
+    r, state = run_and_wait(
+        client,
+        {"X-Internal-Key": "dev-internal-key"},
+        {"tenant_id": MULTI, "service_token": "multi-pos-token", "engines": ["metrics"], "publish": False},
     )
-    assert r.status_code == 200, r.text
-    body = r.json()
+    assert r.status_code == 202 and state["status"] == "finished", (r.text, state)
+    body = state["result"]
     assert body["tenant_id"] == MULTI and body["status"]["metrics"] == "completed"
     assert any("sq:DXB-07" in w for w in body["quality_warnings"])  # Dubai POS syncs late
     assert (cache / "tenants" / MULTI / "signals.db").exists()
@@ -153,12 +154,14 @@ def test_run_api_runs_one_tenant_in_its_own_folder(api):
 
 def test_run_api_refuses_a_token_of_another_tenant(api):
     client, _ = api
-    r = client.post(
-        "/internal/runs",
-        headers={"X-Internal-Key": "dev-internal-key"},
-        json={"tenant_id": COFFEE, "service_token": "multi-pos-token", "publish": False},
+    r, state = run_and_wait(
+        client,
+        {"X-Internal-Key": "dev-internal-key"},
+        {"tenant_id": COFFEE, "service_token": "multi-pos-token", "publish": False},
     )
-    assert r.status_code == 502 and "403" in r.json()["detail"]
+    assert r.status_code == 202 and state["status"] == "failed"
+    assert state["error"]["code"] == "dotnet_error" and state["error"]["http_status"] == 502
+    assert "403" in state["error"]["detail"] and "result" not in state
 
 
 def test_run_api_requires_a_valid_tenant(api):

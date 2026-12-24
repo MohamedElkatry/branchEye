@@ -122,3 +122,116 @@ def test_a_rerun_with_the_same_cutoff_is_decided_by_the_later_run_not_the_order(
     rerun = _published("2026-03-08", 210.0, "2026-03-09T08:00:00+03:00", "run_b")  # 05:00 UTC: later
     key = ("br1", pd.Timestamp("2026-03-10"))
     assert served_forecasts([first, rerun])[key] == served_forecasts([rerun, first])[key] == 210.0
+
+
+# ---------------------------------------------------------------- 3. asynchronous runs (C-024)
+KEY = {"X-Internal-Key": "dev-internal-key"}
+
+
+@pytest.fixture()
+def service_api(tmp_path, monkeypatch, mock_http):
+    """The AI service wired to the mock .NET backend, with a fresh run queue."""
+    import app.main as service
+    from app.runs import RunQueue
+    from app.settings import Settings, get_settings
+    from clients.dotnet_client import DotNetClient
+    from fastapi.testclient import TestClient
+
+    monkeypatch.setattr(service, "RUNS", RunQueue())
+    service.app.dependency_overrides[get_settings] = lambda: Settings(cache_dir=str(tmp_path))
+    monkeypatch.setattr(
+        service,
+        "tenant_client",
+        lambda s, tenant, token=None: DotNetClient(
+            "http://mock", token or s.dotnet_service_token, page_size=20000, http=mock_http, tenant_id=tenant
+        ),
+    )
+    yield TestClient(service.app)
+    service.app.dependency_overrides.clear()
+
+
+def test_a_run_answers_202_at_once_and_its_report_is_read_back_by_run_id(service_api):
+    """It answered only when the whole run was done: 192 branches took over 90 minutes, far past any HTTP timeout."""
+    from tests.runs_helper import run_and_wait
+
+    r, state = run_and_wait(
+        service_api, KEY, {"tenant_id": "demo-coffee-chain", "engines": ["metrics"], "publish": False}
+    )
+    accepted = r.json()
+    assert r.status_code == 202 and accepted["status"] in ("queued", "running", "finished")
+    assert (
+        r.headers["location"]
+        == accepted["status_url"]
+        == f"/internal/runs/{accepted['run_id']}?tenant_id=demo-coffee-chain"
+    )
+    assert state["status"] == "finished" and state["finished_at"] >= state["started_at"] >= state["accepted_at"]
+    assert state["result"]["run_id"] == accepted["run_id"]  # the orchestrator ran under the accepted id
+    assert state["result"]["outcome"] == "completed" and state["result"]["status"]["metrics"] == "completed"
+
+
+def test_a_run_is_read_only_with_its_own_tenant_and_the_key(service_api):
+    from tests.runs_helper import run_and_wait
+
+    r, _ = run_and_wait(service_api, KEY, {"tenant_id": "demo-coffee-chain", "engines": ["metrics"], "publish": False})
+    run_id = r.json()["run_id"]
+    assert service_api.get(f"/internal/runs/{run_id}?tenant_id=demo-multi-pos", headers=KEY).status_code == 404
+    assert service_api.get("/internal/runs/run_unknown?tenant_id=demo-coffee-chain", headers=KEY).status_code == 404
+    assert service_api.get(f"/internal/runs/{run_id}", headers=KEY).status_code == 422  # the tenant is required
+    assert service_api.get(f"/internal/runs/{run_id}?tenant_id=demo-coffee-chain").status_code == 401
+
+
+def test_what_can_be_checked_without_dotnet_is_still_answered_at_once(service_api):
+    h = KEY
+    assert service_api.post("/internal/runs", headers=h, json={"tenant_id": "../x"}).status_code == 400
+    r = service_api.post("/internal/runs", headers=h, json={"tenant_id": "demo-coffee-chain", "engines": ["forcast"]})
+    assert r.status_code == 400 and "forcast" in r.json()["detail"]
+
+
+def test_a_second_run_of_the_same_tenant_is_refused_while_the_first_is_queued_or_running():
+    import threading
+
+    from app.runs import RunQueue
+    from app.tenancy import TenantBusy
+
+    q, gate = RunQueue(), threading.Event()
+    first = q.submit("t1", "run_1", lambda run_id: gate.wait(5) and {"run_id": run_id})
+    other = q.submit("t2", "run_2", lambda run_id: {"run_id": run_id})  # another tenant queues behind it
+    with pytest.raises(TenantBusy):
+        q.submit("t1", "run_3", lambda run_id: {})
+    assert q.ahead_of(other) == 1
+    gate.set()
+    q._executor.shutdown(wait=True)
+    assert (first.status, other.status) == ("finished", "finished")
+    assert first.result == {"run_id": "run_1"}
+
+
+def test_a_failed_run_reports_a_code_and_the_queue_goes_on():
+    from app.runs import RunFailure, RunQueue
+
+    def boom(run_id: str) -> dict:
+        raise RuntimeError("secret detail from deep inside")
+
+    def refused(run_id: str) -> dict:
+        raise RunFailure("dotnet_error", 502, ".NET backend: GET /ai/data/capabilities -> 403")
+
+    q = RunQueue()
+    a, b, c = q.submit("t1", "r1", boom), q.submit("t2", "r2", refused), q.submit("t3", "r3", lambda r: {"ok": r})
+    q._executor.shutdown(wait=True)
+    assert a.status == "failed" and a.error is not None and a.error["code"] == "internal_error"
+    assert a.error["http_status"] == 500 and "secret" not in a.error["detail"] and "r1" in a.error["detail"]
+    assert b.error == {
+        "code": "dotnet_error",
+        "http_status": 502,
+        "detail": ".NET backend: GET /ai/data/capabilities -> 403",
+    }
+    assert c.status == "finished" and c.result == {"ok": "r3"}
+
+
+def test_only_the_last_finished_runs_are_remembered():
+    from app.runs import RunQueue
+
+    q = RunQueue(keep=2)
+    for i in range(4):
+        q.submit(f"t{i}", f"r{i}", lambda r: {})
+    q._executor.shutdown(wait=True)
+    assert [q.get(f"r{i}") is None for i in range(4)] == [True, True, False, False]

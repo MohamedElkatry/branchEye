@@ -66,6 +66,10 @@ class UnknownEngine(ValueError):
     pass
 
 
+def new_run_id() -> str:
+    return f"run_{uuid4().hex[:12]}"
+
+
 class Orchestrator:
     def __init__(
         self,
@@ -119,8 +123,10 @@ class Orchestrator:
             order = [n for n in order if n in needed]
         return order
 
-    def run(self, snapshot: Snapshot, only: list[str] | None = None, publish: bool = False) -> RunReport:
-        run_id = f"run_{uuid4().hex[:12]}"
+    def run(
+        self, snapshot: Snapshot, only: list[str] | None = None, publish: bool = False, run_id: str | None = None
+    ) -> RunReport:
+        run_id = run_id or new_run_id()  # given by the caller when the run was accepted earlier (app/runs.py)
         report = RunReport(run_id=run_id, snapshot_id=snapshot.snapshot_id, order=self.plan(only))
         if not snapshot.quality.passed:
             report.quality_blocked = True
