@@ -21,6 +21,12 @@ Review report: `docs/review/ENGINES_REPORT.md`; screen field map: `docs/handoff/
   quiet, weekend, payday, declared closed, suspected closure), Planning Notes as i18n keys, and the error card from
   the engine's live accuracy (WAPE 1-7 days; `collecting` below 28 scored days, `off` when live accuracy is off),
   never the design's placeholder. No Ramadan or Eid notes or tags (launch scope).
+- **Engines 7 to 12 (C-046 to C-051), each on unless its `BE_*=0` switch is set.** Occasion plans (Ramadan, Eid and the
+  Saudi calendar, expected vs confirmed, from the calendar for any year), peak hours with a staffing suggestion,
+  supplier price comparison (replaces the planned stub), POS vs ERP daily differences with hypotheses (needs the new
+  `erp-daily-sales` data contract and `erp_sales` capability), price elasticity with Expected Impact only where the
+  data supports it, and the strategic assessment built from delivered results. Details and the .NET list:
+  docs/dotnet/CONTRACTS_CHANGELOG.md.
 - **Weekly summary (`engines/weekly_summary`, C-045, on: `BE_WEEKLY_SUMMARY=0` switches it off).** A few lines per
   branch and for the tenant, built only from the result documents this run delivered to .NET (new
   `RunContext.unpublished`, set by the orchestrator when a publish fails). No number of its own; a missing source

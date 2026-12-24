@@ -735,8 +735,12 @@ class MenuEngineeringResult(Contract):
 
 # ---------------------------------------------------------------- C-045: weekly summary
 WEEKLY_CONTRACT_VERSIONS = ("weekly_summary.v1",)
-SUMMARY_LINE_KINDS = ("alerts", "top_alert", "top_cause", "actions", "forecast_week", "accuracy", "menu",
-                      "attention_branches", "no_alerts")  # fmt: skip
+SUMMARY_LINE_KINDS = (
+    "alerts", "top_alert", "top_cause", "actions", "forecast_week", "accuracy", "menu", "attention_branches",
+    "no_alerts",
+    # added for the strategic assessment (C-051), additive to weekly_summary.v1
+    "reconciliation", "supplier_saving", "price_suggestions", "occasion", "peak_hour", "staffing",
+)  # fmt: skip  # fmt: skip
 WEEKLY_CONTRACT_VERSION: Final = "weekly_summary.v1"
 WeeklyContractVersion = Annotated[str, *_open(WEEKLY_CONTRACT_VERSIONS, "weekly summary contract version")]
 SummaryLineKind = Annotated[str, *_open(SUMMARY_LINE_KINDS, "summary line kind")]
@@ -771,4 +775,374 @@ class WeeklySummaryResult(Contract):
     period: Period  # the week ending on the snapshot's last day
     sources: list[SummarySource]
     scopes: list[SummaryScope]
+    data_origin: str = "unknown"
+
+
+# ---------------------------------------------------------------- C-046: Ramadan, Eid and Saudi occasion planning
+OCCASION_PLAN_CONTRACT_VERSIONS = ("occasion_plans.v1",)
+OCCASION_PLAN_CONTRACT_VERSION: Final = "occasion_plans.v1"
+OCCASION_HINT_KINDS = ("staff_up", "staff_down", "peak_shift", "stock_up", "stock_down", "no_history")
+OccasionPlanContractVersion = Annotated[str, *_open(OCCASION_PLAN_CONTRACT_VERSIONS, "occasion plan version")]
+OccasionHintKind = Annotated[str, *_open(OCCASION_HINT_KINDS, "occasion hint kind")]
+
+
+class OccasionForecast(Contract):
+    """The served forecast over the occasion's days that fall inside the forecast window."""
+
+    days: int = Field(ge=1)
+    sales_change_pct: float | None = None  # daily average on those days vs the window's other open days
+    orders_change_pct: float | None = None  # null when the orders target is not published
+
+
+class OccasionLastTime(Contract):
+    """What the previous time this occasion happened in the snapshot looked like (final days only)."""
+
+    start: Day
+    end: Day
+    days_compared: int = Field(ge=1)
+    baseline_days: int = Field(ge=1)  # the days before it, without any occasion day
+    sales_change_pct: float | None = None
+    orders_change_pct: float | None = None
+
+
+class OccasionHint(Contract):
+    kind: OccasionHintKind
+    text_key: str  # occasion.hint.<kind>
+    params: dict[str, Any] = {}
+
+
+class OccasionPlan(Contract):
+    branch_id: str
+    occasion: str  # data/occasions.py key: ramadan, ramadan_last_10, eid_fitr, eid_adha, arafah, ...
+    status: str  # expected (calendar estimate, a moon sighting can move it a day) or confirmed (announced)
+    start: Day
+    end: Day
+    days_until: int  # negative while it is under way
+    forecast: OccasionForecast | None = None  # only when the forecast window reaches the occasion
+    last_time: OccasionLastTime | None = None  # null: it did not happen in the snapshot's final days
+    busiest_hour_now: int | None = Field(default=None, ge=0, le=23)  # the baseline's busiest hour (orders)
+    busiest_hour_last_time: int | None = Field(default=None, ge=0, le=23)  # on the occasion's days
+    hints: list[OccasionHint] = []
+
+
+class OccasionPlansResult(Contract):
+    """POST /ai/results/occasion-plans (C-046). Planning notes per branch for the Saudi calendar's occasions (Ramadan,
+    the last ten nights, Eid, Arafah, Founding and National Day, school holidays) coming within `lookahead_days`,
+    for any year (the calendar tables, no date in code). Expected change = the served forecast where it reaches the
+    occasion, and what happened last time; both are shown, neither is a promise. Replace the previous document."""
+
+    contract_version: OccasionPlanContractVersion = OCCASION_PLAN_CONTRACT_VERSION
+    run: EngineRun
+    lookahead_days: int
+    items: list[OccasionPlan]
+    label: Literal["expected"] = "expected"
+    data_origin: str = "unknown"
+
+
+# ---------------------------------------------------------------- C-047: peak hours
+PEAK_HOURS_CONTRACT_VERSIONS = ("peak_hours.v1",)
+PEAK_HOURS_STATUSES = ("available", "not_enough_data")
+STAFFING_STATUSES = ("suggested", "no_labour_data", "no_orders")
+PEAK_HOURS_CONTRACT_VERSION: Final = "peak_hours.v1"
+PeakHoursContractVersion = Annotated[str, *_open(PEAK_HOURS_CONTRACT_VERSIONS, "peak hours contract version")]
+PeakHoursStatus = Annotated[str, *_open(PEAK_HOURS_STATUSES, "peak hours status")]
+StaffingStatus = Annotated[str, *_open(STAFFING_STATUSES, "staffing status")]
+
+
+class HeatCell(Contract):
+    dow: int = Field(ge=0, le=6)  # Monday = 0
+    hour: int = Field(ge=0, le=23)
+    orders_per_day: float  # average orders in that weekday-hour over the period's days
+    intensity_pct: float  # % of the scope's busiest cell (the design's "orders intensity")
+
+
+class HourBar(Contract):
+    hour: int = Field(ge=0, le=23)
+    orders_per_day: float
+    previous_orders_per_day: float | None = None  # null when the previous period has no data
+
+
+class StaffingSuggestion(Contract):
+    """A suggestion only: from the busiest hour's orders and the branch's own productivity (75th percentile of orders
+    per labour hour over the period). Nothing is rostered by the AI."""
+
+    status: StaffingStatus
+    peak_hour: int | None = Field(default=None, ge=0, le=23)
+    orders_at_peak: float | None = None  # average per day
+    orders_per_staff_hour: float | None = None  # the productivity target used
+    staff_on_shift: float | None = None  # average at the peak hour
+    staff_needed: int | None = None
+    add_staff: int | None = Field(default=None, ge=0)  # 0: the staffing already covers it
+    text_key: str  # peak.staffing.<add | ok | no_labour_data | no_orders>
+    params: dict[str, Any] = {}
+
+
+class PeakHoursScope(Contract):
+    scope: ScreenScope
+    branch_id: str | None = None
+    status: PeakHoursStatus
+    period: Period
+    previous_period: Period | None = None  # null when fewer than 14 earlier trading days
+    trading_days: int = Field(ge=0)
+    busiest_hour: int | None = Field(default=None, ge=0, le=23)
+    busiest_hour_share_pct: float | None = None  # % of the period's orders placed in that hour
+    busiest_dow: int | None = Field(default=None, ge=0, le=6)
+    busiest_dow_vs_avg_pct: float | None = None  # that weekday's orders per day vs the average day, %
+    avg_orders_per_hour: float | None = None  # per trading hour (hours with orders)
+    avg_orders_per_hour_vs_previous_pct: float | None = None
+    heatmap: list[HeatCell] = []
+    hours: list[HourBar] = []
+    staffing: StaffingSuggestion | None = None
+
+
+class PeakHoursResult(Contract):
+    """POST /ai/results/peak-hours (C-047). Busy hours per branch and for the network over the last `window_days` final
+    days against the `window_days` before, with a staffing suggestion where the POS-side labour hours exist. AI working
+    numbers from the POS lines; prep time is not computed (no source): the design's prep figures stay empty."""
+
+    contract_version: PeakHoursContractVersion = PEAK_HOURS_CONTRACT_VERSION
+    run: EngineRun
+    window_days: int
+    scopes: list[PeakHoursScope]
+    metric_source: str = "ai_working"
+    data_origin: str = "unknown"
+
+
+# ---------------------------------------------------------------- C-048: supplier price comparison
+SUPPLIER_PRICE_CONTRACT_VERSIONS = ("supplier_prices.v1",)
+SUPPLIER_PRICE_CONTRACT_VERSION: Final = "supplier_prices.v1"
+SupplierPriceContractVersion = Annotated[str, *_open(SUPPLIER_PRICE_CONTRACT_VERSIONS, "supplier price version")]
+
+
+class PricePoint(Contract):
+    supplier_id: str
+    effective_from: Day
+    unit_cost: float
+
+
+class SupplierOption(Contract):
+    supplier_id: str
+    name: str | None = None
+    unit_cost: float  # the price in force on the snapshot's last day, per the item's unit
+    effective_from: Day
+    previous_unit_cost: float | None = None  # the supplier's own price before that one
+    change_pct: float | None = None  # unit_cost vs previous_unit_cost
+    gap: float  # money per unit above the cheapest option (0 for the cheapest)
+    gap_pct: float | None = None
+    is_cheapest: bool
+    qty_bought: float | None = (
+        None  # units bought from this supplier over the window (purchases), null: no purchase data
+    )
+
+
+class ItemPriceComparison(Contract):
+    item_id: str
+    name: str | None = None
+    category: str | None = None
+    unit: str | None = None
+    comparable: bool  # false: one supplier only, nothing to compare
+    cheapest_supplier_id: str | None = None
+    spread: float | None = None  # money per unit between the dearest and the cheapest option
+    options: list[SupplierOption]
+    history: list[PricePoint] = []  # every price change per supplier, oldest first, up to the snapshot's last day
+    # the saving at the window's purchases if everything had been bought at the cheapest price: money, an estimate;
+    # null when there is no purchase data for the item (never a guess)
+    estimated_saving: float | None = None
+
+
+class SupplierPriceSummary(Contract):
+    items: int = Field(ge=0)
+    comparable_items: int = Field(ge=0)
+    items_with_cheaper_option: int = Field(ge=0)
+    estimated_saving: float | None = None  # sum over the items that have it; null if none has
+    items_without_purchase_data: int = Field(ge=0)
+
+
+class SupplierPricesResult(Contract):
+    """POST /ai/results/supplier-prices (C-048). The same item across suppliers (price in force on the snapshot's last
+    day, the gap to the cheapest in money and %) and over time (every price change), with the estimated saving on the
+    last `window_days` days of purchases where purchase data exists. Prices known on or before the last day only.
+    Replace the previous document."""
+
+    contract_version: SupplierPriceContractVersion = SUPPLIER_PRICE_CONTRACT_VERSION
+    run: EngineRun
+    currency: str
+    window_days: int
+    summary: SupplierPriceSummary
+    items: list[ItemPriceComparison]
+    data_origin: str = "unknown"
+
+
+# ---------------------------------------------------------------- C-049: POS vs ERP daily differences
+RECON_CONTRACT_VERSIONS = ("reconciliation.v1",)
+RECON_STATUSES = ("matched", "discrepancy", "pos_only", "erp_only")
+RECON_HYPOTHESES = ("missing_pos_day", "missing_erp_day", "discounts", "systematic_ratio", "day_shift")
+RECON_CONTRACT_VERSION: Final = "reconciliation.v1"
+ReconContractVersion = Annotated[str, *_open(RECON_CONTRACT_VERSIONS, "reconciliation contract version")]
+ReconStatus = Annotated[str, *_open(RECON_STATUSES, "reconciliation status")]
+ReconHypothesisKind = Annotated[str, *_open(RECON_HYPOTHESES, "reconciliation hypothesis")]
+
+
+class ReconHypothesis(Contract):
+    """A probable cause of one day's difference: ALWAYS a hypothesis to verify, with the numbers behind it."""
+
+    kind: ReconHypothesisKind
+    rank: int = Field(ge=1)
+    text_key: str  # reconciliation.hypothesis.<kind>
+    params: dict[str, Any] = {}
+    confidence: Confidence
+    evidence: list[Evidence] = []
+    label: Literal["hypothesis"] = "hypothesis"
+
+
+class ReconDay(Contract):
+    branch_id: str
+    business_date: Day
+    status: ReconStatus
+    pos_net_sales: float | None = None  # null: the POS has no final day there (never zero)
+    erp_net_sales: float | None = None
+    difference: float | None = None  # ERP minus POS, money
+    difference_pct: float | None = None  # of the POS figure
+    hypotheses: list[ReconHypothesis] = []  # for a discrepancy or a one-sided day only
+
+
+class ReconScope(Contract):
+    scope: ScreenScope
+    branch_id: str | None = None
+    days_compared: int = Field(ge=0)
+    pos_net_sales: float | None = None  # over the days both sides have
+    erp_net_sales: float | None = None
+    variance: float | None = None  # ERP minus POS
+    variance_pct: float | None = None
+    match_rate_pct: float | None = None  # matched days / days compared
+    open_discrepancies: int = Field(ge=0)  # discrepancy and one-sided days
+    oldest_open_days: int | None = None  # age in days of the oldest open one, at the snapshot's last day
+
+
+class ReconciliationResult(Contract):
+    """POST /ai/results/reconciliation (C-049). The POS (AI working numbers from the sales lines) against the ERP's
+    daily sales (`erp-daily-sales`, a proposed .NET dataset) per branch and day over the last `window_days` days, with
+    probable causes as hypotheses with evidence. A day is `matched` when the gap is within `tolerance_pct` of the POS
+    figure (a documented default, `tolerance_source: default`). The AI resolves nothing: a person marks a
+    discrepancy resolved in .NET. Replace the previous document."""
+
+    contract_version: ReconContractVersion = RECON_CONTRACT_VERSION
+    run: EngineRun
+    currency: str
+    window_days: int
+    tolerance_pct: float
+    tolerance_source: Literal["default"] = "default"
+    pos_source: str = "sales-lines"
+    erp_source: str = "erp-daily-sales"
+    scopes: list[ReconScope]
+    days: list[ReconDay]
+    data_origin: str = "unknown"
+
+
+# ---------------------------------------------------------------- C-050: price elasticity and expected impact
+ELASTICITY_CONTRACT_VERSIONS = ("price_elasticity.v1",)
+ELASTICITY_STATUSES = ("estimated", "not_enough_data")
+ELASTICITY_REASONS = ("few_days", "no_price_change", "unreliable_estimate", "no_sales")
+ELASTICITY_CONTRACT_VERSION: Final = "price_elasticity.v1"
+ElasticityContractVersion = Annotated[str, *_open(ELASTICITY_CONTRACT_VERSIONS, "price elasticity version")]
+ElasticityStatus = Annotated[str, *_open(ELASTICITY_STATUSES, "elasticity status")]
+ElasticityReason = Annotated[str, *_open(ELASTICITY_REASONS, "elasticity reason")]
+
+
+class PriceSuggestion(Contract):
+    """Offered only where the estimate supports it: medium or high confidence AND the impact is positive at both ends of
+    the elasticity's 95% range. A suggestion, never applied by the AI."""
+
+    change_pct: float  # signed price move tested (the step in the direction that helps)
+    suggested_price: float
+    expected_impact: float  # money per `impact_days` days at the point estimate
+    impact_low: float  # at the less favourable end of the range
+    impact_high: float
+    impact_basis: Literal["margin", "revenue"]  # margin when the unit cost is known, else revenue
+    impact_days: int
+
+
+class ElasticityItem(Contract):
+    branch_id: str
+    product_id: str
+    name: str | None = None
+    status: ElasticityStatus
+    reason: ElasticityReason | None = None  # why there is no estimate
+    elasticity: float | None = None  # % change in units per 1% change in the net price (log-log, weekday-adjusted)
+    ci_low: float | None = None
+    ci_high: float | None = None
+    confidence: Confidence | None = None
+    days_used: int = Field(ge=0)
+    price_min: float | None = None
+    price_max: float | None = None
+    current_price: float | None = None  # net price per unit over the last 28 days
+    unit_cost: float | None = None
+    suggestion: PriceSuggestion | None = None
+    label: Literal["estimate"] = "estimate"
+
+
+class ElasticitySummary(Contract):
+    items: int = Field(ge=0)
+    estimated: int = Field(ge=0)
+    suggestions: int = Field(ge=0)
+    # sums of the suggestions' point impacts per impact_days, never mixed across bases: margin (the unit cost is
+    # known) and revenue (it is not); null if there is none of that basis
+    expected_impact: float | None = None
+    expected_impact_revenue_only: float | None = None
+    impact_days: int
+
+
+class PriceElasticityResult(Contract):
+    """POST /ai/results/price-elasticity (C-050). Per branch and product: the price elasticity of units sold estimated
+    from the product's own price history (net price per unit, `window_days` days, weekday-adjusted log-log), with a 95%
+    range and a confidence level, and the Expected Impact (money) of a small price move where the estimate supports it.
+    Otherwise `not_enough_data` with the reason, never a placeholder. Estimates, not promises. Replace the previous
+    document."""
+
+    contract_version: ElasticityContractVersion = ELASTICITY_CONTRACT_VERSION
+    run: EngineRun
+    currency: str
+    window_days: int
+    step_pct: float
+    summary: ElasticitySummary
+    items: list[ElasticityItem]
+    metric_source: str = "ai_working"
+    data_origin: str = "unknown"
+
+
+# ---------------------------------------------------------------- C-051: AI strategic assessment per branch
+ASSESSMENT_CONTRACT_VERSIONS = ("strategic_assessment.v1",)
+ASSESSMENT_HEADLINES = ("attention_needed", "steady", "limited_information")
+ASSESSMENT_SECTIONS = ("attention", "opportunities", "outlook")
+ASSESSMENT_CONTRACT_VERSION: Final = "strategic_assessment.v1"
+AssessmentContractVersion = Annotated[str, *_open(ASSESSMENT_CONTRACT_VERSIONS, "assessment contract version")]
+AssessmentHeadline = Annotated[str, *_open(ASSESSMENT_HEADLINES, "assessment headline")]
+AssessmentSectionKind = Annotated[str, *_open(ASSESSMENT_SECTIONS, "assessment section")]
+
+
+class AssessmentSection(Contract):
+    kind: AssessmentSectionKind
+    lines: list[SummaryLine] = []
+
+
+class AssessmentScope(Contract):
+    scope: ScreenScope
+    branch_id: str | None = None
+    # attention_needed: a critical alert or an open POS vs ERP difference; limited_information: only alerts were
+    # available; else steady
+    headline: AssessmentHeadline
+    sections: list[AssessmentSection]
+
+
+class StrategicAssessmentResult(Contract):
+    """POST /ai/results/strategic-assessments (C-051). A short assessment per branch and for the tenant, built ONLY from
+    the result documents this run published (alerts, forecast screen, menu engineering, peak hours, supplier prices,
+    reconciliation, price elasticity, occasion plans): no number of its own, each line names its source. A result whose
+    delivery failed is left out (`sources` lists what was used). Replace the previous document."""
+
+    contract_version: AssessmentContractVersion = ASSESSMENT_CONTRACT_VERSION
+    run: EngineRun
+    period: Period
+    sources: list[SummarySource]
+    scopes: list[AssessmentScope]
     data_origin: str = "unknown"

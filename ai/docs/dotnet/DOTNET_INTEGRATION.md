@@ -281,6 +281,12 @@ and the assistant, service token for internal use).
 | `action-plans` | Action plan engine (`ActionPlansResult`, C-043) | Alert details: Recommended Action Plan (drafts with checks) |
 | `menu-engineering` | Menu engineering engine (`MenuEngineeringResult`, C-044) | Menu Engineering: KPI cards, matrix, item table |
 | `weekly-summaries` | Weekly summary engine (`WeeklySummaryResult`, C-045) | Weekly digest per branch and tenant (email, push, Overview) |
+| `occasion-plans` | Occasion plan engine (C-046) | Ramadan, Eid and Saudi occasion planning notes per branch |
+| `peak-hours` | Peak hours engine (C-047) | Peak Hours: KPIs, heatmap, hourly bars, branch comparison, staffing suggestion |
+| `supplier-prices` | Supplier price engine (C-048) | Suppliers & Prices: same item across suppliers and over time |
+| `reconciliation` | Reconciliation engine (C-049, needs `erp-daily-sales`) | Reconciliation: POS vs ERP per day with probable causes |
+| `price-elasticity` | Price elasticity engine (C-050) | Insights Expected Impact, Menu Engineering price suggestions |
+| `strategic-assessments` | Strategic assessment engine (C-051) | AI Strategic Assessment per branch |
 | `products` | Product performance | Menu / product matrix |
 | `inventory` | Inventory engine | Stock, reorder suggestions |
 | `waste` | Inventory / anomaly | Waste screen |

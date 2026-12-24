@@ -437,3 +437,61 @@ for the whole tenant (`scope: network`) for the week ending on the snapshot's la
 
 **.NET must:** accept and store `weekly-summaries`; map `refs` to its own alert and branch names; schedule the weekly
 email or push (the AI only prepares the content, it sends nothing).
+
+
+---
+
+## C-046 to C-051 (proposed, 24 Dec 2026, branch `feat/engines-launch`, not merged)
+
+All **pending .NET confirmation**; one result kind each, "replace the previous document", AI working numbers
+(`metric_source: ai_working`) unless said, English and Arabic texts in `ai/connect/i18n.py`.
+
+**C-046 `occasion-plans`** (`OccasionPlansResult`, `occasion_plans.v1`; Ramadan, Eid and Saudi occasions planning notes
+per branch). For each occasion starting within `lookahead_days` (60) of the snapshot's last day (or under way), per
+branch: `occasion` (ramadan, ramadan_last_10, eid_fitr, eid_adha, arafah, founding_day, national_day, school_holiday),
+`status` **expected** (calendar estimate; a moon sighting can move it a day) or **confirmed** (announced), `start`,
+`end`, `days_until`; `forecast` (the served forecast's sales and orders change over the occasion's days that fall in
+the forecast window, vs the window's other days); `last_time` (the previous occurrence inside the snapshot, final days
+only: daily sales and orders change vs the 28 days before it without an occasion day; null if it was not in the data
+or had fewer than 2 days / 14 baseline days); `busiest_hour_now` / `busiest_hour_last_time` (peak hour shift) and
+`hints` (staff_up / staff_down / peak_shift / stock_up / stock_down at a change of 10% or more, or `no_history`).
+Suggestions only. Any year: the dates come from the calendar tables. **.NET:** store and show; nothing else.
+
+**C-047 `peak-hours`** (`PeakHoursResult`, `peak_hours.v1`). Per branch and network over the last 28 final days against
+the 28 before: `busiest_hour` (+ its share of orders), `busiest_dow` vs the average day, `avg_orders_per_hour` vs
+previous, `heatmap` (weekday x hour, intensity % of the busiest cell), `hours` (orders per day by hour, this vs
+previous period), `staffing` (a suggestion from the peak hour's orders and the branch's own p75 orders per labour
+hour: `add_staff`, `staff_needed`; `no_labour_data` when the POS gives no labour hours). **.NET:** serve
+`labour-hours` (already a data contract) for staffing; **prep time** ("Avg Peak Prep Time", "Prep Time") has no source
+in any contract: the design's prep figures stay empty until .NET provides order preparation timestamps.
+
+**C-048 `supplier-prices`** (`SupplierPricesResult`, `supplier_prices.v1`; replaces the planned stub). The same item
+across suppliers (price in force on the last day, never a later one), the gap per unit and % to the cheapest, each
+supplier's own previous price and change, every price change as `history`, and `estimated_saving` (quantity bought
+in the last 28 days from non-cheapest suppliers x their gap; **null** when the item has no purchases: never a guess).
+Uses `items`, `suppliers`, `item-prices` and `purchases` (existing data contracts). Items with one supplier are
+`comparable: false`. **.NET:** serve those four datasets from the ERP; supplier rating, on-time % and terms in the
+design are .NET's.
+
+**C-049 `reconciliation`** (`ReconciliationResult`, `reconciliation.v1`) and a **new data contract**
+`GET /ai/data/erp-daily-sales` (`ErpDailySales`: `branch_id`, `business_date`, `net_sales` after discounts and before
+tax, optional `orders`, `source`) with the capability `erp_sales`. Per branch and day over the last 31 days: POS vs ERP
+net sales, `status` (matched within `tolerance_pct` = 0.5, a documented default; discrepancy; pos_only / erp_only: the
+other side has nothing, never zero), `difference`, and **hypotheses with evidence** (missing day, discounts booked
+differently, a steady tax or rounding ratio, a business-day cutoff shift). Per scope: variance, match rate, open
+discrepancies, age of the oldest. **.NET:** provide `erp-daily-sales` and the capability; resolving or commenting on a
+discrepancy (the screen's modal) and its audit trail stay in .NET; "POS Sync" logs are .NET's.
+
+**C-050 `price-elasticity`** (`PriceElasticityResult`, `price_elasticity.v1`). Per branch and product: elasticity of units
+to the net price (log-log, weekday-adjusted, last 180 days), 95% range, `confidence`, and the **Expected Impact** of a
+5% price move (money per 28 days, at the point estimate and at both ends of the range; margin when the unit cost is
+known, else revenue) as a `suggestion` only when the estimate is medium or high confidence and the impact is positive
+across the whole range. Otherwise `not_enough_data` with the reason (few_days, no_price_change, unreliable_estimate,
+no_sales): never a placeholder number. **.NET:** nothing; accuracy rises with price history in `sales-lines`.
+
+**C-051 `strategic-assessments`** (`StrategicAssessmentResult`, `strategic_assessment.v1`). Per branch and tenant: a
+`headline` (attention_needed, steady, limited_information) and three sections (attention, opportunities, outlook) of
+the same `SummaryLine` as C-045, built only from the results this run delivered (alerts, forecast screen, menu
+engineering, peak hours, supplier prices, reconciliation, price elasticity, occasion plans), each line naming its
+`source_kind`. `SummaryLine.kind` (C-045) gains `reconciliation`, `supplier_saving`, `price_suggestions`, `occasion`,
+`peak_hour`, `staffing` (additive). **.NET:** store and show.

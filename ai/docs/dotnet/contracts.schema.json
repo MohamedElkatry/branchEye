@@ -802,6 +802,56 @@
       "title": "BomLine",
       "type": "object"
     },
+    "dataset:erp-daily-sales": {
+      "additionalProperties": false,
+      "description": "C-049 (proposed): GET /ai/data/erp-daily-sales, one row per branch and business day: the ERP ledger's net sales\n(the same definition as the POS's net sales: after discounts, before tax). Read only when capabilities list\n`erp_sales`; without it the POS vs ERP comparison does not run.",
+      "properties": {
+        "branch_id": {
+          "title": "Branch Id",
+          "type": "string"
+        },
+        "business_date": {
+          "format": "date",
+          "title": "Business Date",
+          "type": "string"
+        },
+        "net_sales": {
+          "title": "Net Sales",
+          "type": "number"
+        },
+        "orders": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Orders"
+        },
+        "source": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source"
+        }
+      },
+      "required": [
+        "branch_id",
+        "business_date",
+        "net_sales"
+      ],
+      "title": "ErpDailySales",
+      "type": "object"
+    },
     "dataset:alert-thresholds": {
       "additionalProperties": false,
       "description": "C-040 (proposed): GET /ai/data/alert-thresholds, one row per alert type, tenant-wide (branch_id null) or for\none branch (overrides the tenant row). Read only when capabilities list `alert_thresholds`; else the AI uses its\ndocumented defaults and every alert says `threshold_source: default`.",
@@ -922,6 +972,7 @@
                   "returns",
                   "batches",
                   "appointments",
+                  "erp_sales",
                   "alert_thresholds"
                 ],
                 "type": "string"
@@ -1015,6 +1066,7 @@
               "returns",
               "batches",
               "appointments",
+              "erp_sales",
               "alert_thresholds"
             ],
             "type": "string"
@@ -1134,6 +1186,7 @@
               "returns",
               "batches",
               "appointments",
+              "erp_sales",
               "alert_thresholds"
             ],
             "type": "string"
@@ -8852,6 +8905,4953 @@
       "title": "PlanAction",
       "type": "object"
     },
+    "OccasionPlansResult": {
+      "$defs": {
+        "EngineRun": {
+          "additionalProperties": false,
+          "properties": {
+            "run_id": {
+              "title": "Run Id",
+              "type": "string"
+            },
+            "tenant_id": {
+              "title": "Tenant Id",
+              "type": "string"
+            },
+            "engine_name": {
+              "title": "Engine Name",
+              "type": "string"
+            },
+            "engine_version": {
+              "title": "Engine Version",
+              "type": "string"
+            },
+            "input_snapshot_id": {
+              "title": "Input Snapshot Id",
+              "type": "string"
+            },
+            "period": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Period"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "status": {
+              "default": "completed",
+              "description": "run status. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Status",
+              "type": "string",
+              "x-known-values": [
+                "completed",
+                "skipped",
+                "failed"
+              ]
+            },
+            "warnings": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "title": "Warnings",
+              "type": "array"
+            },
+            "created_at": {
+              "format": "date-time",
+              "title": "Created At",
+              "type": "string"
+            }
+          },
+          "required": [
+            "run_id",
+            "tenant_id",
+            "engine_name",
+            "engine_version",
+            "input_snapshot_id"
+          ],
+          "title": "EngineRun",
+          "type": "object"
+        },
+        "OccasionForecast": {
+          "additionalProperties": false,
+          "description": "The served forecast over the occasion's days that fall inside the forecast window.",
+          "properties": {
+            "days": {
+              "minimum": 1,
+              "title": "Days",
+              "type": "integer"
+            },
+            "sales_change_pct": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Sales Change Pct"
+            },
+            "orders_change_pct": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Orders Change Pct"
+            }
+          },
+          "required": [
+            "days"
+          ],
+          "title": "OccasionForecast",
+          "type": "object"
+        },
+        "OccasionHint": {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "description": "occasion hint kind. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Kind",
+              "type": "string",
+              "x-known-values": [
+                "staff_up",
+                "staff_down",
+                "peak_shift",
+                "stock_up",
+                "stock_down",
+                "no_history"
+              ]
+            },
+            "text_key": {
+              "title": "Text Key",
+              "type": "string"
+            },
+            "params": {
+              "additionalProperties": true,
+              "default": {},
+              "title": "Params",
+              "type": "object"
+            }
+          },
+          "required": [
+            "kind",
+            "text_key"
+          ],
+          "title": "OccasionHint",
+          "type": "object"
+        },
+        "OccasionLastTime": {
+          "additionalProperties": false,
+          "description": "What the previous time this occasion happened in the snapshot looked like (final days only).",
+          "properties": {
+            "start": {
+              "format": "date",
+              "title": "Start",
+              "type": "string"
+            },
+            "end": {
+              "format": "date",
+              "title": "End",
+              "type": "string"
+            },
+            "days_compared": {
+              "minimum": 1,
+              "title": "Days Compared",
+              "type": "integer"
+            },
+            "baseline_days": {
+              "minimum": 1,
+              "title": "Baseline Days",
+              "type": "integer"
+            },
+            "sales_change_pct": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Sales Change Pct"
+            },
+            "orders_change_pct": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Orders Change Pct"
+            }
+          },
+          "required": [
+            "start",
+            "end",
+            "days_compared",
+            "baseline_days"
+          ],
+          "title": "OccasionLastTime",
+          "type": "object"
+        },
+        "OccasionPlan": {
+          "additionalProperties": false,
+          "properties": {
+            "branch_id": {
+              "title": "Branch Id",
+              "type": "string"
+            },
+            "occasion": {
+              "title": "Occasion",
+              "type": "string"
+            },
+            "status": {
+              "title": "Status",
+              "type": "string"
+            },
+            "start": {
+              "format": "date",
+              "title": "Start",
+              "type": "string"
+            },
+            "end": {
+              "format": "date",
+              "title": "End",
+              "type": "string"
+            },
+            "days_until": {
+              "title": "Days Until",
+              "type": "integer"
+            },
+            "forecast": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/OccasionForecast"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "last_time": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/OccasionLastTime"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "busiest_hour_now": {
+              "anyOf": [
+                {
+                  "maximum": 23,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Busiest Hour Now"
+            },
+            "busiest_hour_last_time": {
+              "anyOf": [
+                {
+                  "maximum": 23,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Busiest Hour Last Time"
+            },
+            "hints": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/OccasionHint"
+              },
+              "title": "Hints",
+              "type": "array"
+            }
+          },
+          "required": [
+            "branch_id",
+            "occasion",
+            "status",
+            "start",
+            "end",
+            "days_until"
+          ],
+          "title": "OccasionPlan",
+          "type": "object"
+        },
+        "Period": {
+          "additionalProperties": false,
+          "properties": {
+            "start": {
+              "format": "date",
+              "title": "Start",
+              "type": "string"
+            },
+            "end": {
+              "format": "date",
+              "title": "End",
+              "type": "string"
+            }
+          },
+          "required": [
+            "start",
+            "end"
+          ],
+          "title": "Period",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "description": "POST /ai/results/occasion-plans (C-046). Planning notes per branch for the Saudi calendar's occasions (Ramadan,\nthe last ten nights, Eid, Arafah, Founding and National Day, school holidays) coming within `lookahead_days`,\nfor any year (the calendar tables, no date in code). Expected change = the served forecast where it reaches the\noccasion, and what happened last time; both are shown, neither is a promise. Replace the previous document.",
+      "properties": {
+        "contract_version": {
+          "default": "occasion_plans.v1",
+          "description": "occasion plan version. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+          "title": "Contract Version",
+          "type": "string",
+          "x-known-values": [
+            "occasion_plans.v1"
+          ]
+        },
+        "run": {
+          "$ref": "#/$defs/EngineRun"
+        },
+        "lookahead_days": {
+          "title": "Lookahead Days",
+          "type": "integer"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/$defs/OccasionPlan"
+          },
+          "title": "Items",
+          "type": "array"
+        },
+        "label": {
+          "const": "expected",
+          "default": "expected",
+          "title": "Label",
+          "type": "string"
+        },
+        "data_origin": {
+          "default": "unknown",
+          "title": "Data Origin",
+          "type": "string"
+        }
+      },
+      "required": [
+        "run",
+        "lookahead_days",
+        "items"
+      ],
+      "title": "OccasionPlansResult",
+      "type": "object"
+    },
+    "OccasionPlan": {
+      "$defs": {
+        "OccasionForecast": {
+          "additionalProperties": false,
+          "description": "The served forecast over the occasion's days that fall inside the forecast window.",
+          "properties": {
+            "days": {
+              "minimum": 1,
+              "title": "Days",
+              "type": "integer"
+            },
+            "sales_change_pct": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Sales Change Pct"
+            },
+            "orders_change_pct": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Orders Change Pct"
+            }
+          },
+          "required": [
+            "days"
+          ],
+          "title": "OccasionForecast",
+          "type": "object"
+        },
+        "OccasionHint": {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "description": "occasion hint kind. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Kind",
+              "type": "string",
+              "x-known-values": [
+                "staff_up",
+                "staff_down",
+                "peak_shift",
+                "stock_up",
+                "stock_down",
+                "no_history"
+              ]
+            },
+            "text_key": {
+              "title": "Text Key",
+              "type": "string"
+            },
+            "params": {
+              "additionalProperties": true,
+              "default": {},
+              "title": "Params",
+              "type": "object"
+            }
+          },
+          "required": [
+            "kind",
+            "text_key"
+          ],
+          "title": "OccasionHint",
+          "type": "object"
+        },
+        "OccasionLastTime": {
+          "additionalProperties": false,
+          "description": "What the previous time this occasion happened in the snapshot looked like (final days only).",
+          "properties": {
+            "start": {
+              "format": "date",
+              "title": "Start",
+              "type": "string"
+            },
+            "end": {
+              "format": "date",
+              "title": "End",
+              "type": "string"
+            },
+            "days_compared": {
+              "minimum": 1,
+              "title": "Days Compared",
+              "type": "integer"
+            },
+            "baseline_days": {
+              "minimum": 1,
+              "title": "Baseline Days",
+              "type": "integer"
+            },
+            "sales_change_pct": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Sales Change Pct"
+            },
+            "orders_change_pct": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Orders Change Pct"
+            }
+          },
+          "required": [
+            "start",
+            "end",
+            "days_compared",
+            "baseline_days"
+          ],
+          "title": "OccasionLastTime",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "branch_id": {
+          "title": "Branch Id",
+          "type": "string"
+        },
+        "occasion": {
+          "title": "Occasion",
+          "type": "string"
+        },
+        "status": {
+          "title": "Status",
+          "type": "string"
+        },
+        "start": {
+          "format": "date",
+          "title": "Start",
+          "type": "string"
+        },
+        "end": {
+          "format": "date",
+          "title": "End",
+          "type": "string"
+        },
+        "days_until": {
+          "title": "Days Until",
+          "type": "integer"
+        },
+        "forecast": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OccasionForecast"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "last_time": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OccasionLastTime"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "busiest_hour_now": {
+          "anyOf": [
+            {
+              "maximum": 23,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Busiest Hour Now"
+        },
+        "busiest_hour_last_time": {
+          "anyOf": [
+            {
+              "maximum": 23,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Busiest Hour Last Time"
+        },
+        "hints": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/OccasionHint"
+          },
+          "title": "Hints",
+          "type": "array"
+        }
+      },
+      "required": [
+        "branch_id",
+        "occasion",
+        "status",
+        "start",
+        "end",
+        "days_until"
+      ],
+      "title": "OccasionPlan",
+      "type": "object"
+    },
+    "OccasionForecast": {
+      "additionalProperties": false,
+      "description": "The served forecast over the occasion's days that fall inside the forecast window.",
+      "properties": {
+        "days": {
+          "minimum": 1,
+          "title": "Days",
+          "type": "integer"
+        },
+        "sales_change_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sales Change Pct"
+        },
+        "orders_change_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Orders Change Pct"
+        }
+      },
+      "required": [
+        "days"
+      ],
+      "title": "OccasionForecast",
+      "type": "object"
+    },
+    "OccasionLastTime": {
+      "additionalProperties": false,
+      "description": "What the previous time this occasion happened in the snapshot looked like (final days only).",
+      "properties": {
+        "start": {
+          "format": "date",
+          "title": "Start",
+          "type": "string"
+        },
+        "end": {
+          "format": "date",
+          "title": "End",
+          "type": "string"
+        },
+        "days_compared": {
+          "minimum": 1,
+          "title": "Days Compared",
+          "type": "integer"
+        },
+        "baseline_days": {
+          "minimum": 1,
+          "title": "Baseline Days",
+          "type": "integer"
+        },
+        "sales_change_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sales Change Pct"
+        },
+        "orders_change_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Orders Change Pct"
+        }
+      },
+      "required": [
+        "start",
+        "end",
+        "days_compared",
+        "baseline_days"
+      ],
+      "title": "OccasionLastTime",
+      "type": "object"
+    },
+    "OccasionHint": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "description": "occasion hint kind. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+          "title": "Kind",
+          "type": "string",
+          "x-known-values": [
+            "staff_up",
+            "staff_down",
+            "peak_shift",
+            "stock_up",
+            "stock_down",
+            "no_history"
+          ]
+        },
+        "text_key": {
+          "title": "Text Key",
+          "type": "string"
+        },
+        "params": {
+          "additionalProperties": true,
+          "default": {},
+          "title": "Params",
+          "type": "object"
+        }
+      },
+      "required": [
+        "kind",
+        "text_key"
+      ],
+      "title": "OccasionHint",
+      "type": "object"
+    },
+    "PeakHoursResult": {
+      "$defs": {
+        "EngineRun": {
+          "additionalProperties": false,
+          "properties": {
+            "run_id": {
+              "title": "Run Id",
+              "type": "string"
+            },
+            "tenant_id": {
+              "title": "Tenant Id",
+              "type": "string"
+            },
+            "engine_name": {
+              "title": "Engine Name",
+              "type": "string"
+            },
+            "engine_version": {
+              "title": "Engine Version",
+              "type": "string"
+            },
+            "input_snapshot_id": {
+              "title": "Input Snapshot Id",
+              "type": "string"
+            },
+            "period": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Period"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "status": {
+              "default": "completed",
+              "description": "run status. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Status",
+              "type": "string",
+              "x-known-values": [
+                "completed",
+                "skipped",
+                "failed"
+              ]
+            },
+            "warnings": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "title": "Warnings",
+              "type": "array"
+            },
+            "created_at": {
+              "format": "date-time",
+              "title": "Created At",
+              "type": "string"
+            }
+          },
+          "required": [
+            "run_id",
+            "tenant_id",
+            "engine_name",
+            "engine_version",
+            "input_snapshot_id"
+          ],
+          "title": "EngineRun",
+          "type": "object"
+        },
+        "HeatCell": {
+          "additionalProperties": false,
+          "properties": {
+            "dow": {
+              "maximum": 6,
+              "minimum": 0,
+              "title": "Dow",
+              "type": "integer"
+            },
+            "hour": {
+              "maximum": 23,
+              "minimum": 0,
+              "title": "Hour",
+              "type": "integer"
+            },
+            "orders_per_day": {
+              "title": "Orders Per Day",
+              "type": "number"
+            },
+            "intensity_pct": {
+              "title": "Intensity Pct",
+              "type": "number"
+            }
+          },
+          "required": [
+            "dow",
+            "hour",
+            "orders_per_day",
+            "intensity_pct"
+          ],
+          "title": "HeatCell",
+          "type": "object"
+        },
+        "HourBar": {
+          "additionalProperties": false,
+          "properties": {
+            "hour": {
+              "maximum": 23,
+              "minimum": 0,
+              "title": "Hour",
+              "type": "integer"
+            },
+            "orders_per_day": {
+              "title": "Orders Per Day",
+              "type": "number"
+            },
+            "previous_orders_per_day": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Previous Orders Per Day"
+            }
+          },
+          "required": [
+            "hour",
+            "orders_per_day"
+          ],
+          "title": "HourBar",
+          "type": "object"
+        },
+        "PeakHoursScope": {
+          "additionalProperties": false,
+          "properties": {
+            "scope": {
+              "description": "screen scope. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Scope",
+              "type": "string",
+              "x-known-values": [
+                "branch",
+                "network"
+              ]
+            },
+            "branch_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Branch Id"
+            },
+            "status": {
+              "description": "peak hours status. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Status",
+              "type": "string",
+              "x-known-values": [
+                "available",
+                "not_enough_data"
+              ]
+            },
+            "period": {
+              "$ref": "#/$defs/Period"
+            },
+            "previous_period": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Period"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "trading_days": {
+              "minimum": 0,
+              "title": "Trading Days",
+              "type": "integer"
+            },
+            "busiest_hour": {
+              "anyOf": [
+                {
+                  "maximum": 23,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Busiest Hour"
+            },
+            "busiest_hour_share_pct": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Busiest Hour Share Pct"
+            },
+            "busiest_dow": {
+              "anyOf": [
+                {
+                  "maximum": 6,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Busiest Dow"
+            },
+            "busiest_dow_vs_avg_pct": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Busiest Dow Vs Avg Pct"
+            },
+            "avg_orders_per_hour": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Avg Orders Per Hour"
+            },
+            "avg_orders_per_hour_vs_previous_pct": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Avg Orders Per Hour Vs Previous Pct"
+            },
+            "heatmap": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/HeatCell"
+              },
+              "title": "Heatmap",
+              "type": "array"
+            },
+            "hours": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/HourBar"
+              },
+              "title": "Hours",
+              "type": "array"
+            },
+            "staffing": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/StaffingSuggestion"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            }
+          },
+          "required": [
+            "scope",
+            "status",
+            "period",
+            "trading_days"
+          ],
+          "title": "PeakHoursScope",
+          "type": "object"
+        },
+        "Period": {
+          "additionalProperties": false,
+          "properties": {
+            "start": {
+              "format": "date",
+              "title": "Start",
+              "type": "string"
+            },
+            "end": {
+              "format": "date",
+              "title": "End",
+              "type": "string"
+            }
+          },
+          "required": [
+            "start",
+            "end"
+          ],
+          "title": "Period",
+          "type": "object"
+        },
+        "StaffingSuggestion": {
+          "additionalProperties": false,
+          "description": "A suggestion only: from the busiest hour's orders and the branch's own productivity (75th percentile of orders\nper labour hour over the period). Nothing is rostered by the AI.",
+          "properties": {
+            "status": {
+              "description": "staffing status. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Status",
+              "type": "string",
+              "x-known-values": [
+                "suggested",
+                "no_labour_data",
+                "no_orders"
+              ]
+            },
+            "peak_hour": {
+              "anyOf": [
+                {
+                  "maximum": 23,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Peak Hour"
+            },
+            "orders_at_peak": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Orders At Peak"
+            },
+            "orders_per_staff_hour": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Orders Per Staff Hour"
+            },
+            "staff_on_shift": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Staff On Shift"
+            },
+            "staff_needed": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Staff Needed"
+            },
+            "add_staff": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Add Staff"
+            },
+            "text_key": {
+              "title": "Text Key",
+              "type": "string"
+            },
+            "params": {
+              "additionalProperties": true,
+              "default": {},
+              "title": "Params",
+              "type": "object"
+            }
+          },
+          "required": [
+            "status",
+            "text_key"
+          ],
+          "title": "StaffingSuggestion",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "description": "POST /ai/results/peak-hours (C-047). Busy hours per branch and for the network over the last `window_days` final\ndays against the `window_days` before, with a staffing suggestion where the POS-side labour hours exist. AI working\nnumbers from the POS lines; prep time is not computed (no source): the design's prep figures stay empty.",
+      "properties": {
+        "contract_version": {
+          "default": "peak_hours.v1",
+          "description": "peak hours contract version. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+          "title": "Contract Version",
+          "type": "string",
+          "x-known-values": [
+            "peak_hours.v1"
+          ]
+        },
+        "run": {
+          "$ref": "#/$defs/EngineRun"
+        },
+        "window_days": {
+          "title": "Window Days",
+          "type": "integer"
+        },
+        "scopes": {
+          "items": {
+            "$ref": "#/$defs/PeakHoursScope"
+          },
+          "title": "Scopes",
+          "type": "array"
+        },
+        "metric_source": {
+          "default": "ai_working",
+          "title": "Metric Source",
+          "type": "string"
+        },
+        "data_origin": {
+          "default": "unknown",
+          "title": "Data Origin",
+          "type": "string"
+        }
+      },
+      "required": [
+        "run",
+        "window_days",
+        "scopes"
+      ],
+      "title": "PeakHoursResult",
+      "type": "object"
+    },
+    "PeakHoursScope": {
+      "$defs": {
+        "HeatCell": {
+          "additionalProperties": false,
+          "properties": {
+            "dow": {
+              "maximum": 6,
+              "minimum": 0,
+              "title": "Dow",
+              "type": "integer"
+            },
+            "hour": {
+              "maximum": 23,
+              "minimum": 0,
+              "title": "Hour",
+              "type": "integer"
+            },
+            "orders_per_day": {
+              "title": "Orders Per Day",
+              "type": "number"
+            },
+            "intensity_pct": {
+              "title": "Intensity Pct",
+              "type": "number"
+            }
+          },
+          "required": [
+            "dow",
+            "hour",
+            "orders_per_day",
+            "intensity_pct"
+          ],
+          "title": "HeatCell",
+          "type": "object"
+        },
+        "HourBar": {
+          "additionalProperties": false,
+          "properties": {
+            "hour": {
+              "maximum": 23,
+              "minimum": 0,
+              "title": "Hour",
+              "type": "integer"
+            },
+            "orders_per_day": {
+              "title": "Orders Per Day",
+              "type": "number"
+            },
+            "previous_orders_per_day": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Previous Orders Per Day"
+            }
+          },
+          "required": [
+            "hour",
+            "orders_per_day"
+          ],
+          "title": "HourBar",
+          "type": "object"
+        },
+        "Period": {
+          "additionalProperties": false,
+          "properties": {
+            "start": {
+              "format": "date",
+              "title": "Start",
+              "type": "string"
+            },
+            "end": {
+              "format": "date",
+              "title": "End",
+              "type": "string"
+            }
+          },
+          "required": [
+            "start",
+            "end"
+          ],
+          "title": "Period",
+          "type": "object"
+        },
+        "StaffingSuggestion": {
+          "additionalProperties": false,
+          "description": "A suggestion only: from the busiest hour's orders and the branch's own productivity (75th percentile of orders\nper labour hour over the period). Nothing is rostered by the AI.",
+          "properties": {
+            "status": {
+              "description": "staffing status. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Status",
+              "type": "string",
+              "x-known-values": [
+                "suggested",
+                "no_labour_data",
+                "no_orders"
+              ]
+            },
+            "peak_hour": {
+              "anyOf": [
+                {
+                  "maximum": 23,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Peak Hour"
+            },
+            "orders_at_peak": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Orders At Peak"
+            },
+            "orders_per_staff_hour": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Orders Per Staff Hour"
+            },
+            "staff_on_shift": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Staff On Shift"
+            },
+            "staff_needed": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Staff Needed"
+            },
+            "add_staff": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Add Staff"
+            },
+            "text_key": {
+              "title": "Text Key",
+              "type": "string"
+            },
+            "params": {
+              "additionalProperties": true,
+              "default": {},
+              "title": "Params",
+              "type": "object"
+            }
+          },
+          "required": [
+            "status",
+            "text_key"
+          ],
+          "title": "StaffingSuggestion",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "scope": {
+          "description": "screen scope. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+          "title": "Scope",
+          "type": "string",
+          "x-known-values": [
+            "branch",
+            "network"
+          ]
+        },
+        "branch_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Branch Id"
+        },
+        "status": {
+          "description": "peak hours status. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+          "title": "Status",
+          "type": "string",
+          "x-known-values": [
+            "available",
+            "not_enough_data"
+          ]
+        },
+        "period": {
+          "$ref": "#/$defs/Period"
+        },
+        "previous_period": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Period"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "trading_days": {
+          "minimum": 0,
+          "title": "Trading Days",
+          "type": "integer"
+        },
+        "busiest_hour": {
+          "anyOf": [
+            {
+              "maximum": 23,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Busiest Hour"
+        },
+        "busiest_hour_share_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Busiest Hour Share Pct"
+        },
+        "busiest_dow": {
+          "anyOf": [
+            {
+              "maximum": 6,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Busiest Dow"
+        },
+        "busiest_dow_vs_avg_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Busiest Dow Vs Avg Pct"
+        },
+        "avg_orders_per_hour": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Avg Orders Per Hour"
+        },
+        "avg_orders_per_hour_vs_previous_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Avg Orders Per Hour Vs Previous Pct"
+        },
+        "heatmap": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/HeatCell"
+          },
+          "title": "Heatmap",
+          "type": "array"
+        },
+        "hours": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/HourBar"
+          },
+          "title": "Hours",
+          "type": "array"
+        },
+        "staffing": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StaffingSuggestion"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "scope",
+        "status",
+        "period",
+        "trading_days"
+      ],
+      "title": "PeakHoursScope",
+      "type": "object"
+    },
+    "HeatCell": {
+      "additionalProperties": false,
+      "properties": {
+        "dow": {
+          "maximum": 6,
+          "minimum": 0,
+          "title": "Dow",
+          "type": "integer"
+        },
+        "hour": {
+          "maximum": 23,
+          "minimum": 0,
+          "title": "Hour",
+          "type": "integer"
+        },
+        "orders_per_day": {
+          "title": "Orders Per Day",
+          "type": "number"
+        },
+        "intensity_pct": {
+          "title": "Intensity Pct",
+          "type": "number"
+        }
+      },
+      "required": [
+        "dow",
+        "hour",
+        "orders_per_day",
+        "intensity_pct"
+      ],
+      "title": "HeatCell",
+      "type": "object"
+    },
+    "HourBar": {
+      "additionalProperties": false,
+      "properties": {
+        "hour": {
+          "maximum": 23,
+          "minimum": 0,
+          "title": "Hour",
+          "type": "integer"
+        },
+        "orders_per_day": {
+          "title": "Orders Per Day",
+          "type": "number"
+        },
+        "previous_orders_per_day": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Previous Orders Per Day"
+        }
+      },
+      "required": [
+        "hour",
+        "orders_per_day"
+      ],
+      "title": "HourBar",
+      "type": "object"
+    },
+    "StaffingSuggestion": {
+      "additionalProperties": false,
+      "description": "A suggestion only: from the busiest hour's orders and the branch's own productivity (75th percentile of orders\nper labour hour over the period). Nothing is rostered by the AI.",
+      "properties": {
+        "status": {
+          "description": "staffing status. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+          "title": "Status",
+          "type": "string",
+          "x-known-values": [
+            "suggested",
+            "no_labour_data",
+            "no_orders"
+          ]
+        },
+        "peak_hour": {
+          "anyOf": [
+            {
+              "maximum": 23,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Peak Hour"
+        },
+        "orders_at_peak": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Orders At Peak"
+        },
+        "orders_per_staff_hour": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Orders Per Staff Hour"
+        },
+        "staff_on_shift": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Staff On Shift"
+        },
+        "staff_needed": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Staff Needed"
+        },
+        "add_staff": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Add Staff"
+        },
+        "text_key": {
+          "title": "Text Key",
+          "type": "string"
+        },
+        "params": {
+          "additionalProperties": true,
+          "default": {},
+          "title": "Params",
+          "type": "object"
+        }
+      },
+      "required": [
+        "status",
+        "text_key"
+      ],
+      "title": "StaffingSuggestion",
+      "type": "object"
+    },
+    "SupplierPricesResult": {
+      "$defs": {
+        "EngineRun": {
+          "additionalProperties": false,
+          "properties": {
+            "run_id": {
+              "title": "Run Id",
+              "type": "string"
+            },
+            "tenant_id": {
+              "title": "Tenant Id",
+              "type": "string"
+            },
+            "engine_name": {
+              "title": "Engine Name",
+              "type": "string"
+            },
+            "engine_version": {
+              "title": "Engine Version",
+              "type": "string"
+            },
+            "input_snapshot_id": {
+              "title": "Input Snapshot Id",
+              "type": "string"
+            },
+            "period": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Period"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "status": {
+              "default": "completed",
+              "description": "run status. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Status",
+              "type": "string",
+              "x-known-values": [
+                "completed",
+                "skipped",
+                "failed"
+              ]
+            },
+            "warnings": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "title": "Warnings",
+              "type": "array"
+            },
+            "created_at": {
+              "format": "date-time",
+              "title": "Created At",
+              "type": "string"
+            }
+          },
+          "required": [
+            "run_id",
+            "tenant_id",
+            "engine_name",
+            "engine_version",
+            "input_snapshot_id"
+          ],
+          "title": "EngineRun",
+          "type": "object"
+        },
+        "ItemPriceComparison": {
+          "additionalProperties": false,
+          "properties": {
+            "item_id": {
+              "title": "Item Id",
+              "type": "string"
+            },
+            "name": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Name"
+            },
+            "category": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Category"
+            },
+            "unit": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Unit"
+            },
+            "comparable": {
+              "title": "Comparable",
+              "type": "boolean"
+            },
+            "cheapest_supplier_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Cheapest Supplier Id"
+            },
+            "spread": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Spread"
+            },
+            "options": {
+              "items": {
+                "$ref": "#/$defs/SupplierOption"
+              },
+              "title": "Options",
+              "type": "array"
+            },
+            "history": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/PricePoint"
+              },
+              "title": "History",
+              "type": "array"
+            },
+            "estimated_saving": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Estimated Saving"
+            }
+          },
+          "required": [
+            "item_id",
+            "comparable",
+            "options"
+          ],
+          "title": "ItemPriceComparison",
+          "type": "object"
+        },
+        "Period": {
+          "additionalProperties": false,
+          "properties": {
+            "start": {
+              "format": "date",
+              "title": "Start",
+              "type": "string"
+            },
+            "end": {
+              "format": "date",
+              "title": "End",
+              "type": "string"
+            }
+          },
+          "required": [
+            "start",
+            "end"
+          ],
+          "title": "Period",
+          "type": "object"
+        },
+        "PricePoint": {
+          "additionalProperties": false,
+          "properties": {
+            "supplier_id": {
+              "title": "Supplier Id",
+              "type": "string"
+            },
+            "effective_from": {
+              "format": "date",
+              "title": "Effective From",
+              "type": "string"
+            },
+            "unit_cost": {
+              "title": "Unit Cost",
+              "type": "number"
+            }
+          },
+          "required": [
+            "supplier_id",
+            "effective_from",
+            "unit_cost"
+          ],
+          "title": "PricePoint",
+          "type": "object"
+        },
+        "SupplierOption": {
+          "additionalProperties": false,
+          "properties": {
+            "supplier_id": {
+              "title": "Supplier Id",
+              "type": "string"
+            },
+            "name": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Name"
+            },
+            "unit_cost": {
+              "title": "Unit Cost",
+              "type": "number"
+            },
+            "effective_from": {
+              "format": "date",
+              "title": "Effective From",
+              "type": "string"
+            },
+            "previous_unit_cost": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Previous Unit Cost"
+            },
+            "change_pct": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Change Pct"
+            },
+            "gap": {
+              "title": "Gap",
+              "type": "number"
+            },
+            "gap_pct": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Gap Pct"
+            },
+            "is_cheapest": {
+              "title": "Is Cheapest",
+              "type": "boolean"
+            },
+            "qty_bought": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Qty Bought"
+            }
+          },
+          "required": [
+            "supplier_id",
+            "unit_cost",
+            "effective_from",
+            "gap",
+            "is_cheapest"
+          ],
+          "title": "SupplierOption",
+          "type": "object"
+        },
+        "SupplierPriceSummary": {
+          "additionalProperties": false,
+          "properties": {
+            "items": {
+              "minimum": 0,
+              "title": "Items",
+              "type": "integer"
+            },
+            "comparable_items": {
+              "minimum": 0,
+              "title": "Comparable Items",
+              "type": "integer"
+            },
+            "items_with_cheaper_option": {
+              "minimum": 0,
+              "title": "Items With Cheaper Option",
+              "type": "integer"
+            },
+            "estimated_saving": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Estimated Saving"
+            },
+            "items_without_purchase_data": {
+              "minimum": 0,
+              "title": "Items Without Purchase Data",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "items",
+            "comparable_items",
+            "items_with_cheaper_option",
+            "items_without_purchase_data"
+          ],
+          "title": "SupplierPriceSummary",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "description": "POST /ai/results/supplier-prices (C-048). The same item across suppliers (price in force on the snapshot's last\nday, the gap to the cheapest in money and %) and over time (every price change), with the estimated saving on the\nlast `window_days` days of purchases where purchase data exists. Prices known on or before the last day only.\nReplace the previous document.",
+      "properties": {
+        "contract_version": {
+          "default": "supplier_prices.v1",
+          "description": "supplier price version. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+          "title": "Contract Version",
+          "type": "string",
+          "x-known-values": [
+            "supplier_prices.v1"
+          ]
+        },
+        "run": {
+          "$ref": "#/$defs/EngineRun"
+        },
+        "currency": {
+          "title": "Currency",
+          "type": "string"
+        },
+        "window_days": {
+          "title": "Window Days",
+          "type": "integer"
+        },
+        "summary": {
+          "$ref": "#/$defs/SupplierPriceSummary"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/$defs/ItemPriceComparison"
+          },
+          "title": "Items",
+          "type": "array"
+        },
+        "data_origin": {
+          "default": "unknown",
+          "title": "Data Origin",
+          "type": "string"
+        }
+      },
+      "required": [
+        "run",
+        "currency",
+        "window_days",
+        "summary",
+        "items"
+      ],
+      "title": "SupplierPricesResult",
+      "type": "object"
+    },
+    "SupplierPriceSummary": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "minimum": 0,
+          "title": "Items",
+          "type": "integer"
+        },
+        "comparable_items": {
+          "minimum": 0,
+          "title": "Comparable Items",
+          "type": "integer"
+        },
+        "items_with_cheaper_option": {
+          "minimum": 0,
+          "title": "Items With Cheaper Option",
+          "type": "integer"
+        },
+        "estimated_saving": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Estimated Saving"
+        },
+        "items_without_purchase_data": {
+          "minimum": 0,
+          "title": "Items Without Purchase Data",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "items",
+        "comparable_items",
+        "items_with_cheaper_option",
+        "items_without_purchase_data"
+      ],
+      "title": "SupplierPriceSummary",
+      "type": "object"
+    },
+    "ItemPriceComparison": {
+      "$defs": {
+        "PricePoint": {
+          "additionalProperties": false,
+          "properties": {
+            "supplier_id": {
+              "title": "Supplier Id",
+              "type": "string"
+            },
+            "effective_from": {
+              "format": "date",
+              "title": "Effective From",
+              "type": "string"
+            },
+            "unit_cost": {
+              "title": "Unit Cost",
+              "type": "number"
+            }
+          },
+          "required": [
+            "supplier_id",
+            "effective_from",
+            "unit_cost"
+          ],
+          "title": "PricePoint",
+          "type": "object"
+        },
+        "SupplierOption": {
+          "additionalProperties": false,
+          "properties": {
+            "supplier_id": {
+              "title": "Supplier Id",
+              "type": "string"
+            },
+            "name": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Name"
+            },
+            "unit_cost": {
+              "title": "Unit Cost",
+              "type": "number"
+            },
+            "effective_from": {
+              "format": "date",
+              "title": "Effective From",
+              "type": "string"
+            },
+            "previous_unit_cost": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Previous Unit Cost"
+            },
+            "change_pct": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Change Pct"
+            },
+            "gap": {
+              "title": "Gap",
+              "type": "number"
+            },
+            "gap_pct": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Gap Pct"
+            },
+            "is_cheapest": {
+              "title": "Is Cheapest",
+              "type": "boolean"
+            },
+            "qty_bought": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Qty Bought"
+            }
+          },
+          "required": [
+            "supplier_id",
+            "unit_cost",
+            "effective_from",
+            "gap",
+            "is_cheapest"
+          ],
+          "title": "SupplierOption",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "item_id": {
+          "title": "Item Id",
+          "type": "string"
+        },
+        "name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Name"
+        },
+        "category": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Category"
+        },
+        "unit": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Unit"
+        },
+        "comparable": {
+          "title": "Comparable",
+          "type": "boolean"
+        },
+        "cheapest_supplier_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cheapest Supplier Id"
+        },
+        "spread": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Spread"
+        },
+        "options": {
+          "items": {
+            "$ref": "#/$defs/SupplierOption"
+          },
+          "title": "Options",
+          "type": "array"
+        },
+        "history": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/PricePoint"
+          },
+          "title": "History",
+          "type": "array"
+        },
+        "estimated_saving": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Estimated Saving"
+        }
+      },
+      "required": [
+        "item_id",
+        "comparable",
+        "options"
+      ],
+      "title": "ItemPriceComparison",
+      "type": "object"
+    },
+    "SupplierOption": {
+      "additionalProperties": false,
+      "properties": {
+        "supplier_id": {
+          "title": "Supplier Id",
+          "type": "string"
+        },
+        "name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Name"
+        },
+        "unit_cost": {
+          "title": "Unit Cost",
+          "type": "number"
+        },
+        "effective_from": {
+          "format": "date",
+          "title": "Effective From",
+          "type": "string"
+        },
+        "previous_unit_cost": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Previous Unit Cost"
+        },
+        "change_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Change Pct"
+        },
+        "gap": {
+          "title": "Gap",
+          "type": "number"
+        },
+        "gap_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Gap Pct"
+        },
+        "is_cheapest": {
+          "title": "Is Cheapest",
+          "type": "boolean"
+        },
+        "qty_bought": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Qty Bought"
+        }
+      },
+      "required": [
+        "supplier_id",
+        "unit_cost",
+        "effective_from",
+        "gap",
+        "is_cheapest"
+      ],
+      "title": "SupplierOption",
+      "type": "object"
+    },
+    "PricePoint": {
+      "additionalProperties": false,
+      "properties": {
+        "supplier_id": {
+          "title": "Supplier Id",
+          "type": "string"
+        },
+        "effective_from": {
+          "format": "date",
+          "title": "Effective From",
+          "type": "string"
+        },
+        "unit_cost": {
+          "title": "Unit Cost",
+          "type": "number"
+        }
+      },
+      "required": [
+        "supplier_id",
+        "effective_from",
+        "unit_cost"
+      ],
+      "title": "PricePoint",
+      "type": "object"
+    },
+    "ReconciliationResult": {
+      "$defs": {
+        "EngineRun": {
+          "additionalProperties": false,
+          "properties": {
+            "run_id": {
+              "title": "Run Id",
+              "type": "string"
+            },
+            "tenant_id": {
+              "title": "Tenant Id",
+              "type": "string"
+            },
+            "engine_name": {
+              "title": "Engine Name",
+              "type": "string"
+            },
+            "engine_version": {
+              "title": "Engine Version",
+              "type": "string"
+            },
+            "input_snapshot_id": {
+              "title": "Input Snapshot Id",
+              "type": "string"
+            },
+            "period": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Period"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "status": {
+              "default": "completed",
+              "description": "run status. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Status",
+              "type": "string",
+              "x-known-values": [
+                "completed",
+                "skipped",
+                "failed"
+              ]
+            },
+            "warnings": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "title": "Warnings",
+              "type": "array"
+            },
+            "created_at": {
+              "format": "date-time",
+              "title": "Created At",
+              "type": "string"
+            }
+          },
+          "required": [
+            "run_id",
+            "tenant_id",
+            "engine_name",
+            "engine_version",
+            "input_snapshot_id"
+          ],
+          "title": "EngineRun",
+          "type": "object"
+        },
+        "Evidence": {
+          "additionalProperties": false,
+          "description": "One number behind a driver: its value in the alert's period and the same measure in the comparison period.",
+          "properties": {
+            "metric": {
+              "title": "Metric",
+              "type": "string"
+            },
+            "unit": {
+              "enum": [
+                "money",
+                "count",
+                "pct",
+                "ratio"
+              ],
+              "title": "Unit",
+              "type": "string"
+            },
+            "value": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Value"
+            },
+            "baseline": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Baseline"
+            },
+            "period": {
+              "$ref": "#/$defs/Period"
+            },
+            "baseline_period": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Period"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "source": {
+              "title": "Source",
+              "type": "string"
+            },
+            "product_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Product Id"
+            },
+            "item_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Item Id"
+            }
+          },
+          "required": [
+            "metric",
+            "unit",
+            "period",
+            "source"
+          ],
+          "title": "Evidence",
+          "type": "object"
+        },
+        "Period": {
+          "additionalProperties": false,
+          "properties": {
+            "start": {
+              "format": "date",
+              "title": "Start",
+              "type": "string"
+            },
+            "end": {
+              "format": "date",
+              "title": "End",
+              "type": "string"
+            }
+          },
+          "required": [
+            "start",
+            "end"
+          ],
+          "title": "Period",
+          "type": "object"
+        },
+        "ReconDay": {
+          "additionalProperties": false,
+          "properties": {
+            "branch_id": {
+              "title": "Branch Id",
+              "type": "string"
+            },
+            "business_date": {
+              "format": "date",
+              "title": "Business Date",
+              "type": "string"
+            },
+            "status": {
+              "description": "reconciliation status. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Status",
+              "type": "string",
+              "x-known-values": [
+                "matched",
+                "discrepancy",
+                "pos_only",
+                "erp_only"
+              ]
+            },
+            "pos_net_sales": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Pos Net Sales"
+            },
+            "erp_net_sales": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Erp Net Sales"
+            },
+            "difference": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Difference"
+            },
+            "difference_pct": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Difference Pct"
+            },
+            "hypotheses": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/ReconHypothesis"
+              },
+              "title": "Hypotheses",
+              "type": "array"
+            }
+          },
+          "required": [
+            "branch_id",
+            "business_date",
+            "status"
+          ],
+          "title": "ReconDay",
+          "type": "object"
+        },
+        "ReconHypothesis": {
+          "additionalProperties": false,
+          "description": "A probable cause of one day's difference: ALWAYS a hypothesis to verify, with the numbers behind it.",
+          "properties": {
+            "kind": {
+              "description": "reconciliation hypothesis. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Kind",
+              "type": "string",
+              "x-known-values": [
+                "missing_pos_day",
+                "missing_erp_day",
+                "discounts",
+                "systematic_ratio",
+                "day_shift"
+              ]
+            },
+            "rank": {
+              "minimum": 1,
+              "title": "Rank",
+              "type": "integer"
+            },
+            "text_key": {
+              "title": "Text Key",
+              "type": "string"
+            },
+            "params": {
+              "additionalProperties": true,
+              "default": {},
+              "title": "Params",
+              "type": "object"
+            },
+            "confidence": {
+              "description": "confidence. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Confidence",
+              "type": "string",
+              "x-known-values": [
+                "low",
+                "medium",
+                "high"
+              ]
+            },
+            "evidence": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/Evidence"
+              },
+              "title": "Evidence",
+              "type": "array"
+            },
+            "label": {
+              "const": "hypothesis",
+              "default": "hypothesis",
+              "title": "Label",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "rank",
+            "text_key",
+            "confidence"
+          ],
+          "title": "ReconHypothesis",
+          "type": "object"
+        },
+        "ReconScope": {
+          "additionalProperties": false,
+          "properties": {
+            "scope": {
+              "description": "screen scope. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Scope",
+              "type": "string",
+              "x-known-values": [
+                "branch",
+                "network"
+              ]
+            },
+            "branch_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Branch Id"
+            },
+            "days_compared": {
+              "minimum": 0,
+              "title": "Days Compared",
+              "type": "integer"
+            },
+            "pos_net_sales": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Pos Net Sales"
+            },
+            "erp_net_sales": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Erp Net Sales"
+            },
+            "variance": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Variance"
+            },
+            "variance_pct": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Variance Pct"
+            },
+            "match_rate_pct": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Match Rate Pct"
+            },
+            "open_discrepancies": {
+              "minimum": 0,
+              "title": "Open Discrepancies",
+              "type": "integer"
+            },
+            "oldest_open_days": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Oldest Open Days"
+            }
+          },
+          "required": [
+            "scope",
+            "days_compared",
+            "open_discrepancies"
+          ],
+          "title": "ReconScope",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "description": "POST /ai/results/reconciliation (C-049). The POS (AI working numbers from the sales lines) against the ERP's\ndaily sales (`erp-daily-sales`, a proposed .NET dataset) per branch and day over the last `window_days` days, with\nprobable causes as hypotheses with evidence. A day is `matched` when the gap is within `tolerance_pct` of the POS\nfigure (a documented default, `tolerance_source: default`). The AI resolves nothing: a person marks a\ndiscrepancy resolved in .NET. Replace the previous document.",
+      "properties": {
+        "contract_version": {
+          "default": "reconciliation.v1",
+          "description": "reconciliation contract version. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+          "title": "Contract Version",
+          "type": "string",
+          "x-known-values": [
+            "reconciliation.v1"
+          ]
+        },
+        "run": {
+          "$ref": "#/$defs/EngineRun"
+        },
+        "currency": {
+          "title": "Currency",
+          "type": "string"
+        },
+        "window_days": {
+          "title": "Window Days",
+          "type": "integer"
+        },
+        "tolerance_pct": {
+          "title": "Tolerance Pct",
+          "type": "number"
+        },
+        "tolerance_source": {
+          "const": "default",
+          "default": "default",
+          "title": "Tolerance Source",
+          "type": "string"
+        },
+        "pos_source": {
+          "default": "sales-lines",
+          "title": "Pos Source",
+          "type": "string"
+        },
+        "erp_source": {
+          "default": "erp-daily-sales",
+          "title": "Erp Source",
+          "type": "string"
+        },
+        "scopes": {
+          "items": {
+            "$ref": "#/$defs/ReconScope"
+          },
+          "title": "Scopes",
+          "type": "array"
+        },
+        "days": {
+          "items": {
+            "$ref": "#/$defs/ReconDay"
+          },
+          "title": "Days",
+          "type": "array"
+        },
+        "data_origin": {
+          "default": "unknown",
+          "title": "Data Origin",
+          "type": "string"
+        }
+      },
+      "required": [
+        "run",
+        "currency",
+        "window_days",
+        "tolerance_pct",
+        "scopes",
+        "days"
+      ],
+      "title": "ReconciliationResult",
+      "type": "object"
+    },
+    "ReconScope": {
+      "additionalProperties": false,
+      "properties": {
+        "scope": {
+          "description": "screen scope. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+          "title": "Scope",
+          "type": "string",
+          "x-known-values": [
+            "branch",
+            "network"
+          ]
+        },
+        "branch_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Branch Id"
+        },
+        "days_compared": {
+          "minimum": 0,
+          "title": "Days Compared",
+          "type": "integer"
+        },
+        "pos_net_sales": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pos Net Sales"
+        },
+        "erp_net_sales": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Erp Net Sales"
+        },
+        "variance": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Variance"
+        },
+        "variance_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Variance Pct"
+        },
+        "match_rate_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Match Rate Pct"
+        },
+        "open_discrepancies": {
+          "minimum": 0,
+          "title": "Open Discrepancies",
+          "type": "integer"
+        },
+        "oldest_open_days": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Oldest Open Days"
+        }
+      },
+      "required": [
+        "scope",
+        "days_compared",
+        "open_discrepancies"
+      ],
+      "title": "ReconScope",
+      "type": "object"
+    },
+    "ReconDay": {
+      "$defs": {
+        "Evidence": {
+          "additionalProperties": false,
+          "description": "One number behind a driver: its value in the alert's period and the same measure in the comparison period.",
+          "properties": {
+            "metric": {
+              "title": "Metric",
+              "type": "string"
+            },
+            "unit": {
+              "enum": [
+                "money",
+                "count",
+                "pct",
+                "ratio"
+              ],
+              "title": "Unit",
+              "type": "string"
+            },
+            "value": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Value"
+            },
+            "baseline": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Baseline"
+            },
+            "period": {
+              "$ref": "#/$defs/Period"
+            },
+            "baseline_period": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Period"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "source": {
+              "title": "Source",
+              "type": "string"
+            },
+            "product_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Product Id"
+            },
+            "item_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Item Id"
+            }
+          },
+          "required": [
+            "metric",
+            "unit",
+            "period",
+            "source"
+          ],
+          "title": "Evidence",
+          "type": "object"
+        },
+        "Period": {
+          "additionalProperties": false,
+          "properties": {
+            "start": {
+              "format": "date",
+              "title": "Start",
+              "type": "string"
+            },
+            "end": {
+              "format": "date",
+              "title": "End",
+              "type": "string"
+            }
+          },
+          "required": [
+            "start",
+            "end"
+          ],
+          "title": "Period",
+          "type": "object"
+        },
+        "ReconHypothesis": {
+          "additionalProperties": false,
+          "description": "A probable cause of one day's difference: ALWAYS a hypothesis to verify, with the numbers behind it.",
+          "properties": {
+            "kind": {
+              "description": "reconciliation hypothesis. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Kind",
+              "type": "string",
+              "x-known-values": [
+                "missing_pos_day",
+                "missing_erp_day",
+                "discounts",
+                "systematic_ratio",
+                "day_shift"
+              ]
+            },
+            "rank": {
+              "minimum": 1,
+              "title": "Rank",
+              "type": "integer"
+            },
+            "text_key": {
+              "title": "Text Key",
+              "type": "string"
+            },
+            "params": {
+              "additionalProperties": true,
+              "default": {},
+              "title": "Params",
+              "type": "object"
+            },
+            "confidence": {
+              "description": "confidence. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Confidence",
+              "type": "string",
+              "x-known-values": [
+                "low",
+                "medium",
+                "high"
+              ]
+            },
+            "evidence": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/Evidence"
+              },
+              "title": "Evidence",
+              "type": "array"
+            },
+            "label": {
+              "const": "hypothesis",
+              "default": "hypothesis",
+              "title": "Label",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "rank",
+            "text_key",
+            "confidence"
+          ],
+          "title": "ReconHypothesis",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "branch_id": {
+          "title": "Branch Id",
+          "type": "string"
+        },
+        "business_date": {
+          "format": "date",
+          "title": "Business Date",
+          "type": "string"
+        },
+        "status": {
+          "description": "reconciliation status. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+          "title": "Status",
+          "type": "string",
+          "x-known-values": [
+            "matched",
+            "discrepancy",
+            "pos_only",
+            "erp_only"
+          ]
+        },
+        "pos_net_sales": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pos Net Sales"
+        },
+        "erp_net_sales": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Erp Net Sales"
+        },
+        "difference": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Difference"
+        },
+        "difference_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Difference Pct"
+        },
+        "hypotheses": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ReconHypothesis"
+          },
+          "title": "Hypotheses",
+          "type": "array"
+        }
+      },
+      "required": [
+        "branch_id",
+        "business_date",
+        "status"
+      ],
+      "title": "ReconDay",
+      "type": "object"
+    },
+    "ReconHypothesis": {
+      "$defs": {
+        "Evidence": {
+          "additionalProperties": false,
+          "description": "One number behind a driver: its value in the alert's period and the same measure in the comparison period.",
+          "properties": {
+            "metric": {
+              "title": "Metric",
+              "type": "string"
+            },
+            "unit": {
+              "enum": [
+                "money",
+                "count",
+                "pct",
+                "ratio"
+              ],
+              "title": "Unit",
+              "type": "string"
+            },
+            "value": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Value"
+            },
+            "baseline": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Baseline"
+            },
+            "period": {
+              "$ref": "#/$defs/Period"
+            },
+            "baseline_period": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Period"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "source": {
+              "title": "Source",
+              "type": "string"
+            },
+            "product_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Product Id"
+            },
+            "item_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Item Id"
+            }
+          },
+          "required": [
+            "metric",
+            "unit",
+            "period",
+            "source"
+          ],
+          "title": "Evidence",
+          "type": "object"
+        },
+        "Period": {
+          "additionalProperties": false,
+          "properties": {
+            "start": {
+              "format": "date",
+              "title": "Start",
+              "type": "string"
+            },
+            "end": {
+              "format": "date",
+              "title": "End",
+              "type": "string"
+            }
+          },
+          "required": [
+            "start",
+            "end"
+          ],
+          "title": "Period",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "description": "A probable cause of one day's difference: ALWAYS a hypothesis to verify, with the numbers behind it.",
+      "properties": {
+        "kind": {
+          "description": "reconciliation hypothesis. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+          "title": "Kind",
+          "type": "string",
+          "x-known-values": [
+            "missing_pos_day",
+            "missing_erp_day",
+            "discounts",
+            "systematic_ratio",
+            "day_shift"
+          ]
+        },
+        "rank": {
+          "minimum": 1,
+          "title": "Rank",
+          "type": "integer"
+        },
+        "text_key": {
+          "title": "Text Key",
+          "type": "string"
+        },
+        "params": {
+          "additionalProperties": true,
+          "default": {},
+          "title": "Params",
+          "type": "object"
+        },
+        "confidence": {
+          "description": "confidence. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+          "title": "Confidence",
+          "type": "string",
+          "x-known-values": [
+            "low",
+            "medium",
+            "high"
+          ]
+        },
+        "evidence": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Evidence"
+          },
+          "title": "Evidence",
+          "type": "array"
+        },
+        "label": {
+          "const": "hypothesis",
+          "default": "hypothesis",
+          "title": "Label",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "rank",
+        "text_key",
+        "confidence"
+      ],
+      "title": "ReconHypothesis",
+      "type": "object"
+    },
+    "PriceElasticityResult": {
+      "$defs": {
+        "ElasticityItem": {
+          "additionalProperties": false,
+          "properties": {
+            "branch_id": {
+              "title": "Branch Id",
+              "type": "string"
+            },
+            "product_id": {
+              "title": "Product Id",
+              "type": "string"
+            },
+            "name": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Name"
+            },
+            "status": {
+              "description": "elasticity status. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Status",
+              "type": "string",
+              "x-known-values": [
+                "estimated",
+                "not_enough_data"
+              ]
+            },
+            "reason": {
+              "anyOf": [
+                {
+                  "description": "elasticity reason. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+                  "type": "string",
+                  "x-known-values": [
+                    "few_days",
+                    "no_price_change",
+                    "unreliable_estimate",
+                    "no_sales"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Reason"
+            },
+            "elasticity": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Elasticity"
+            },
+            "ci_low": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Ci Low"
+            },
+            "ci_high": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Ci High"
+            },
+            "confidence": {
+              "anyOf": [
+                {
+                  "description": "confidence. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+                  "type": "string",
+                  "x-known-values": [
+                    "low",
+                    "medium",
+                    "high"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Confidence"
+            },
+            "days_used": {
+              "minimum": 0,
+              "title": "Days Used",
+              "type": "integer"
+            },
+            "price_min": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Price Min"
+            },
+            "price_max": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Price Max"
+            },
+            "current_price": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Current Price"
+            },
+            "unit_cost": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Unit Cost"
+            },
+            "suggestion": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/PriceSuggestion"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "label": {
+              "const": "estimate",
+              "default": "estimate",
+              "title": "Label",
+              "type": "string"
+            }
+          },
+          "required": [
+            "branch_id",
+            "product_id",
+            "status",
+            "days_used"
+          ],
+          "title": "ElasticityItem",
+          "type": "object"
+        },
+        "ElasticitySummary": {
+          "additionalProperties": false,
+          "properties": {
+            "items": {
+              "minimum": 0,
+              "title": "Items",
+              "type": "integer"
+            },
+            "estimated": {
+              "minimum": 0,
+              "title": "Estimated",
+              "type": "integer"
+            },
+            "suggestions": {
+              "minimum": 0,
+              "title": "Suggestions",
+              "type": "integer"
+            },
+            "expected_impact": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Expected Impact"
+            },
+            "expected_impact_revenue_only": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Expected Impact Revenue Only"
+            },
+            "impact_days": {
+              "title": "Impact Days",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "items",
+            "estimated",
+            "suggestions",
+            "impact_days"
+          ],
+          "title": "ElasticitySummary",
+          "type": "object"
+        },
+        "EngineRun": {
+          "additionalProperties": false,
+          "properties": {
+            "run_id": {
+              "title": "Run Id",
+              "type": "string"
+            },
+            "tenant_id": {
+              "title": "Tenant Id",
+              "type": "string"
+            },
+            "engine_name": {
+              "title": "Engine Name",
+              "type": "string"
+            },
+            "engine_version": {
+              "title": "Engine Version",
+              "type": "string"
+            },
+            "input_snapshot_id": {
+              "title": "Input Snapshot Id",
+              "type": "string"
+            },
+            "period": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Period"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "status": {
+              "default": "completed",
+              "description": "run status. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Status",
+              "type": "string",
+              "x-known-values": [
+                "completed",
+                "skipped",
+                "failed"
+              ]
+            },
+            "warnings": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "title": "Warnings",
+              "type": "array"
+            },
+            "created_at": {
+              "format": "date-time",
+              "title": "Created At",
+              "type": "string"
+            }
+          },
+          "required": [
+            "run_id",
+            "tenant_id",
+            "engine_name",
+            "engine_version",
+            "input_snapshot_id"
+          ],
+          "title": "EngineRun",
+          "type": "object"
+        },
+        "Period": {
+          "additionalProperties": false,
+          "properties": {
+            "start": {
+              "format": "date",
+              "title": "Start",
+              "type": "string"
+            },
+            "end": {
+              "format": "date",
+              "title": "End",
+              "type": "string"
+            }
+          },
+          "required": [
+            "start",
+            "end"
+          ],
+          "title": "Period",
+          "type": "object"
+        },
+        "PriceSuggestion": {
+          "additionalProperties": false,
+          "description": "Offered only where the estimate supports it: medium or high confidence AND the impact is positive at both ends of\nthe elasticity's 95% range. A suggestion, never applied by the AI.",
+          "properties": {
+            "change_pct": {
+              "title": "Change Pct",
+              "type": "number"
+            },
+            "suggested_price": {
+              "title": "Suggested Price",
+              "type": "number"
+            },
+            "expected_impact": {
+              "title": "Expected Impact",
+              "type": "number"
+            },
+            "impact_low": {
+              "title": "Impact Low",
+              "type": "number"
+            },
+            "impact_high": {
+              "title": "Impact High",
+              "type": "number"
+            },
+            "impact_basis": {
+              "enum": [
+                "margin",
+                "revenue"
+              ],
+              "title": "Impact Basis",
+              "type": "string"
+            },
+            "impact_days": {
+              "title": "Impact Days",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "change_pct",
+            "suggested_price",
+            "expected_impact",
+            "impact_low",
+            "impact_high",
+            "impact_basis",
+            "impact_days"
+          ],
+          "title": "PriceSuggestion",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "description": "POST /ai/results/price-elasticity (C-050). Per branch and product: the price elasticity of units sold estimated\nfrom the product's own price history (net price per unit, `window_days` days, weekday-adjusted log-log), with a 95%\nrange and a confidence level, and the Expected Impact (money) of a small price move where the estimate supports it.\nOtherwise `not_enough_data` with the reason, never a placeholder. Estimates, not promises. Replace the previous\ndocument.",
+      "properties": {
+        "contract_version": {
+          "default": "price_elasticity.v1",
+          "description": "price elasticity version. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+          "title": "Contract Version",
+          "type": "string",
+          "x-known-values": [
+            "price_elasticity.v1"
+          ]
+        },
+        "run": {
+          "$ref": "#/$defs/EngineRun"
+        },
+        "currency": {
+          "title": "Currency",
+          "type": "string"
+        },
+        "window_days": {
+          "title": "Window Days",
+          "type": "integer"
+        },
+        "step_pct": {
+          "title": "Step Pct",
+          "type": "number"
+        },
+        "summary": {
+          "$ref": "#/$defs/ElasticitySummary"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/$defs/ElasticityItem"
+          },
+          "title": "Items",
+          "type": "array"
+        },
+        "metric_source": {
+          "default": "ai_working",
+          "title": "Metric Source",
+          "type": "string"
+        },
+        "data_origin": {
+          "default": "unknown",
+          "title": "Data Origin",
+          "type": "string"
+        }
+      },
+      "required": [
+        "run",
+        "currency",
+        "window_days",
+        "step_pct",
+        "summary",
+        "items"
+      ],
+      "title": "PriceElasticityResult",
+      "type": "object"
+    },
+    "ElasticitySummary": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "minimum": 0,
+          "title": "Items",
+          "type": "integer"
+        },
+        "estimated": {
+          "minimum": 0,
+          "title": "Estimated",
+          "type": "integer"
+        },
+        "suggestions": {
+          "minimum": 0,
+          "title": "Suggestions",
+          "type": "integer"
+        },
+        "expected_impact": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Impact"
+        },
+        "expected_impact_revenue_only": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Impact Revenue Only"
+        },
+        "impact_days": {
+          "title": "Impact Days",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "items",
+        "estimated",
+        "suggestions",
+        "impact_days"
+      ],
+      "title": "ElasticitySummary",
+      "type": "object"
+    },
+    "ElasticityItem": {
+      "$defs": {
+        "PriceSuggestion": {
+          "additionalProperties": false,
+          "description": "Offered only where the estimate supports it: medium or high confidence AND the impact is positive at both ends of\nthe elasticity's 95% range. A suggestion, never applied by the AI.",
+          "properties": {
+            "change_pct": {
+              "title": "Change Pct",
+              "type": "number"
+            },
+            "suggested_price": {
+              "title": "Suggested Price",
+              "type": "number"
+            },
+            "expected_impact": {
+              "title": "Expected Impact",
+              "type": "number"
+            },
+            "impact_low": {
+              "title": "Impact Low",
+              "type": "number"
+            },
+            "impact_high": {
+              "title": "Impact High",
+              "type": "number"
+            },
+            "impact_basis": {
+              "enum": [
+                "margin",
+                "revenue"
+              ],
+              "title": "Impact Basis",
+              "type": "string"
+            },
+            "impact_days": {
+              "title": "Impact Days",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "change_pct",
+            "suggested_price",
+            "expected_impact",
+            "impact_low",
+            "impact_high",
+            "impact_basis",
+            "impact_days"
+          ],
+          "title": "PriceSuggestion",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "branch_id": {
+          "title": "Branch Id",
+          "type": "string"
+        },
+        "product_id": {
+          "title": "Product Id",
+          "type": "string"
+        },
+        "name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Name"
+        },
+        "status": {
+          "description": "elasticity status. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+          "title": "Status",
+          "type": "string",
+          "x-known-values": [
+            "estimated",
+            "not_enough_data"
+          ]
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "description": "elasticity reason. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "type": "string",
+              "x-known-values": [
+                "few_days",
+                "no_price_change",
+                "unreliable_estimate",
+                "no_sales"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reason"
+        },
+        "elasticity": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Elasticity"
+        },
+        "ci_low": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ci Low"
+        },
+        "ci_high": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ci High"
+        },
+        "confidence": {
+          "anyOf": [
+            {
+              "description": "confidence. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "type": "string",
+              "x-known-values": [
+                "low",
+                "medium",
+                "high"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Confidence"
+        },
+        "days_used": {
+          "minimum": 0,
+          "title": "Days Used",
+          "type": "integer"
+        },
+        "price_min": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Price Min"
+        },
+        "price_max": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Price Max"
+        },
+        "current_price": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Current Price"
+        },
+        "unit_cost": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Unit Cost"
+        },
+        "suggestion": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PriceSuggestion"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "label": {
+          "const": "estimate",
+          "default": "estimate",
+          "title": "Label",
+          "type": "string"
+        }
+      },
+      "required": [
+        "branch_id",
+        "product_id",
+        "status",
+        "days_used"
+      ],
+      "title": "ElasticityItem",
+      "type": "object"
+    },
+    "PriceSuggestion": {
+      "additionalProperties": false,
+      "description": "Offered only where the estimate supports it: medium or high confidence AND the impact is positive at both ends of\nthe elasticity's 95% range. A suggestion, never applied by the AI.",
+      "properties": {
+        "change_pct": {
+          "title": "Change Pct",
+          "type": "number"
+        },
+        "suggested_price": {
+          "title": "Suggested Price",
+          "type": "number"
+        },
+        "expected_impact": {
+          "title": "Expected Impact",
+          "type": "number"
+        },
+        "impact_low": {
+          "title": "Impact Low",
+          "type": "number"
+        },
+        "impact_high": {
+          "title": "Impact High",
+          "type": "number"
+        },
+        "impact_basis": {
+          "enum": [
+            "margin",
+            "revenue"
+          ],
+          "title": "Impact Basis",
+          "type": "string"
+        },
+        "impact_days": {
+          "title": "Impact Days",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "change_pct",
+        "suggested_price",
+        "expected_impact",
+        "impact_low",
+        "impact_high",
+        "impact_basis",
+        "impact_days"
+      ],
+      "title": "PriceSuggestion",
+      "type": "object"
+    },
+    "StrategicAssessmentResult": {
+      "$defs": {
+        "AssessmentScope": {
+          "additionalProperties": false,
+          "properties": {
+            "scope": {
+              "description": "screen scope. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Scope",
+              "type": "string",
+              "x-known-values": [
+                "branch",
+                "network"
+              ]
+            },
+            "branch_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Branch Id"
+            },
+            "headline": {
+              "description": "assessment headline. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Headline",
+              "type": "string",
+              "x-known-values": [
+                "attention_needed",
+                "steady",
+                "limited_information"
+              ]
+            },
+            "sections": {
+              "items": {
+                "$ref": "#/$defs/AssessmentSection"
+              },
+              "title": "Sections",
+              "type": "array"
+            }
+          },
+          "required": [
+            "scope",
+            "headline",
+            "sections"
+          ],
+          "title": "AssessmentScope",
+          "type": "object"
+        },
+        "AssessmentSection": {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "description": "assessment section. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Kind",
+              "type": "string",
+              "x-known-values": [
+                "attention",
+                "opportunities",
+                "outlook"
+              ]
+            },
+            "lines": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/SummaryLine"
+              },
+              "title": "Lines",
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "title": "AssessmentSection",
+          "type": "object"
+        },
+        "EngineRun": {
+          "additionalProperties": false,
+          "properties": {
+            "run_id": {
+              "title": "Run Id",
+              "type": "string"
+            },
+            "tenant_id": {
+              "title": "Tenant Id",
+              "type": "string"
+            },
+            "engine_name": {
+              "title": "Engine Name",
+              "type": "string"
+            },
+            "engine_version": {
+              "title": "Engine Version",
+              "type": "string"
+            },
+            "input_snapshot_id": {
+              "title": "Input Snapshot Id",
+              "type": "string"
+            },
+            "period": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Period"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "status": {
+              "default": "completed",
+              "description": "run status. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Status",
+              "type": "string",
+              "x-known-values": [
+                "completed",
+                "skipped",
+                "failed"
+              ]
+            },
+            "warnings": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "title": "Warnings",
+              "type": "array"
+            },
+            "created_at": {
+              "format": "date-time",
+              "title": "Created At",
+              "type": "string"
+            }
+          },
+          "required": [
+            "run_id",
+            "tenant_id",
+            "engine_name",
+            "engine_version",
+            "input_snapshot_id"
+          ],
+          "title": "EngineRun",
+          "type": "object"
+        },
+        "Period": {
+          "additionalProperties": false,
+          "properties": {
+            "start": {
+              "format": "date",
+              "title": "Start",
+              "type": "string"
+            },
+            "end": {
+              "format": "date",
+              "title": "End",
+              "type": "string"
+            }
+          },
+          "required": [
+            "start",
+            "end"
+          ],
+          "title": "Period",
+          "type": "object"
+        },
+        "SummaryLine": {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "description": "summary line kind. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Kind",
+              "type": "string",
+              "x-known-values": [
+                "alerts",
+                "top_alert",
+                "top_cause",
+                "actions",
+                "forecast_week",
+                "accuracy",
+                "menu",
+                "attention_branches",
+                "no_alerts",
+                "reconciliation",
+                "supplier_saving",
+                "price_suggestions",
+                "occasion",
+                "peak_hour",
+                "staffing"
+              ]
+            },
+            "text_key": {
+              "title": "Text Key",
+              "type": "string"
+            },
+            "params": {
+              "additionalProperties": true,
+              "default": {},
+              "title": "Params",
+              "type": "object"
+            },
+            "refs": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "title": "Refs",
+              "type": "array"
+            },
+            "source_kind": {
+              "title": "Source Kind",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "text_key",
+            "source_kind"
+          ],
+          "title": "SummaryLine",
+          "type": "object"
+        },
+        "SummarySource": {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "title": "Kind",
+              "type": "string"
+            },
+            "run_id": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "run_id"
+          ],
+          "title": "SummarySource",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "description": "POST /ai/results/strategic-assessments (C-051). A short assessment per branch and for the tenant, built ONLY from\nthe result documents this run published (alerts, forecast screen, menu engineering, peak hours, supplier prices,\nreconciliation, price elasticity, occasion plans): no number of its own, each line names its source. A result whose\ndelivery failed is left out (`sources` lists what was used). Replace the previous document.",
+      "properties": {
+        "contract_version": {
+          "default": "strategic_assessment.v1",
+          "description": "assessment contract version. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+          "title": "Contract Version",
+          "type": "string",
+          "x-known-values": [
+            "strategic_assessment.v1"
+          ]
+        },
+        "run": {
+          "$ref": "#/$defs/EngineRun"
+        },
+        "period": {
+          "$ref": "#/$defs/Period"
+        },
+        "sources": {
+          "items": {
+            "$ref": "#/$defs/SummarySource"
+          },
+          "title": "Sources",
+          "type": "array"
+        },
+        "scopes": {
+          "items": {
+            "$ref": "#/$defs/AssessmentScope"
+          },
+          "title": "Scopes",
+          "type": "array"
+        },
+        "data_origin": {
+          "default": "unknown",
+          "title": "Data Origin",
+          "type": "string"
+        }
+      },
+      "required": [
+        "run",
+        "period",
+        "sources",
+        "scopes"
+      ],
+      "title": "StrategicAssessmentResult",
+      "type": "object"
+    },
+    "AssessmentScope": {
+      "$defs": {
+        "AssessmentSection": {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "description": "assessment section. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Kind",
+              "type": "string",
+              "x-known-values": [
+                "attention",
+                "opportunities",
+                "outlook"
+              ]
+            },
+            "lines": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/SummaryLine"
+              },
+              "title": "Lines",
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "title": "AssessmentSection",
+          "type": "object"
+        },
+        "SummaryLine": {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "description": "summary line kind. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Kind",
+              "type": "string",
+              "x-known-values": [
+                "alerts",
+                "top_alert",
+                "top_cause",
+                "actions",
+                "forecast_week",
+                "accuracy",
+                "menu",
+                "attention_branches",
+                "no_alerts",
+                "reconciliation",
+                "supplier_saving",
+                "price_suggestions",
+                "occasion",
+                "peak_hour",
+                "staffing"
+              ]
+            },
+            "text_key": {
+              "title": "Text Key",
+              "type": "string"
+            },
+            "params": {
+              "additionalProperties": true,
+              "default": {},
+              "title": "Params",
+              "type": "object"
+            },
+            "refs": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "title": "Refs",
+              "type": "array"
+            },
+            "source_kind": {
+              "title": "Source Kind",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "text_key",
+            "source_kind"
+          ],
+          "title": "SummaryLine",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "scope": {
+          "description": "screen scope. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+          "title": "Scope",
+          "type": "string",
+          "x-known-values": [
+            "branch",
+            "network"
+          ]
+        },
+        "branch_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Branch Id"
+        },
+        "headline": {
+          "description": "assessment headline. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+          "title": "Headline",
+          "type": "string",
+          "x-known-values": [
+            "attention_needed",
+            "steady",
+            "limited_information"
+          ]
+        },
+        "sections": {
+          "items": {
+            "$ref": "#/$defs/AssessmentSection"
+          },
+          "title": "Sections",
+          "type": "array"
+        }
+      },
+      "required": [
+        "scope",
+        "headline",
+        "sections"
+      ],
+      "title": "AssessmentScope",
+      "type": "object"
+    },
+    "AssessmentSection": {
+      "$defs": {
+        "SummaryLine": {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "description": "summary line kind. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Kind",
+              "type": "string",
+              "x-known-values": [
+                "alerts",
+                "top_alert",
+                "top_cause",
+                "actions",
+                "forecast_week",
+                "accuracy",
+                "menu",
+                "attention_branches",
+                "no_alerts",
+                "reconciliation",
+                "supplier_saving",
+                "price_suggestions",
+                "occasion",
+                "peak_hour",
+                "staffing"
+              ]
+            },
+            "text_key": {
+              "title": "Text Key",
+              "type": "string"
+            },
+            "params": {
+              "additionalProperties": true,
+              "default": {},
+              "title": "Params",
+              "type": "object"
+            },
+            "refs": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "title": "Refs",
+              "type": "array"
+            },
+            "source_kind": {
+              "title": "Source Kind",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "text_key",
+            "source_kind"
+          ],
+          "title": "SummaryLine",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "description": "assessment section. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+          "title": "Kind",
+          "type": "string",
+          "x-known-values": [
+            "attention",
+            "opportunities",
+            "outlook"
+          ]
+        },
+        "lines": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/SummaryLine"
+          },
+          "title": "Lines",
+          "type": "array"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "title": "AssessmentSection",
+      "type": "object"
+    },
     "WeeklySummaryResult": {
       "$defs": {
         "EngineRun": {
@@ -8960,7 +13960,13 @@
                 "accuracy",
                 "menu",
                 "attention_branches",
-                "no_alerts"
+                "no_alerts",
+                "reconciliation",
+                "supplier_saving",
+                "price_suggestions",
+                "occasion",
+                "peak_hour",
+                "staffing"
               ]
             },
             "text_key": {
@@ -9118,7 +14124,13 @@
                 "accuracy",
                 "menu",
                 "attention_branches",
-                "no_alerts"
+                "no_alerts",
+                "reconciliation",
+                "supplier_saving",
+                "price_suggestions",
+                "occasion",
+                "peak_hour",
+                "staffing"
               ]
             },
             "text_key": {
@@ -9207,7 +14219,13 @@
             "accuracy",
             "menu",
             "attention_branches",
-            "no_alerts"
+            "no_alerts",
+            "reconciliation",
+            "supplier_saving",
+            "price_suggestions",
+            "occasion",
+            "peak_hour",
+            "staffing"
           ]
         },
         "text_key": {

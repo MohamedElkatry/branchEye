@@ -553,10 +553,121 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "{items} active menu items: {stars} stars and {dogs} underperforming.",
         "ar": "{items} صنفًا نشطًا في القائمة: {stars} نجوم و{dogs} ضعيفة الأداء.",
     },
+    "occasion.basis.forecast": {"en": "the forecast", "ar": "التوقع"},
+    "occasion.basis.last_time": {"en": "last time", "ar": "المرة السابقة"},
+    "occasion.hint.staff_up": {
+        "en": "Orders are expected about {pct}% higher per day ({basis}): consider extra staff on those days.",
+        "ar": "يُتوقع أن ترتفع الطلبات اليومية بنحو {pct}% ({basis}): فكّر في موظفين إضافيين في هذه الأيام.",
+    },
+    "occasion.hint.staff_down": {
+        "en": "Orders are expected about {pct}% lower per day ({basis}): consider lighter staffing on those days.",
+        "ar": "يُتوقع أن تنخفض الطلبات اليومية بنحو {pct}% ({basis}): فكّر في تقليل عدد الموظفين في هذه الأيام.",
+    },
+    "occasion.hint.peak_shift": {
+        "en": "The busiest hour moved from {from_hour}:00 to {to_hour}:00 last time: shift staff and prep to match.",
+        "ar": "انتقلت ساعة الذروة من {from_hour}:00 إلى {to_hour}:00 في المرة السابقة: عدّل الموظفين "
+        "والتحضير وفقًا لذلك.",
+    },
+    "occasion.hint.stock_up": {
+        "en": "Sales are expected about {pct}% higher per day ({basis}): consider ordering more stock.",
+        "ar": "يُتوقع أن ترتفع المبيعات اليومية بنحو {pct}% ({basis}): فكّر في طلب مخزون أكبر.",
+    },
+    "occasion.hint.stock_down": {
+        "en": "Sales are expected about {pct}% lower per day ({basis}): consider ordering less stock.",
+        "ar": "يُتوقع أن تنخفض المبيعات اليومية بنحو {pct}% ({basis}): فكّر في طلب مخزون أقل.",
+    },
+    "occasion.hint.no_history": {
+        "en": "There is no earlier occurrence in the data and no forecast reaching it yet: no expected change to show.",
+        "ar": "لا توجد مناسبة سابقة في البيانات ولا توقع يصلها بعد: لا يوجد تغيّر متوقع لعرضه.",
+    },
+    "peak.staffing.add": {
+        "en": "Around {hour}:00 about {needed} staff are needed at the branch's own productivity; "
+        "{on_shift} are on shift: consider adding {add}.",
+        "ar": "نحو الساعة {hour}:00 يلزم نحو {needed} موظفًا بحسب إنتاجية الفرع نفسه، والمتواجدون {on_shift}: فكّر في "
+        "إضافة {add}.",
+    },
+    "peak.staffing.ok": {
+        "en": "The staff on shift ({on_shift}) cover the busiest hour ({hour}:00).",
+        "ar": "عدد الموظفين ({on_shift}) يغطي ساعة الذروة ({hour}:00).",
+    },
+    "peak.staffing.no_labour_data": {
+        "en": "No labour hours from the POS: no staffing suggestion.",
+        "ar": "لا توجد ساعات عمل من نقطة البيع: لا توجد توصية بالموظفين.",
+    },
+    "peak.staffing.no_orders": {
+        "en": "No orders in the period: no staffing suggestion.",
+        "ar": "لا توجد طلبات في الفترة: لا توجد توصية بالموظفين.",
+    },
+    "reconciliation.hypothesis.missing_pos_day": {
+        "en": "The POS has no sales for this day while the ERP has {erp}: the POS day may be missing or not final.",
+        "ar": "لا توجد مبيعات في نقطة البيع لهذا اليوم بينما سجّل النظام المحاسبي {erp}: قد يكون يوم "
+        "نقطة البيع ناقصًا أو غير نهائي.",
+    },
+    "reconciliation.hypothesis.missing_erp_day": {
+        "en": "The ERP has no sales for this day while the POS has {pos}: the ledger entry may not be posted yet.",
+        "ar": "لا توجد مبيعات في النظام المحاسبي لهذا اليوم بينما سجّلت نقطة البيع {pos}: قد لا يكون القيد قد رُحّل بعد.",
+    },
+    "reconciliation.hypothesis.discounts": {
+        "en": "The gap ({difference}) is about the day's POS discounts ({discounts}): the ledger may book sales before "
+        "discounts.",
+        "ar": "الفرق ({difference}) يساوي تقريبًا خصومات نقطة البيع في اليوم ({discounts}): ربما يسجّل النظام المحاسبي "
+        "المبيعات قبل الخصومات.",
+    },
+    "reconciliation.hypothesis.systematic_ratio": {
+        "en": "The ERP is a steady {ratio} times the POS on this branch's days: a tax or rounding rule may differ.",
+        "ar": "النظام المحاسبي يساوي {ratio} ضعف نقطة البيع باستمرار في أيام هذا الفرع: ربما تختلف "
+        "قاعدة الضريبة أو التقريب.",
+    },
+    "reconciliation.hypothesis.day_shift": {
+        "en": "The gap ({difference}) cancels with the neighbouring day's ({next_difference}, {next_day}): the "
+        "business-day cutoff may differ.",
+        "ar": "الفرق ({difference}) يلغيه فرق اليوم المجاور ({next_difference}، {next_day}): ربما "
+        "يختلف موعد إغلاق اليوم.",
+    },
+    "assessment.reconciliation": {
+        "en": "{open} POS vs ERP differences are open (variance {variance} {currency}).",
+        "ar": "{open} فروقات مفتوحة بين نقطة البيع والنظام المحاسبي (التباين {variance} {currency}).",
+    },
+    "assessment.supplier_saving": {
+        "en": "{items} items have a cheaper supplier option.",
+        "ar": "{items} أصناف لها خيار مورد أرخص.",
+    },
+    "assessment.supplier_saving_amount": {
+        "en": "{items} items have a cheaper supplier option: an estimated {saving} {currency} saved "
+        "over the last {days} days.",
+        "ar": "{items} أصناف لها خيار مورد أرخص: توفير تقديري {saving} {currency} خلال آخر {days} يومًا.",
+    },
+    "assessment.price_suggestions": {
+        "en": "{count} price suggestions with an expected impact of {impact} {currency} per {days} days.",
+        "ar": "{count} اقتراحات أسعار بأثر متوقع {impact} {currency} لكل {days} يومًا.",
+    },
+    "assessment.price_suggestions_count": {
+        "en": "{count} price suggestions to review.",
+        "ar": "{count} اقتراحات أسعار للمراجعة.",
+    },
+    "assessment.menu": {
+        "en": "Menu: {puzzles} puzzles (high margin, little sold) and {dogs} underperforming items to review.",
+        "ar": "القائمة: {puzzles} أصناف لغز (هامش مرتفع ومبيعات قليلة) و{dogs} أصناف ضعيفة الأداء للمراجعة.",
+    },
+    "assessment.occasion": {
+        "en": "Next occasion: {occasion} from {start}, {occasion_status}; sales per day expected "
+        "{pct}% {direction} the usual.",
+        "ar": "المناسبة القادمة: {occasion} من {start}، {occasion_status}؛ المبيعات اليومية المتوقعة "
+        "{pct}% {direction} المعتاد.",
+    },
+    "assessment.occasion_alone": {
+        "en": "Next occasion: {occasion} from {start}, {occasion_status}.",
+        "ar": "المناسبة القادمة: {occasion} من {start}، {occasion_status}.",
+    },
+    "assessment.peak_hour": {
+        "en": "The busiest hour is {hour}:00, with {share}% of the orders.",
+        "ar": "أكثر الساعات ازدحامًا هي {hour}:00 بنسبة {share}% من الطلبات.",
+    },
 }
 
 
 LABELLED = {
+    "basis": "occasion.basis",
     "alert_title": "alert.title",
     "comparison": "compare.direction",
     "metric": "metric.name",

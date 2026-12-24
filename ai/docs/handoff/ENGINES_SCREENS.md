@@ -62,7 +62,7 @@ uses it now, and engine 7 (Ramadan and Eid planning notes) will. Expected vs con
 |---|---|---|
 | Action list with check boxes | `ActionPlansResult.items[alert_id].actions[]` (`text_key` + `params`, `action_id`) | built; **drafts**, the manager decides |
 | "How we will know it worked" | `actions[].check` (metric, comparison, target, `check_after`, `window_days`) | built; .NET compares from `check_after` |
-| Impact in SAR of an action | not built: needs a priced estimate (engine 11) | missing |
+| Impact in SAR of an action | not built per action; the price moves have an Expected Impact (engine 11, C-050) | missing for the other actions |
 
 ## Menu Engineering (engine 5, C-044)
 
@@ -79,3 +79,35 @@ uses it now, and engine 7 (Ramadan and Eid planning notes) will. Expected vs con
 
 Not in the Figma screens as a page: it feeds the weekly digest. Source: `WeeklySummaryResult.scopes[].lines[]`, only from
 delivered results. Missing: the digest's delivery (email or push) and its schedule are .NET's.
+
+## Occasions (engine 7, C-046), Peak Hours (engine 8, C-047)
+
+| Figma field | Source | Status |
+|---|---|---|
+| Ramadan / Eid planning notes, expected vs confirmed | `OccasionPlan` (status, forecast, last_time, hints) | built |
+| Busiest Hour (9-10 PM, 14.2% of daily orders) | `PeakHoursScope.busiest_hour` + `busiest_hour_share_pct` | built |
+| Busiest Day (+31% vs daily avg) | `busiest_dow` + `busiest_dow_vs_avg_pct` | built |
+| Avg Orders / Hour (vs previous period) | `avg_orders_per_hour` + `_vs_previous_pct` | built |
+| Avg Peak Prep Time, Prep Time column | none | **missing**: no prep-time source in any contract (.NET) |
+| Crowd Heatmap, Orders by Hour | `heatmap`, `hours` (this vs previous period) | built |
+| Peak hour table, Staff on Shift, "Add 2 Staff" | `staffing` (suggestion from `labour-hours`) | built; needs .NET `labour-hours` |
+
+## Suppliers & Prices (engine 9, C-048), Reconciliation (engine 10, C-049)
+
+| Figma field | Source | Status |
+|---|---|---|
+| Item price across suppliers, change %, cheaper option | `SupplierPricesResult.items[]` (options, gap, history) | built; needs `items`, `suppliers`, `item-prices` from .NET |
+| Savings from a cheaper supplier | `estimated_saving` (null without `purchases`) | built; needs `purchases` |
+| Supplier rating, On-Time Delivery, payment terms, CR number | none | .NET's vendor master |
+| POS Sales / ERP Sales / Variance / Match Rate / Open Discrepancies | `ReconScope` | built; needs `erp-daily-sales` (new contract) |
+| Day list with status and probable cause | `ReconciliationResult.days[]` + `hypotheses` | built |
+| Resolve a discrepancy, reasons, notes, proof upload, "Oldest: 5 days" audit | resolution state | .NET (the AI gives `oldest_open_days` only) |
+
+## Insights (engine 11, C-050), AI Strategic Assessment (engine 12, C-051)
+
+| Figma field | Source | Status |
+|---|---|---|
+| "Price elasticity supports +SAR 4" with Expected Impact | `PriceSuggestion` (price, impact, range) | built where the data supports it, else `not_enough_data` |
+| Est. Savings Opportunities, Impact by Type | sums of the engines' published impacts (`supplier-prices` saving, `price-elasticity` impact) | built per source; the cross-type total is .NET's to add |
+| New / Applied Insights counts | application tracking | .NET |
+| AI Strategic Assessment per branch | `StrategicAssessmentResult.scopes[]` | built from delivered results |

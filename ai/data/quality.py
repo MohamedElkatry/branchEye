@@ -33,6 +33,7 @@ KEYS = {
     "labour-hours": ["business_date", "branch_id", "hour"],
     "stock-counts": ["count_date", "branch_id", "item_id"],
     "item-prices": ["item_id", "supplier_id", "effective_from"],
+    "erp-daily-sales": ["branch_id", "business_date"],
 }
 # Tables where two real rows can share the natural key (split invoices; two waste entries for the same item, reason
 # and day; a PO delivering one item on two dates; a recipe listing an item twice): a duplicate is a warning, since

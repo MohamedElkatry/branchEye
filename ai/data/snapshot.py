@@ -33,6 +33,7 @@ DATASET_CAPABILITY = {
     "stock-counts": "inventory",
     "waste": "waste",
     "bom": "bom",
+    "erp-daily-sales": "erp_sales",  # C-049: fetched only when .NET declares it
     "alert-thresholds": "alert_thresholds",  # C-040: fetched only when .NET declares it
 }
 
@@ -44,6 +45,7 @@ DATE_COLUMNS = {
     "stock-counts": ["count_date"],
     "waste": ["waste_date"],
     "item-prices": ["effective_from"],
+    "erp-daily-sales": ["business_date"],
 }
 
 

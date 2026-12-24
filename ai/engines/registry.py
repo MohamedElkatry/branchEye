@@ -12,6 +12,11 @@ from engines.forecast_screen.engine import ForecastScreenEngine
 from engines.inventory.engine import InventoryEngine
 from engines.labour.engine import LabourEngine
 from engines.menu_engineering.engine import MenuEngineeringEngine
+from engines.occasion_plans.engine import OccasionPlanEngine
+from engines.peak_hours.engine import PeakHoursEngine
+from engines.price_elasticity.engine import PriceElasticityEngine
+from engines.reconciliation.engine import ReconciliationEngine
+from engines.strategic_assessment.engine import StrategicAssessmentEngine
 from engines.metrics.engine import MetricsEngine
 from engines.patterns.engine import PatternsEngine
 from engines.product_performance.engine import ProductPerformanceEngine
@@ -38,7 +43,12 @@ def all_engines() -> list[Engine]:
         RecipeBomEngine(),
         LabourEngine(),
         AlertsEngine(),
+        OccasionPlanEngine(),
+        PeakHoursEngine(),
+        ReconciliationEngine(),
+        PriceElasticityEngine(),
         WeeklySummaryEngine(),
+        StrategicAssessmentEngine(),
         InsightBuilder(),
         RecommendationsEngine(),
     ]

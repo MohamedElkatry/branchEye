@@ -116,6 +116,12 @@ Tenant (العميل)                       مثال: demo-multi-pos
 | Action plans | `engines/action_plans` | alerts (+ root cause) | sales | **built**: publishes `action-plans` (C-043), draft actions with checks, `BE_ACTION_PLANS` |
 | Menu engineering | `engines/menu_engineering` | metrics | sales | **built**: publishes `menu-engineering` (C-044), classes per branch and network, `BE_MENU_ENGINEERING` |
 | Weekly summary | `engines/weekly_summary` | alerts (+ root cause, action plans, forecast screen, menu) | sales | **built**: publishes `weekly-summaries` (C-045), only from delivered results, `BE_WEEKLY_SUMMARY` |
+| Occasion plans | `engines/occasion_plans` | metrics (+ forecast screen) | sales | **built**: `occasion-plans` (C-046), Ramadan/Eid/Saudi planning notes, `BE_OCCASION_PLANS` |
+| Peak hours | `engines/peak_hours` | metrics | sales | **built**: `peak-hours` (C-047), busy hours and staffing suggestion, `BE_PEAK_HOURS` |
+| Supplier prices | `engines/supplier_prices` | none | suppliers | **built**: `supplier-prices` (C-048), same item across suppliers and time, `BE_SUPPLIER_PRICES` |
+| Reconciliation | `engines/reconciliation` | metrics | sales, erp_sales | **built**: `reconciliation` (C-049), POS vs ERP per day with hypotheses, `BE_RECONCILIATION` |
+| Price elasticity | `engines/price_elasticity` | metrics | sales | **built**: `price-elasticity` (C-050), estimate and Expected Impact only where supported, `BE_PRICE_ELASTICITY` |
+| Strategic assessment | `engines/strategic_assessment` | alerts (+ the results above) | sales | **built**: `strategic-assessments` (C-051), only from delivered results, `BE_STRATEGIC_ASSESSMENT` |
 | Root cause | `engines/root_cause` | alerts (+ forecast) | sales | **built**: publishes `root-causes` (C-042), drivers per alert as hypotheses with evidence, `BE_ROOT_CAUSE` |
 | Inventory | `engines/inventory` | forecast (+ recipe_bom) | inventory | planned |
 | Recipe / BOM | `engines/recipe_bom` | forecast (+ supplier_prices) | bom | planned |
