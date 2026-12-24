@@ -43,7 +43,7 @@ class Scripted:
 
     def complete(self, system, messages, tools, time_limit=None):
         results = [m for m in messages if m["role"] == "tool"]
-        question = next(m["content"] for m in messages if m["role"] == "user")
+        question = [m["content"] for m in messages if m["role"] == "user"][-1]  # the first may be reference data
         if not results:
             name = "get_kpis" if "sales" in question else "get_insights"
             args = {"period": "last_month", "branch_id": "3"} if name == "get_kpis" else {"branch_id": "8"}

@@ -247,7 +247,10 @@ def orchestrate(agent: Agent, turn: Turn, system: str, route: Route) -> ChatResp
             for s in sections
         ]
         data = json.dumps(findings, ensure_ascii=False)
-        messages = [{"role": "user", "content": f"{turn.req.message}\n\nFindings:\n{data}"}]
+        messages = [
+            *turn.context.reference_message(),
+            {"role": "user", "content": f"{turn.req.message}\n\nFindings:\n{data}"},
+        ]
         prompt = f"{system}\n\n{SYNTHESIS_PROMPT[lang]}"
         _, reply = agent.ask(turn, agent.llm, prompt, messages, [], turn.budget, "synthesis")
         if reply is not None and reply.text.strip():
