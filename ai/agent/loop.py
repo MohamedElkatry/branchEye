@@ -593,7 +593,7 @@ class Agent:
         """The bounded tool loop: (None, the model's text), or (why there is none, "")."""
         gateway = self.gateway(turn, allowed)
         tools = gateway.available_tools()
-        messages = [*turn.history, {"role": "user", "content": question}]
+        messages = [*turn.context.reference_message(), *turn.history, {"role": "user", "content": question}]
         if first is not None:
             messages.append({"role": "assistant", "content": "", "tool_calls": [first.model_dump()]})
             messages.append(self._tool_message(turn, work, gateway, first, 0, budget, max_calls, role))
