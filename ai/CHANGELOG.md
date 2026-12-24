@@ -407,6 +407,10 @@ Each finding was reproduced by a test in `tests/test_hardening_code_review.py` t
   tokens); the heads-up line covers an event that starts today; a draft's item must be named by the user; a forecast
   without a branch summary is not "short history"; an unreadable 200 from the model is retried; no tool call starts after
   the turn has answered; `make assistant-model` is separate from `make assistant-benchmark`.
+- Prompt-injection pass (`tests/test_prompt_injection.py`, en/ar): branch names and cities (written by the tenant) left
+  the system prompt; they reach the model as a data message before the conversation (`TurnContext.reference_message()`),
+  and the system prompt keeps only ids, dates, the role and the checked page. Every other text from .NET (names, reasons,
+  root-cause and action-plan texts, notes, error bodies) was already tool-result data or reduced to fixed codes.
 - Review confirmations (`tests/test_review_confirmations.py`): a .NET error body never reaches the model, the page
   context is scope-checked and passed as JSON data, `get_forecast` allows at most 14 days. All three were already fixed here.
 - Tools with no producer stay hidden (now also in `AgentConfig()`'s default; `BE_ASSISTANT_TOOLS=all` shows them), and a
