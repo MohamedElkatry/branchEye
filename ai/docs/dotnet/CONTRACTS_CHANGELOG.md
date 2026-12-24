@@ -254,3 +254,19 @@ branches took over 90 minutes; the guide said "allow up to 10 minutes").
 
 Run state lives in the container's memory: after a restart, or for a run of another tenant, `GET` answers `404`;
 start the run again. The service token must stay valid for the whole run. Guide: `DOTNET_INTEGRATION.md` §7.
+
+---
+
+## C-025: run outcome `no_forecast` (24 Dec 2026, branch `fix/pre-launch-2`, not merged)
+
+**New value of the run report's `outcome` (C-001); pending .NET confirmation.** `no_forecast`: nothing failed, but
+the forecast engine ran (the tenant has sales and its dependencies completed) and produced **no forecast point**,
+because no branch has enough recent history; the forecast engine's `status` is `skipped` with that reason in
+`warnings.forecast`. Before, this run said `completed`, so a tenant with sales and no forecast raised no alert.
+Precedence: `failed` (gate blocked, or nothing completed) and `partial` (a failure or an undelivered result) win
+over `no_forecast`; `no_forecast` wins over `nothing_to_do` (C-010). Not reported when the forecast was not asked
+for (`engines` without it) or could not run (no sales capability).
+
+**.NET:** treat it like any outcome other than `completed`: log it and alert (DOTNET_INTEGRATION.md §7); show the
+tenant admin that the forecast starts once each branch has enough history. Map `outcome` to a string and accept
+unknown values.

@@ -19,6 +19,10 @@ The rest of the launch fix list, one commit each; contract changes in `docs/dotn
   `internal_error`). A second run of a tenant that is queued or running is refused with `409`; a run of another
   tenant, or one this container does not know (restart), is `404`. `DOTNET_INTEGRATION.md` §7 rewritten (192
   branches take over 90 minutes; it said 10). The container smoke test posts, then polls.
+- **Outcome `no_forecast` (C-025):** a run where nothing failed but the forecast engine ran and produced no point (no
+  branch with enough recent history) said `completed`; it now says `no_forecast` (failures still decide first, and
+  it wins over `nothing_to_do`). The orchestrator records which engines it really ran (`RunReport.ran`), so a
+  forecast skipped for missing data or not asked for changes nothing. The forecast engine is untouched.
 
 ## Engine 0.15.0, unreleased (branch `fix/pre-launch-hardening`, from `ai/main` b14d8d3; pull request for review, not merged)
 

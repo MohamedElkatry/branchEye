@@ -420,7 +420,7 @@ Then poll `GET {AI}/internal/runs/{run_id}?tenant_id=<tenant>` (same `X-Internal
 |---|---|---|
 | `queued` | waiting for the run before it (one run at a time per AI container) | keep polling |
 | `running` | fetching the snapshot, running the engines, publishing the results | keep polling |
-| `finished` | done: `result` holds the run report: `tenant_id`, `run_id`, `snapshot_id`, engine `status` (completed / skipped / failed), `outcome` (completed / partial / failed, `CONTRACTS_CHANGELOG.md` C-001), `quality_errors`, `quality_warnings`, `quality_checks`, `warnings` | read the report |
+| `finished` | done: `result` holds the run report: `tenant_id`, `run_id`, `snapshot_id`, engine `status` (completed / skipped / failed), `outcome` (completed / partial / failed / no_forecast, `CONTRACTS_CHANGELOG.md` C-001, C-025), `quality_errors`, `quality_warnings`, `quality_checks`, `warnings` | read the report |
 | `failed` | the run could not complete: `error` = `{code, http_status, detail}`: `dotnet_error` (502: you refused the token or failed to answer), `tenant_mismatch` (409: your data named another tenant), `internal_error` (500: see our log for the run id) | alert us; retry the next night, or once now for `dotnet_error` |
 
 `404` means the container does not know the run: it was restarted (runs live in its memory) or the run is long
@@ -428,8 +428,8 @@ forgotten (the last 500 ended runs are kept). Start the run again. A `404` also 
 tenant. The `run_id` is the one in every result the run publishes (`run.run_id`).
 
 Please:
-- log the final state and **alert us if `outcome` is not `completed`** (an engine failed, or the quality gate blocked
-  the run) **or the run `failed`**;
+- log the final state and **alert us if `outcome` is not `completed`** (an engine failed, the quality gate blocked
+  the run, or a tenant with sales got no forecast: `no_forecast`) **or the run `failed`**;
 - show `quality_warnings` to tenant admins (e.g. "SUP03 lead time differs from the supplier master");
 - give the run time: poll for up to **3 hours** before treating it as lost (192 branches took over 90 minutes),
   and issue a `service_token` that stays valid for that long (the run reads your data at its start and publishes

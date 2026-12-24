@@ -235,3 +235,62 @@ def test_only_the_last_finished_runs_are_remembered():
         q.submit(f"t{i}", f"r{i}", lambda r: {})
     q._executor.shutdown(wait=True)
     assert [q.get(f"r{i}") is None for i in range(4)] == [True, True, False, False]
+
+
+# ---------------------------------------------------------------- 4. a tenant with sales and no forecast point (C-025)
+def test_a_tenant_whose_branches_are_all_too_young_gets_no_forecast_not_completed():
+    """The forecast engine skips itself when no branch can be forecast, and a skip counted as fine: the run said
+    "completed" while the tenant got no forecast at all, so .NET had nothing to alert on."""
+    from connect.orchestrator import Orchestrator
+    from engines.forecast.engine import ForecastEngine
+    from engines.metrics.engine import MetricsEngine
+    from eval.runtime_scale import synthetic_snapshot
+
+    report = Orchestrator([MetricsEngine(), ForecastEngine()]).run(synthetic_snapshot(branches=2, days=8))
+    assert report.status == {"metrics": "completed", "forecast": "skipped"}
+    assert report.outcome == "no_forecast" and not report.nothing_to_do
+
+
+def _engine(name: str, status: str, requires: tuple[str, ...] = ("sales",)):
+    from engines.base import Engine, EngineOutput
+
+    class E(Engine):
+        def run(self, ctx):  # type: ignore[no-untyped-def]
+            if status == "raise":
+                raise RuntimeError("boom")
+            return EngineOutput(status=status)  # type: ignore[arg-type]
+
+    E.name, E.requires = name, requires
+    return E()
+
+
+@pytest.mark.parametrize(
+    ("engines", "outcome"),
+    [
+        ([("forecast", "skipped", ("appointments",))], "completed"),  # not run: the tenant has no such data
+        ([("metrics", "completed", ("sales",))], "completed"),  # forecast not asked for
+        ([("forecast", "skipped", ("sales",)), ("metrics", "raise", ("sales",))], "failed"),  # a failure decides
+        ([("forecast", "skipped", ("sales",)), ("x", "completed", ("sales",)), ("y", "raise", ("sales",))], "partial"),
+        ([("forecast", "skipped", ("sales",))], "no_forecast"),
+    ],
+)
+def test_no_forecast_only_when_the_forecast_ran_and_nothing_failed(engines, outcome):
+    from connect.orchestrator import Orchestrator
+    from eval.runtime_scale import synthetic_snapshot
+
+    report = Orchestrator([_engine(*e) for e in engines]).run(synthetic_snapshot(branches=1, days=8))
+    assert report.outcome == outcome
+    assert not report.nothing_to_do or outcome == "completed"  # never "nothing to do" when the forecast is missing
+
+
+def test_the_api_reports_no_forecast_even_with_the_nothing_to_do_flag(service_api, monkeypatch, tmp_path):
+    import app.main as service
+    from app.settings import Settings, get_settings
+    from tests.runs_helper import run_and_wait
+
+    monkeypatch.setattr(service, "all_engines", lambda: [_engine("forecast", "skipped")])
+    service.app.dependency_overrides[get_settings] = lambda: Settings(
+        cache_dir=str(tmp_path), outcome_nothing_to_do=True
+    )
+    _, state = run_and_wait(service_api, KEY, {"tenant_id": "demo-coffee-chain", "publish": False})
+    assert state["result"]["outcome"] == "no_forecast"

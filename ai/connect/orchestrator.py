@@ -27,6 +27,7 @@ from data.snapshot import Snapshot
 from engines.base import Engine, EngineOutput, RunContext
 
 log = logging.getLogger("brancheye.orchestrator")
+FORECAST = "forecast"  # the engine whose empty result is its own outcome (C-025)
 
 
 @dataclass
@@ -39,16 +40,24 @@ class RunReport:
     outputs: dict[str, EngineOutput] = field(default_factory=dict)
     quality_blocked: bool = False  # the data quality gate failed, so no engine ran
     unpublished: dict[str, str] = field(default_factory=dict)  # engine -> why its result never reached .NET
+    ran: set[str] = field(default_factory=set)  # engines whose run() was called (not skipped by the orchestrator)
 
     @property
-    def outcome(self) -> Literal["completed", "partial", "failed"]:
-        """completed: no engine failed and every result was delivered. partial: an engine failed or a result was not
-        delivered, and some completed. failed: gate blocked or none completed."""
+    def no_forecast(self) -> bool:
+        """The forecast engine ran (the tenant has sales and its dependencies completed) and published no point: it
+        skipped itself because no branch has enough recent history (C-025). Never true when it was not asked for."""
+        return FORECAST in self.ran and self.status.get(FORECAST) == "skipped"
+
+    @property
+    def outcome(self) -> Literal["completed", "partial", "failed", "no_forecast"]:
+        """completed: no engine failed, every result was delivered and a tenant with sales got its forecast.
+        partial: an engine failed or a result was not delivered, and some completed. failed: gate blocked or none
+        completed. no_forecast: nothing failed, but the forecast engine ran and produced no point (C-025)."""
         statuses = self.status.values()
         if self.quality_blocked:
             return "failed"
         if "failed" not in statuses and not self.unpublished:
-            return "completed"
+            return "no_forecast" if self.no_forecast else "completed"
         return "partial" if "completed" in statuses else "failed"
 
     @property
@@ -56,7 +65,8 @@ class RunReport:
         """No engine failed and none completed (every one skipped, e.g. no sales capability). Published as the
         outcome `nothing_to_do` only with BE_OUTCOME_NOTHING_TO_DO, until .NET confirms it (C-010, D-P4)."""
         statuses = set(self.status.values())
-        return not self.quality_blocked and bool(statuses) and not statuses & {"failed", "completed"}
+        quiet = not self.quality_blocked and bool(statuses) and not statuses & {"failed", "completed"}
+        return quiet and not self.no_forecast  # a tenant with sales and no forecast is news, not "nothing to do"
 
 
 PUBLISH_BACKOFF_S = (1.0, 2.0, 4.0)  # waits before each retry of a result that got no answer or a 5xx
@@ -153,6 +163,7 @@ class Orchestrator:
                 )
                 out = EngineOutput(status="skipped", warnings=why)
             else:
+                report.ran.add(name)
                 try:
                     out = engine.run(ctx)
                 except Exception as exc:  # one engine failing must not stop the rest
