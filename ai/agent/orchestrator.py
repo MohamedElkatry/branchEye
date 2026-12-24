@@ -155,6 +155,10 @@ def _specialist(agent: Agent, turn: Turn, system: str, route: Route, domain: str
                 section.used.append(checked)
             if section.findings:
                 section.status, section.reason = "ok", ""
+                text = "\n".join(v.text for v in section.used)
+                turn.checked.parts.append(
+                    (TITLES[domain][lang], Verification(text, [e for v in section.used for e in v.used]))
+                )
                 break
             section.reason = "unverified"
             question = turn.req.message + RETRY[lang]

@@ -44,6 +44,8 @@ from engines.registry import all_engines
 app = FastAPI(title="Branch Eye AI service", version="0.1.0")
 RUNS = RunQueue()  # this process's runs, one at a time (app/runs.py)
 log = logging.getLogger(__name__)
+# The stream's own wall, after the turn's deadline (which already answers with what is checked): a second guard only
+STREAM_GRACE_S = 5.0
 
 
 def require_internal_key(
@@ -210,7 +212,13 @@ def chat_stream(req: ChatRequest, settings: Settings = Depends(get_settings)) ->
     /internal/chat would return. The text is never streamed as it is written: no number leaves before it is checked."""
     tenant = _chat_tenant(req)
     return StreamingResponse(
-        events(lambda progress: _answer(req, tenant, settings, progress)),
+        events(
+            lambda progress: _answer(req, tenant, settings, progress),
+            give_up_s=settings.assistant_deadline_s + STREAM_GRACE_S,
+            late=lambda: ChatResponse(
+                conversation_id=req.conversation_id, text=FALLBACK_TEXT["deadline"][req.user.language]
+            ),
+        ),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
