@@ -450,3 +450,100 @@ class AlertsResult(Contract):
     summary: AlertsSummary
     impact_label: str = "estimate"  # every impact_estimate is an estimate: show it labelled as one
     data_origin: str = "unknown"
+
+
+# ---------------------------------------------------------------- C-041: the Forecast screen
+FORECAST_SCREEN_CONTRACT_VERSIONS = ("forecast_screen.v1",)
+ACCURACY_CARD_STATUSES = ("available", "collecting", "off")
+ORDERS_STATUSES = ("available", "hidden")
+SCREEN_SCOPES = ("branch", "network")
+# what is known about a forecast day, for the screen's Occasion column (label keys forecast.tag.<code>). No Ramadan or
+# Eid tag on purpose (launch scope, 24 Dec 2026): the forecast's own calendar handling is unchanged.
+DAY_TAGS = ("peak", "quiet", "weekend", "payday", "declared_closed", "suspected_closure")
+PLANNING_NOTE_KINDS = (
+    "peak_day", "quiet_day", "week_up", "week_down", "declared_closure", "suspected_closure",
+    "payday",
+)  # fmt: skip
+FORECAST_SCREEN_CONTRACT_VERSION: Final = "forecast_screen.v1"
+
+ForecastScreenContractVersion = Annotated[str, *_open(FORECAST_SCREEN_CONTRACT_VERSIONS, "forecast screen version")]
+AccuracyCardStatus = Annotated[str, *_open(ACCURACY_CARD_STATUSES, "accuracy card status")]
+OrdersStatus = Annotated[str, *_open(ORDERS_STATUSES, "orders status")]
+ScreenScope = Annotated[str, *_open(SCREEN_SCOPES, "screen scope")]
+DayTag = Annotated[str, *_open(DAY_TAGS, "forecast day tag")]
+PlanningNoteKind = Annotated[str, *_open(PLANNING_NOTE_KINDS, "planning note kind")]
+
+
+class ForecastAccuracyCard(Contract):
+    """The screen's error card: the engine's live accuracy (C-005), never a backtest or demo figure. WAPE (percent)
+    of the published 1-7 day-ahead forecasts scored against actuals. `available` only once `scored_days` reaches
+    `min_scored_days`; `collecting` before that; `off` when live accuracy did not run (BE_FORECAST_ACCURACY)."""
+
+    status: AccuracyCardStatus
+    metric: str = "wape"  # the design's label says MAPE; the engine measures WAPE (label waits on Mohamed)
+    value: float | None = None  # percent, only when available
+    horizon_bucket: HorizonBucket = "1-7"
+    scored_days: int = Field(default=0, ge=0)  # branch-days scored for this scope
+    min_scored_days: int = Field(default=28, ge=1)
+    read_days: int | None = None  # forecasts issued in the last N days are scored (C-006 issued_from)
+    as_of: date | None = None  # the last day whose actuals were used
+    message_key: str  # forecast.accuracy.<status>
+
+
+class ForecastScreenDay(Contract):
+    date: Day
+    net_sales: float  # the forecast point (a branch) or the sum of the branches' points (the network)
+    lower: float | None = None  # a branch's prediction interval, as published; never summed for the network
+    upper: float | None = None
+    interval_level: float | None = Field(default=None, gt=0, lt=1)
+    orders: float | None = None  # null when the orders target is not published (orders_status hidden)
+    day_status: DayStatus | None = None  # a branch's, as published (C-015)
+    tags: list[DayTag] = []
+
+
+class PlanningNote(Contract):
+    """One planning note in plain words: the text is `text_key` filled with `params` (connect/i18n.py). Every number
+    in params is a forecast point, a sum of them, or a comparison with the snapshot's actuals."""
+
+    kind: PlanningNoteKind
+    title_key: str  # forecast.note.title.<kind>
+    text_key: str  # forecast.note.<kind>
+    params: dict[str, Any] = {}
+    dates: list[Day] = []
+
+
+class ForecastScreenScope(Contract):
+    scope: ScreenScope
+    branch_id: str | None = None  # null for the network
+    branches_included: list[str]
+    branches_missing: list[str] = []  # forecast excluded: the network total leaves them out
+    data_until: Day | None = None  # the last day the forecast learned from (the latest of the included branches)
+    first_day: Day | None = None  # the screen's "tomorrow": the first forecast day
+    first_day_net_sales: float | None = None
+    first_day_orders: float | None = None
+    vs_last_7_day_avg_pct: float | None = None  # first day vs the daily average of the last 7 final actual days
+    next_7_net_sales: float | None = None
+    # the next 7 days' sales per trading day (forecast days not declared or suspected closed) vs the last 7 final
+    # trading days' average: a branch closed one weekday is compared like with like
+    vs_prior_7_pct: float | None = None
+    accuracy: ForecastAccuracyCard
+    days: list[ForecastScreenDay] = []
+    notes: list[PlanningNote] = []
+
+
+class ForecastScreenResult(Contract):
+    """POST /ai/results/forecast-screen (C-041). Built only from this run's served forecast (and the snapshot's
+    actuals for the two comparisons): computes nothing new about the future. Replace the previous document."""
+
+    contract_version: ForecastScreenContractVersion = FORECAST_SCREEN_CONTRACT_VERSION
+    run: EngineRun
+    forecast_run_id: str  # the forecasts result these numbers come from
+    currency: str
+    as_of: date  # the snapshot's last business day
+    horizon_days: int = Field(ge=1, le=28)
+    orders_status: OrdersStatus
+    scopes: list[ForecastScreenScope]
+    metric_source: str = "ai_working"  # the comparisons use AI working actuals, not the official KPIs
+    data_origin: str = "unknown"
+    production_validated: bool = False
+    validation_label: str | None = None

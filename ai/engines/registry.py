@@ -7,6 +7,7 @@ from engines.alerts.engine import AlertsEngine
 from engines.anomaly.engine import AnomalyEngine
 from engines.base import Engine
 from engines.forecast.engine import ForecastEngine
+from engines.forecast_screen.engine import ForecastScreenEngine
 from engines.inventory.engine import InventoryEngine
 from engines.labour.engine import LabourEngine
 from engines.metrics.engine import MetricsEngine
@@ -23,6 +24,7 @@ def all_engines() -> list[Engine]:
         MetricsEngine(),
         PatternsEngine(),
         ForecastEngine(),
+        ForecastScreenEngine(),
         SupplierPricesEngine(),
         ProductPerformanceEngine(),
         AnomalyEngine(),

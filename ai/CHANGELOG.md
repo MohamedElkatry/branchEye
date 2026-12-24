@@ -15,6 +15,12 @@ Review report: `docs/review/ENGINES_REPORT.md`; screen field map: `docs/handoff/
   `alert_thresholds`), else documented defaults (`threshold_source: default`). The anomaly engine no longer claims
   the `alerts` result kind (it never published one). Each alert also carries `category`, `title_key`,
   `calendar_context` (`ramadan` / `holiday`) and `provenance.data_sources`; the result lists `types_evaluated`.
+- **Forecast screen (`engines/forecast_screen`, C-041, on: `BE_FORECAST_SCREEN=0` switches it off).** Publishes one
+  `ForecastScreenResult` per run from the served forecast only: per branch and for the network, the first forecast
+  day's sales and orders, vs weekly average, next 7 days vs prior 7, the 14-day table with day status and tags (peak,
+  quiet, weekend, payday, declared closed, suspected closure), Planning Notes as i18n keys, and the error card from
+  the engine's live accuracy (WAPE 1-7 days; `collecting` below 28 scored days, `off` when live accuracy is off),
+  never the design's placeholder. No Ramadan or Eid notes or tags (launch scope).
 - **Product performance:** `product_decline` details gain `ramadan_shift` (the two 28-day windows differ by 25% or
   more in Ramadan days: the decline may be the season), `net_sales_now`, `net_sales_before`, `qty_before`.
 - **Quality gate:** a tenant setting dataset (`alert-thresholds`) is read into its contract's types and checked, but

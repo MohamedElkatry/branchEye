@@ -27,9 +27,25 @@ storage, users, workflow, UI); "Mohamed" = a product decision.
 | Audit & Change Log | none | missing by design | .NET |
 | AI Root-Cause Analysis + "Hypothesis to Verify" + "Possible contributing factors" | `RootCausesResult` (C-042), by `alert_id` | see engine 3 | |
 | Recommended Action Plan (checklist) | `ActionPlansResult` (C-043), by `alert_id` | see engine 4 | .NET: the checked state of each step |
-| Types "POS Sync" and "Reconciliation" | none in C-040 | POS vs ERP: engine 10 (C-049). POS sync gap: not built | .NET: sync logs (it owns POS sync) |
+| Types "POS Sync" and "Reconciliation" | none in C-040 | POS vs ERP: engine 10 (C-048). POS sync gap: not built | .NET: sync logs (it owns POS sync) |
 | Types "Inventory & Waste: stock below minimum" | none | missing | inventory engine (planned), .NET stock levels |
 
-## 2-12
+## 2. Forecast (`ForecastView.jsx`) -> `ForecastScreenResult` (C-041, `POST /ai/results/forecast-screen`)
+
+| Screen field | Result field | Status | Owner of what is missing |
+|---|---|---|---|
+| Branch filter (All branches / one) | `scopes[]` (`network` and one per branch) | built | .NET: branch names, scoping |
+| "Data up to 31 Oct 2026" | `as_of`; per scope `data_until` | built | |
+| Tomorrow's Sales + "vs weekly avg" | `first_day`, `first_day_net_sales`, `vs_last_7_day_avg_pct` | built | |
+| Tomorrow's Orders "Expected · all channels" | `first_day_orders` | built when the forecast publishes `orders` (BE_FORECAST_TARGETS), else `orders_status: hidden` | Mohamed: switch the orders target on |
+| Next 7 Days + "vs prior 7d" | `next_7_net_sales`, `vs_prior_7_pct` | built | |
+| Forecast Error (MAPE) "Last 28 days · high accuracy" | `accuracy` (WAPE, status, scored days) | built from live accuracy; `off` until BE_FORECAST_ACCURACY is on and .NET serves C-005/C-006 | Mohamed: the label (WAPE, not MAPE) and "high accuracy" wording; .NET: C-006 |
+| Actual vs Forecast chart | forecast line: `days[].net_sales`; actual line: none | forecast built | .NET: the actual line from official sales |
+| Planning Notes (title + text) | `notes[]` (`title_key`, `text_key`, `params`) | built: trend, busiest / quietest day, declared closures, suspected closures, payday | .NET: declared events and closures as data |
+| Planning Notes "Prep & Kitchen: +22% Wagyu patty", "Peak Staffing: +2 line cooks 8:30-11:30 PM" | none | not built: needs product-level forecast and hourly staffing | Peak Hours engine (8) for staffing; product forecast: not built |
+| Next 14 Days table: Day, Sales, Orders | `days[]` | built | |
+| Occasion ("Payday Week", "Weekend Peak", "Mid-week Peak") | `days[].tags` | built: payday, weekend, peak, quiet, closures. No Ramadan / Eid (launch scope) | |
+
+## 3-12
 
 Sections for the other screens are added with each engine (see `docs/review/ENGINES_REPORT.md`).

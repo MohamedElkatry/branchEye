@@ -169,6 +169,70 @@ MESSAGES: dict[str, dict[str, str]] = {
         "from {start} to {end}.",
         "ar": "دقة التوقع في الفرع {branch_id} انحرفت ({metric} {value} مقابل {threshold}) من {start} إلى {end}.",
     },
+    # forecast screen (engines/forecast_screen, C-041): planning notes, day tags, accuracy card
+    "forecast.note.title.week_up": {"en": "Busier week ahead", "ar": "أسبوع قادم أكثر ازدحامًا"},
+    "forecast.note.title.week_down": {"en": "Quieter week ahead", "ar": "أسبوع قادم أهدأ"},
+    "forecast.note.title.peak_day": {"en": "Busiest day", "ar": "أكثر الأيام ازدحامًا"},
+    "forecast.note.title.quiet_day": {"en": "Quietest day", "ar": "أهدأ الأيام"},
+    "forecast.note.title.declared_closure": {"en": "Declared closures", "ar": "أيام إغلاق معلنة"},
+    "forecast.note.title.suspected_closure": {"en": "Check opening days", "ar": "تحقق من أيام العمل"},
+    "forecast.note.title.payday": {"en": "Payday", "ar": "يوم صرف الرواتب"},
+    "forecast.note.week_up": {
+        "en": "The next 7 days are expected to bring {next_avg} {currency} a trading day, {pct}% more than the last "
+        "7 trading days ({last_avg} {currency}). Plan prep, stock and staff for the higher level.",
+        "ar": "يُتوقع أن تبلغ المبيعات في الأيام السبعة القادمة {next_avg} {currency} لكل يوم عمل، أي أكثر بنسبة {pct}% "
+        "من آخر 7 أيام عمل ({last_avg} {currency}). خطط للتحضير والمخزون والموظفين على هذا المستوى الأعلى.",
+    },
+    "forecast.note.week_down": {
+        "en": "The next 7 days are expected to bring {next_avg} {currency} a trading day, {pct}% less than the last "
+        "7 trading days ({last_avg} {currency}). Order and prep less to avoid waste.",
+        "ar": "يُتوقع أن تبلغ المبيعات في الأيام السبعة القادمة {next_avg} {currency} لكل يوم عمل، أي أقل بنسبة {pct}% "
+        "من آخر 7 أيام عمل ({last_avg} {currency}). قلل الطلبات والتحضير لتجنب الهدر.",
+    },
+    "forecast.note.peak_day": {
+        "en": "{date} is expected to be the busiest day: {net_sales} {currency}, {pct}% above the period's daily "
+        "average. Have prep and staff ready for it.",
+        "ar": "يُتوقع أن يكون {date} أكثر الأيام ازدحامًا: {net_sales} {currency}، أعلى بنسبة {pct}% من متوسط "
+        "الفترة اليومي. جهّز التحضير والموظفين له.",
+    },
+    "forecast.note.quiet_day": {
+        "en": "{date} is expected to be the quietest day: {net_sales} {currency}, {pct}% below the period's daily "
+        "average. A good day for lighter prep or staff time off.",
+        "ar": "يُتوقع أن يكون {date} أهدأ الأيام: {net_sales} {currency}، أقل بنسبة {pct}% من متوسط الفترة "
+        "اليومي. مناسب لتحضير أخف أو لإجازات الموظفين.",
+    },
+    "forecast.note.declared_closure": {
+        "en": "The branch is declared closed on {count} day(s): {days}. No sales are expected then.",
+        "ar": "الفرع مغلق بإعلان في {count} يوم/أيام: {days}. لا يُتوقع بيع خلالها.",
+    },
+    "forecast.note.suspected_closure": {
+        "en": "{days}: this weekday has had no sales in most recent weeks, but it is not declared closed. Confirm "
+        "the opening days so the forecast for it can be trusted.",
+        "ar": "{days}: لم تُسجَّل مبيعات في يوم الأسبوع هذا في معظم الأسابيع الأخيرة، لكنه غير معلن كيوم إغلاق. "
+        "أكّد أيام العمل ليكون التوقع لهذا اليوم موثوقًا.",
+    },
+    "forecast.note.payday": {
+        "en": "Payday falls on {days}. Sales often rise around it: check the forecast for those days.",
+        "ar": "يوافق صرف الرواتب {days}. غالبًا ما ترتفع المبيعات حوله: راجع التوقع لتلك الأيام.",
+    },
+    "forecast.tag.peak": {"en": "Peak", "ar": "ذروة"},
+    "forecast.tag.quiet": {"en": "Quiet", "ar": "هادئ"},
+    "forecast.tag.weekend": {"en": "Weekend", "ar": "عطلة نهاية الأسبوع"},
+    "forecast.tag.payday": {"en": "Payday", "ar": "صرف الرواتب"},
+    "forecast.tag.declared_closed": {"en": "Closed", "ar": "مغلق"},
+    "forecast.tag.suspected_closure": {"en": "Usually closed?", "ar": "مغلق عادةً؟"},
+    "forecast.accuracy.available": {
+        "en": "Error of the 1-7 day forecasts against actual sales ({scored_days} days scored).",
+        "ar": "خطأ توقعات الأيام 1-7 مقارنة بالمبيعات الفعلية ({scored_days} يومًا محسوبًا).",
+    },
+    "forecast.accuracy.collecting": {
+        "en": "Collecting live accuracy: {scored_days} of {min_scored_days} days scored so far.",
+        "ar": "جارٍ جمع الدقة الفعلية: تم حساب {scored_days} من {min_scored_days} يومًا حتى الآن.",
+    },
+    "forecast.accuracy.off": {
+        "en": "Live accuracy is not measured yet.",
+        "ar": "لم تُقَس الدقة الفعلية بعد.",
+    },
 }
 
 

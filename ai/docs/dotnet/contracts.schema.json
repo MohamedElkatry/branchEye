@@ -5902,6 +5902,1238 @@
       "title": "AlertsSummary",
       "type": "object"
     },
+    "ForecastScreenResult": {
+      "$defs": {
+        "EngineRun": {
+          "additionalProperties": false,
+          "properties": {
+            "run_id": {
+              "title": "Run Id",
+              "type": "string"
+            },
+            "tenant_id": {
+              "title": "Tenant Id",
+              "type": "string"
+            },
+            "engine_name": {
+              "title": "Engine Name",
+              "type": "string"
+            },
+            "engine_version": {
+              "title": "Engine Version",
+              "type": "string"
+            },
+            "input_snapshot_id": {
+              "title": "Input Snapshot Id",
+              "type": "string"
+            },
+            "period": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Period"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "status": {
+              "default": "completed",
+              "description": "run status. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Status",
+              "type": "string",
+              "x-known-values": [
+                "completed",
+                "skipped",
+                "failed"
+              ]
+            },
+            "warnings": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "title": "Warnings",
+              "type": "array"
+            },
+            "created_at": {
+              "format": "date-time",
+              "title": "Created At",
+              "type": "string"
+            }
+          },
+          "required": [
+            "run_id",
+            "tenant_id",
+            "engine_name",
+            "engine_version",
+            "input_snapshot_id"
+          ],
+          "title": "EngineRun",
+          "type": "object"
+        },
+        "ForecastAccuracyCard": {
+          "additionalProperties": false,
+          "description": "The screen's error card: the engine's live accuracy (C-005), never a backtest or demo figure. WAPE (percent)\nof the published 1-7 day-ahead forecasts scored against actuals. `available` only once `scored_days` reaches\n`min_scored_days`; `collecting` before that; `off` when live accuracy did not run (BE_FORECAST_ACCURACY).",
+          "properties": {
+            "status": {
+              "description": "accuracy card status. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Status",
+              "type": "string",
+              "x-known-values": [
+                "available",
+                "collecting",
+                "off"
+              ]
+            },
+            "metric": {
+              "default": "wape",
+              "title": "Metric",
+              "type": "string"
+            },
+            "value": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Value"
+            },
+            "horizon_bucket": {
+              "default": "1-7",
+              "description": "horizon bucket. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Horizon Bucket",
+              "type": "string",
+              "x-known-values": [
+                "all",
+                "1-7",
+                "8-14"
+              ]
+            },
+            "scored_days": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Scored Days",
+              "type": "integer"
+            },
+            "min_scored_days": {
+              "default": 28,
+              "minimum": 1,
+              "title": "Min Scored Days",
+              "type": "integer"
+            },
+            "read_days": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Read Days"
+            },
+            "as_of": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "As Of"
+            },
+            "message_key": {
+              "title": "Message Key",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "message_key"
+          ],
+          "title": "ForecastAccuracyCard",
+          "type": "object"
+        },
+        "ForecastScreenDay": {
+          "additionalProperties": false,
+          "properties": {
+            "date": {
+              "format": "date",
+              "title": "Date",
+              "type": "string"
+            },
+            "net_sales": {
+              "title": "Net Sales",
+              "type": "number"
+            },
+            "lower": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Lower"
+            },
+            "upper": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Upper"
+            },
+            "interval_level": {
+              "anyOf": [
+                {
+                  "exclusiveMaximum": 1,
+                  "exclusiveMinimum": 0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Interval Level"
+            },
+            "orders": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Orders"
+            },
+            "day_status": {
+              "anyOf": [
+                {
+                  "description": "forecast day status. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+                  "type": "string",
+                  "x-known-values": [
+                    "declared_closed",
+                    "suspected_closure",
+                    "expected_open",
+                    "schedule_unknown"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Day Status"
+            },
+            "tags": {
+              "default": [],
+              "items": {
+                "description": "forecast day tag. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+                "type": "string",
+                "x-known-values": [
+                  "peak",
+                  "quiet",
+                  "weekend",
+                  "payday",
+                  "declared_closed",
+                  "suspected_closure"
+                ]
+              },
+              "title": "Tags",
+              "type": "array"
+            }
+          },
+          "required": [
+            "date",
+            "net_sales"
+          ],
+          "title": "ForecastScreenDay",
+          "type": "object"
+        },
+        "ForecastScreenScope": {
+          "additionalProperties": false,
+          "properties": {
+            "scope": {
+              "description": "screen scope. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Scope",
+              "type": "string",
+              "x-known-values": [
+                "branch",
+                "network"
+              ]
+            },
+            "branch_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Branch Id"
+            },
+            "branches_included": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Branches Included",
+              "type": "array"
+            },
+            "branches_missing": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "title": "Branches Missing",
+              "type": "array"
+            },
+            "data_until": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Data Until"
+            },
+            "first_day": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "First Day"
+            },
+            "first_day_net_sales": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "First Day Net Sales"
+            },
+            "first_day_orders": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "First Day Orders"
+            },
+            "vs_last_7_day_avg_pct": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Vs Last 7 Day Avg Pct"
+            },
+            "next_7_net_sales": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Next 7 Net Sales"
+            },
+            "vs_prior_7_pct": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Vs Prior 7 Pct"
+            },
+            "accuracy": {
+              "$ref": "#/$defs/ForecastAccuracyCard"
+            },
+            "days": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/ForecastScreenDay"
+              },
+              "title": "Days",
+              "type": "array"
+            },
+            "notes": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/PlanningNote"
+              },
+              "title": "Notes",
+              "type": "array"
+            }
+          },
+          "required": [
+            "scope",
+            "branches_included",
+            "accuracy"
+          ],
+          "title": "ForecastScreenScope",
+          "type": "object"
+        },
+        "Period": {
+          "additionalProperties": false,
+          "properties": {
+            "start": {
+              "format": "date",
+              "title": "Start",
+              "type": "string"
+            },
+            "end": {
+              "format": "date",
+              "title": "End",
+              "type": "string"
+            }
+          },
+          "required": [
+            "start",
+            "end"
+          ],
+          "title": "Period",
+          "type": "object"
+        },
+        "PlanningNote": {
+          "additionalProperties": false,
+          "description": "One planning note in plain words: the text is `text_key` filled with `params` (connect/i18n.py). Every number\nin params is a forecast point, a sum of them, or a comparison with the snapshot's actuals.",
+          "properties": {
+            "kind": {
+              "description": "planning note kind. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Kind",
+              "type": "string",
+              "x-known-values": [
+                "peak_day",
+                "quiet_day",
+                "week_up",
+                "week_down",
+                "declared_closure",
+                "suspected_closure",
+                "payday"
+              ]
+            },
+            "title_key": {
+              "title": "Title Key",
+              "type": "string"
+            },
+            "text_key": {
+              "title": "Text Key",
+              "type": "string"
+            },
+            "params": {
+              "additionalProperties": true,
+              "default": {},
+              "title": "Params",
+              "type": "object"
+            },
+            "dates": {
+              "default": [],
+              "items": {
+                "format": "date",
+                "type": "string"
+              },
+              "title": "Dates",
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "title_key",
+            "text_key"
+          ],
+          "title": "PlanningNote",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "description": "POST /ai/results/forecast-screen (C-041). Built only from this run's served forecast (and the snapshot's\nactuals for the two comparisons): computes nothing new about the future. Replace the previous document.",
+      "properties": {
+        "contract_version": {
+          "default": "forecast_screen.v1",
+          "description": "forecast screen version. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+          "title": "Contract Version",
+          "type": "string",
+          "x-known-values": [
+            "forecast_screen.v1"
+          ]
+        },
+        "run": {
+          "$ref": "#/$defs/EngineRun"
+        },
+        "forecast_run_id": {
+          "title": "Forecast Run Id",
+          "type": "string"
+        },
+        "currency": {
+          "title": "Currency",
+          "type": "string"
+        },
+        "as_of": {
+          "format": "date",
+          "title": "As Of",
+          "type": "string"
+        },
+        "horizon_days": {
+          "maximum": 28,
+          "minimum": 1,
+          "title": "Horizon Days",
+          "type": "integer"
+        },
+        "orders_status": {
+          "description": "orders status. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+          "title": "Orders Status",
+          "type": "string",
+          "x-known-values": [
+            "available",
+            "hidden"
+          ]
+        },
+        "scopes": {
+          "items": {
+            "$ref": "#/$defs/ForecastScreenScope"
+          },
+          "title": "Scopes",
+          "type": "array"
+        },
+        "metric_source": {
+          "default": "ai_working",
+          "title": "Metric Source",
+          "type": "string"
+        },
+        "data_origin": {
+          "default": "unknown",
+          "title": "Data Origin",
+          "type": "string"
+        },
+        "production_validated": {
+          "default": false,
+          "title": "Production Validated",
+          "type": "boolean"
+        },
+        "validation_label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Validation Label"
+        }
+      },
+      "required": [
+        "run",
+        "forecast_run_id",
+        "currency",
+        "as_of",
+        "horizon_days",
+        "orders_status",
+        "scopes"
+      ],
+      "title": "ForecastScreenResult",
+      "type": "object"
+    },
+    "ForecastScreenScope": {
+      "$defs": {
+        "ForecastAccuracyCard": {
+          "additionalProperties": false,
+          "description": "The screen's error card: the engine's live accuracy (C-005), never a backtest or demo figure. WAPE (percent)\nof the published 1-7 day-ahead forecasts scored against actuals. `available` only once `scored_days` reaches\n`min_scored_days`; `collecting` before that; `off` when live accuracy did not run (BE_FORECAST_ACCURACY).",
+          "properties": {
+            "status": {
+              "description": "accuracy card status. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Status",
+              "type": "string",
+              "x-known-values": [
+                "available",
+                "collecting",
+                "off"
+              ]
+            },
+            "metric": {
+              "default": "wape",
+              "title": "Metric",
+              "type": "string"
+            },
+            "value": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Value"
+            },
+            "horizon_bucket": {
+              "default": "1-7",
+              "description": "horizon bucket. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Horizon Bucket",
+              "type": "string",
+              "x-known-values": [
+                "all",
+                "1-7",
+                "8-14"
+              ]
+            },
+            "scored_days": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Scored Days",
+              "type": "integer"
+            },
+            "min_scored_days": {
+              "default": 28,
+              "minimum": 1,
+              "title": "Min Scored Days",
+              "type": "integer"
+            },
+            "read_days": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Read Days"
+            },
+            "as_of": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "As Of"
+            },
+            "message_key": {
+              "title": "Message Key",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "message_key"
+          ],
+          "title": "ForecastAccuracyCard",
+          "type": "object"
+        },
+        "ForecastScreenDay": {
+          "additionalProperties": false,
+          "properties": {
+            "date": {
+              "format": "date",
+              "title": "Date",
+              "type": "string"
+            },
+            "net_sales": {
+              "title": "Net Sales",
+              "type": "number"
+            },
+            "lower": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Lower"
+            },
+            "upper": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Upper"
+            },
+            "interval_level": {
+              "anyOf": [
+                {
+                  "exclusiveMaximum": 1,
+                  "exclusiveMinimum": 0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Interval Level"
+            },
+            "orders": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Orders"
+            },
+            "day_status": {
+              "anyOf": [
+                {
+                  "description": "forecast day status. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+                  "type": "string",
+                  "x-known-values": [
+                    "declared_closed",
+                    "suspected_closure",
+                    "expected_open",
+                    "schedule_unknown"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Day Status"
+            },
+            "tags": {
+              "default": [],
+              "items": {
+                "description": "forecast day tag. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+                "type": "string",
+                "x-known-values": [
+                  "peak",
+                  "quiet",
+                  "weekend",
+                  "payday",
+                  "declared_closed",
+                  "suspected_closure"
+                ]
+              },
+              "title": "Tags",
+              "type": "array"
+            }
+          },
+          "required": [
+            "date",
+            "net_sales"
+          ],
+          "title": "ForecastScreenDay",
+          "type": "object"
+        },
+        "PlanningNote": {
+          "additionalProperties": false,
+          "description": "One planning note in plain words: the text is `text_key` filled with `params` (connect/i18n.py). Every number\nin params is a forecast point, a sum of them, or a comparison with the snapshot's actuals.",
+          "properties": {
+            "kind": {
+              "description": "planning note kind. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Kind",
+              "type": "string",
+              "x-known-values": [
+                "peak_day",
+                "quiet_day",
+                "week_up",
+                "week_down",
+                "declared_closure",
+                "suspected_closure",
+                "payday"
+              ]
+            },
+            "title_key": {
+              "title": "Title Key",
+              "type": "string"
+            },
+            "text_key": {
+              "title": "Text Key",
+              "type": "string"
+            },
+            "params": {
+              "additionalProperties": true,
+              "default": {},
+              "title": "Params",
+              "type": "object"
+            },
+            "dates": {
+              "default": [],
+              "items": {
+                "format": "date",
+                "type": "string"
+              },
+              "title": "Dates",
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "title_key",
+            "text_key"
+          ],
+          "title": "PlanningNote",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "scope": {
+          "description": "screen scope. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+          "title": "Scope",
+          "type": "string",
+          "x-known-values": [
+            "branch",
+            "network"
+          ]
+        },
+        "branch_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Branch Id"
+        },
+        "branches_included": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Branches Included",
+          "type": "array"
+        },
+        "branches_missing": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Branches Missing",
+          "type": "array"
+        },
+        "data_until": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Data Until"
+        },
+        "first_day": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "First Day"
+        },
+        "first_day_net_sales": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "First Day Net Sales"
+        },
+        "first_day_orders": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "First Day Orders"
+        },
+        "vs_last_7_day_avg_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Vs Last 7 Day Avg Pct"
+        },
+        "next_7_net_sales": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Next 7 Net Sales"
+        },
+        "vs_prior_7_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Vs Prior 7 Pct"
+        },
+        "accuracy": {
+          "$ref": "#/$defs/ForecastAccuracyCard"
+        },
+        "days": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ForecastScreenDay"
+          },
+          "title": "Days",
+          "type": "array"
+        },
+        "notes": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/PlanningNote"
+          },
+          "title": "Notes",
+          "type": "array"
+        }
+      },
+      "required": [
+        "scope",
+        "branches_included",
+        "accuracy"
+      ],
+      "title": "ForecastScreenScope",
+      "type": "object"
+    },
+    "ForecastScreenDay": {
+      "additionalProperties": false,
+      "properties": {
+        "date": {
+          "format": "date",
+          "title": "Date",
+          "type": "string"
+        },
+        "net_sales": {
+          "title": "Net Sales",
+          "type": "number"
+        },
+        "lower": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Lower"
+        },
+        "upper": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Upper"
+        },
+        "interval_level": {
+          "anyOf": [
+            {
+              "exclusiveMaximum": 1,
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Interval Level"
+        },
+        "orders": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Orders"
+        },
+        "day_status": {
+          "anyOf": [
+            {
+              "description": "forecast day status. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "type": "string",
+              "x-known-values": [
+                "declared_closed",
+                "suspected_closure",
+                "expected_open",
+                "schedule_unknown"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Day Status"
+        },
+        "tags": {
+          "default": [],
+          "items": {
+            "description": "forecast day tag. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+            "type": "string",
+            "x-known-values": [
+              "peak",
+              "quiet",
+              "weekend",
+              "payday",
+              "declared_closed",
+              "suspected_closure"
+            ]
+          },
+          "title": "Tags",
+          "type": "array"
+        }
+      },
+      "required": [
+        "date",
+        "net_sales"
+      ],
+      "title": "ForecastScreenDay",
+      "type": "object"
+    },
+    "ForecastAccuracyCard": {
+      "additionalProperties": false,
+      "description": "The screen's error card: the engine's live accuracy (C-005), never a backtest or demo figure. WAPE (percent)\nof the published 1-7 day-ahead forecasts scored against actuals. `available` only once `scored_days` reaches\n`min_scored_days`; `collecting` before that; `off` when live accuracy did not run (BE_FORECAST_ACCURACY).",
+      "properties": {
+        "status": {
+          "description": "accuracy card status. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+          "title": "Status",
+          "type": "string",
+          "x-known-values": [
+            "available",
+            "collecting",
+            "off"
+          ]
+        },
+        "metric": {
+          "default": "wape",
+          "title": "Metric",
+          "type": "string"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Value"
+        },
+        "horizon_bucket": {
+          "default": "1-7",
+          "description": "horizon bucket. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+          "title": "Horizon Bucket",
+          "type": "string",
+          "x-known-values": [
+            "all",
+            "1-7",
+            "8-14"
+          ]
+        },
+        "scored_days": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Scored Days",
+          "type": "integer"
+        },
+        "min_scored_days": {
+          "default": 28,
+          "minimum": 1,
+          "title": "Min Scored Days",
+          "type": "integer"
+        },
+        "read_days": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Read Days"
+        },
+        "as_of": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "As Of"
+        },
+        "message_key": {
+          "title": "Message Key",
+          "type": "string"
+        }
+      },
+      "required": [
+        "status",
+        "message_key"
+      ],
+      "title": "ForecastAccuracyCard",
+      "type": "object"
+    },
+    "PlanningNote": {
+      "additionalProperties": false,
+      "description": "One planning note in plain words: the text is `text_key` filled with `params` (connect/i18n.py). Every number\nin params is a forecast point, a sum of them, or a comparison with the snapshot's actuals.",
+      "properties": {
+        "kind": {
+          "description": "planning note kind. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+          "title": "Kind",
+          "type": "string",
+          "x-known-values": [
+            "peak_day",
+            "quiet_day",
+            "week_up",
+            "week_down",
+            "declared_closure",
+            "suspected_closure",
+            "payday"
+          ]
+        },
+        "title_key": {
+          "title": "Title Key",
+          "type": "string"
+        },
+        "text_key": {
+          "title": "Text Key",
+          "type": "string"
+        },
+        "params": {
+          "additionalProperties": true,
+          "default": {},
+          "title": "Params",
+          "type": "object"
+        },
+        "dates": {
+          "default": [],
+          "items": {
+            "format": "date",
+            "type": "string"
+          },
+          "title": "Dates",
+          "type": "array"
+        }
+      },
+      "required": [
+        "kind",
+        "title_key",
+        "text_key"
+      ],
+      "title": "PlanningNote",
+      "type": "object"
+    },
     "Signal": {
       "$defs": {
         "Period": {

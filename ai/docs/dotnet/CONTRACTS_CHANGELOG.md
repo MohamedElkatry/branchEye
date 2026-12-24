@@ -272,3 +272,39 @@ The engines that emit the signals keep their own statistical bar (robust z ≥ 3
 rule's -30% and 15 points worse than the branch): a tenant threshold looser than that bar has no effect.
 **.NET must:** add the endpoint and the settings screen that writes it; accept and store `alerts`; serve the bell
 from `notify`. Mock: `demo-multi-pos` serves example thresholds.
+
+
+---
+
+## C-041 (proposed): Forecast screen result (24 Dec 2026, branch `feat/engines-launch`, not merged)
+
+**Pending .NET confirmation.** `POST /ai/results/forecast-screen`: `ForecastScreenResult` (`contract_version`
+`forecast_screen.v1`), one document per run, built only from that run's served forecast (`forecast_run_id`): it adds
+no new number about the future. Replace the previous document. Additive: the `forecasts` result is unchanged.
+
+- `scopes`: one per forecast branch (`scope: branch`) and one for the network (`scope: network`, `branch_id` null,
+  the sum of the branches only on days every branch has a point; `branches_missing` lists excluded branches).
+- Cards: `first_day` / `first_day_net_sales` / `first_day_orders` (the screen's "Tomorrow": the first forecast day; if
+  it is before today because the POS data lags, show the date), `vs_last_7_day_avg_pct` ("vs weekly avg": against
+  the daily average of the last 7 final actual days), `next_7_net_sales` (the next 7 calendar days' total), `vs_prior_7_pct` (sales per trading day: the next 7
+  days that are not declared or suspected closed, against the last 7 final trading days, so a branch closed one
+  weekday is compared like with like). The two comparisons use AI working actuals (`metric_source: ai_working`).
+- `accuracy` (the error card): `status` `available` | `collecting` | `off`; `value` only when `available` (WAPE in %,
+  of the published 1-7 day-ahead forecasts scored against actuals, the forecast engine's live accuracy C-005), with
+  `scored_days`, `min_scored_days` (28), `read_days`, `as_of`, `message_key`. An empty live score (nothing scored yet) is `collecting` with `scored_days: 0`. The network card is the
+  live accuracy's tenant row ("all"), which also scores branches excluded from today's network total. **The design's "MAPE 4.6%" is a
+  placeholder: show this value, or the collecting / off message, never a fixed number.** The design's label "MAPE"
+  should read "WAPE" (or "error"); the wording waits on Mohamed.
+- `days` (the 14-day table): `date`, `net_sales`, a branch's `lower` / `upper` / `interval_level` (never summed for
+  the network), `orders` (null when `orders_status` is `hidden`: hide the column), `day_status` (C-015) and `tags`
+  (the Occasion column, open set, label keys `forecast.tag.<code>`): `peak`, `quiet`, `weekend`, `payday`,
+  `declared_closed`, `suspected_closure`. No Ramadan or Eid tags (launch scope).
+- `notes` (Planning Notes): `kind`, `title_key`, `text_key`, `params`, `dates`; texts in `ai/connect/i18n.py`
+  (`forecast.note.*`): the week's trend, the busiest and quietest days, declared closures, weekdays that look closed
+  but are not declared, payday. Every number in a note is a forecast point, a sum of them or a comparison with actuals.
+- The Actual vs Forecast chart: actuals are .NET's (official sales); the forecast line is `days`.
+
+**.NET must:** accept and store `forecast-screen`; serve it to the Forecast screen branch-scoped (a user sees their
+branches' scopes, and the network scope only with access to every branch of it); send declared events (the
+`CustomEvent` of `docs/contracts/CALENDAR_CONTEXT.md`) and closures as data so notes can name them (until then only
+`day_status` and the payday rule are used); send the tenant's payday rule (C-008).
