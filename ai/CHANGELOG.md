@@ -48,6 +48,10 @@ The rest of the launch fix list, one commit each; contract changes in `docs/dotn
   the latest announcement of a month wins, point in time as before. Every row is checked (`python -m data.calendar
   check FILE`); a missing or invalid file makes `/internal/health` answer 503 and never feeds a forecast.
   `calendar_version` hashes it. Runbook: `docs/runbooks/MOON_SIGHTING.md`.
+- **`BE_FORECAST_CALENDAR` stays off (recommendation, not flipped):** re-measured on 0.15.1, dev windows only (public
+  benchmarks, not client accuracy): relative MASE Sandwich −0.31%, Recruit +0.35%; holiday weeks worse on both
+  (+0.44%, +0.62%; paired 95% intervals include 0). Fails §11.2 as in 0.8.0; neither dataset has Ramadan or Eid.
+  Proposal: decide per tenant on its own backtest once it has a Ramadan and both Eids. `docs/review/CALENDAR_DEFAULT.md`.
 
 ## Engine 0.15.0, unreleased (branch `fix/pre-launch-hardening`, from `ai/main` b14d8d3; pull request for review, not merged)
 
