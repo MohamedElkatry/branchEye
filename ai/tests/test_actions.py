@@ -188,7 +188,7 @@ def test_the_same_message_gives_the_same_key_and_anything_else_another():
         ("c", ASK, ARGS),
         ("other", ASK, ARGS),
         ("c", ASK + " today", ARGS),
-        ("c", ASK, {"branch_id": "3", "lines": [{"item_id": "OAT-1L", "qty": 20}]}),
+        ("c", ASK.replace("MILK-1L", "OAT-1L"), {"branch_id": "3", "lines": [{"item_id": "OAT-1L", "qty": 20}]}),
     ):
         chat(server, [LLMReply(tool_calls=[call(args)]), LLMReply(text="ok")], message, conversation=conversation)
     keys = [r.headers["Idempotency-Key"] for r in server.requests]
@@ -277,3 +277,13 @@ def test_a_bug_while_the_draft_is_being_sent_leaves_it_uncertain():
 def test_a_quantity_may_be_written_in_words(message):
     assert DraftPolicy(message).refusal(ARGS) is None
     assert DraftPolicy(message).refusal({"branch_id": "3", "lines": [{"item_id": "MILK-1L", "qty": 21}]})
+
+
+def test_an_item_the_user_did_not_name_is_refused():
+    message = "Create a purchase request for 20 of MILK-1L for branch 3"
+    policy = DraftPolicy(message)
+    assert policy.refusal({"branch_id": "3", "lines": [{"item_id": "MILK-1L", "qty": 20}]}) is None
+    assert "MILK-2L" in policy.refusal({"branch_id": "3", "lines": [{"item_id": "MILK-2L", "qty": 20}]})
+    assert (
+        policy.refusal({"branch_id": "3", "lines": [{"item_id": "milk-1l", "qty": 20}]}) is None
+    )  # case does not matter

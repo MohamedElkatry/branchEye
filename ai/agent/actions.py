@@ -113,6 +113,14 @@ class DraftPolicy:
         made_up = [line.get("qty") for line in args.get("lines", []) if float(line.get("qty") or 0) not in stated]
         if made_up:
             return f"quantities {made_up} are not in the user's message; ask the user for the quantity"
+        said = normalize(self.message)
+        invented = [
+            str(line.get("item_id"))
+            for line in args.get("lines", [])
+            if normalize(str(line.get("item_id"))) not in said
+        ]
+        if invented:
+            return f"items {invented} are not in the user's message; use exactly the item the user named"
         return None
 
     def idempotency_key(self, args: dict[str, Any]) -> str:
