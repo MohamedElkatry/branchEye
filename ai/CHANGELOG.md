@@ -27,7 +27,7 @@ The rest of the launch fix list, one commit each; contract changes in `docs/dotn
   tests skipped on CI. `tests/conftest.py` now writes a seeded SYNTHETIC stand-in (`tests/synthetic_coffee_chain.py`:
   the same files, columns and branch ids, every number generated, the planted stories kept) to a temporary folder and
   points the mock at it (`BE_MOCK_DATA_DIR`) when the real files are absent; with them present nothing changes. On a
-  data-free checkout 92 of the 102 now run; the 10 that compare with the real file's reference metrics, and 6 that
+  data-free checkout 86 of the 102 now run; the 10 that compare with the real file's reference metrics, and 6 that
   check its exact facts (now marked `needs_real_demo_data`), still skip there and run wherever the data is. New CI
   job `test-foundation` (Python 3.12, `--extra foundation`, Hugging Face offline: no weights downloaded) runs the
   suite with torch, Chronos and TiRex installed.
