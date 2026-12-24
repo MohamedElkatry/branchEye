@@ -20,7 +20,7 @@ from typing import Any
 from agent.actions import DRAFT
 from agent.evidence import Evidence, EvidenceLedger, identifiers_in
 from agent.render import LABEL_AR, render
-from agent.words import NumberWord, normalize, number_words
+from agent.words import NumberWord, RelativeClaim, normalize, number_words, relative_claims
 
 _BASE, _BAD = 0xE000, "\uf8ff"  # private-use characters stand in for tags while numbers are checked
 _OPEN, _CLOSE = "\x02", "\x03"  # around written numbers, so two never fuse into one ("6,120" "29.81")
@@ -451,6 +451,50 @@ def _word_supported(word: NumberWord, ledger: EvidenceLedger, allowed: _Allowed)
     return _match(ledger, value, 1, 1.0, word.unit == "percent", word.unit == "money") is not None
 
 
+_BEFORE_SUFFIX = re.compile(r"_(?:compare|before|previous|prev|last_year)$")
+_RATIO_TOLERANCE = 0.1  # "half" holds for 45-55 %, "doubled" for x1.8-x2.2
+
+
+def _measure(path: str) -> tuple[str, bool]:
+    """(the measure a field holds, whether it is the earlier period's value): net_sales_compare is the "before" of
+    net_sales, and total_net_sales is net_sales for all branches."""
+    key = path.rsplit("/", 1)[-1]
+    return _BEFORE_SUFFIX.sub("", key).removeprefix("total_"), _BEFORE_SUFFIX.search(key) is not None
+
+
+def _near(value: float, want: float) -> bool:
+    return abs(value - want) <= _RATIO_TOLERANCE * abs(want)
+
+
+def _relative_supported(claim: RelativeClaim, ledger: EvidenceLedger) -> bool:
+    """A ratio in words holds only if this turn's results show it: a share or change in percent ("half" = 50 %,
+    "doubled" = +100 %), or two values of the same measure in that ratio. A share is one value over another (a branch
+    over the total); a change is a value over its own earlier value in the same row, never the other way round, and
+    never a ratio of two different measures."""
+    factor, change = claim.factor, claim.kind == "change"
+    target = (factor - 1) * 100 if change else factor * 100
+    entries = list(ledger.entries.values())
+    for e in entries:
+        key = e.path.rsplit("/", 1)[-1]
+        if (
+            e.unit == "pct"
+            and any(w in key for w in ("change", "growth", "delta")) == change
+            and _near(e.display, target)
+        ):
+            return True
+    values = [(e, *_measure(e.path)) for e in entries if e.unit != "pct" and e.value and "change" not in e.path]
+    for a, measure, a_before in values:
+        for b, other, b_before in values:
+            if a is b or measure != other or a.unit != b.unit or a.value / b.value <= 0:
+                continue
+            if change and not a_before and b_before and a.path.rsplit("/", 1)[0] == b.path.rsplit("/", 1)[0]:
+                if _near(a.value / b.value, factor):
+                    return True
+            if not change and not a_before and not b_before and _near(a.value / b.value, factor):
+                return True
+    return False
+
+
 def _check(
     seg: str, ledger: EvidenceLedger, allowed: _Allowed, lang: str, table: _Table | None = None
 ) -> tuple[str | None, list[Evidence], int, int, int]:
@@ -511,6 +555,9 @@ def _check(
         rendered += 1
     for word in number_words(seg):
         if not _word_supported(word, ledger, allowed):
+            untraced += 1
+    for claim in relative_claims(seg):  # "half the sales", "اتضاعفت": checked like a number
+        if not _relative_supported(claim, ledger):
             untraced += 1
     if untraced:
         return None, [], 0, 0, untraced

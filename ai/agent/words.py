@@ -155,3 +155,78 @@ def number_words(text: str) -> list[NumberWord]:
         size, last, end = size + 1, value, m.end()
     close()
     return found
+
+
+# ---------------------------------------------------------------- relative claims ("half the sales", "doubled")
+# A ratio said in words is a number too: the verifier checks it against the results like digits (agent/verify.py).
+# kind "share": a part of a whole ("half the sales", "نص المبيعات"); kind "change": now against before ("doubled",
+# "اتضاعفت", "fell by half", "نزلت للنص"). Matched after normalize().
+_METRIC = (
+    r"(?:total |net |gross )?(?:sales|revenue|orders|profits?|income|customers|transactions"
+    r"|traffic|costs?|spend|turnover)"
+)
+_METRIC_AR = r"(?:ال)?(?:مبيعات|ايرادات|طلبات|ارباح|ربح|دخل|عملاء|زبائن|تكاليف|تكلفه|مصاريف|مصروفات)"
+_MULTIPLE = r"(\d+(?:\.\d+)?|two|three|four|five|ten|اثنين|ثلاث|ثلاثه|اربع|اربعه|خمس|خمسه|عشر|عشره)"
+_RELATIVE: list[tuple[re.Pattern[str], str, float | None]] = [
+    (re.compile(r"\bdoubl(?:e|ed|es|ing)\b|\btwice\b"), "change", 2.0),
+    (re.compile(r"\btripl(?:e|ed|es|ing)\b|\bthrice\b"), "change", 3.0),
+    (re.compile(r"\bquadrupl(?:e|ed|es|ing)\b"), "change", 4.0),
+    (re.compile(r"\bhalv(?:ed|ing|es)\b|\b(?:by|in|to) half\b"), "change", 0.5),
+    (
+        re.compile(
+            r"\bhalf (?:of )?(?:what (?:it|they) (?:was|were)|last (?:day|week|month|year)|the previous|before)\b"
+        ),
+        "change",
+        0.5,
+    ),
+    (
+        re.compile(rf"\bhalf (?:of )?(?:the |your |its |their |our |all )?{_METRIC}\b|\bhalf as (?:much|many)\b"),
+        "share",
+        0.5,
+    ),
+    (re.compile(rf"\b(?:a|one) third (?:of )?(?:the |your |its |their |our |all )?{_METRIC}\b"), "share", 1 / 3),
+    (re.compile(rf"\b(?:a|one) quarter (?:of )?(?:the |your |its |their |our |all )?{_METRIC}\b"), "share", 0.25),
+    (
+        # "3 times as much", "five-fold": not "opened 3 times", which counts events
+        re.compile(
+            rf"(?<!\w){_MULTIPLE}[\s-]*(?:times (?:as|more|higher|bigger|larger|the|what)|fold)\b"
+            rf"|(?<!\w){_MULTIPLE}\s+اضعاف(?!\w)"
+        ),
+        "change",
+        None,
+    ),
+    (re.compile(r"(?<!\w)\w*ضاعف\w*|(?<!\w)(?:ال|بال|لل|و)?ضعف(?:ين|ان)?(?!\w)"), "change", 2.0),
+    (re.compile(r"(?:زاد|زادت|ارتفع|ارتفعت|يزيد|تزيد)\s+(?:ب)?مرتين(?!\w)"), "change", 2.0),
+    (re.compile(r"(?<!\w)(?:الي|لل|بال|ب)\s*(?:ال)?(?:نصف|نص)(?!\w)"), "change", 0.5),
+    (re.compile(rf"(?<!\w)(?:ال|و)?(?:نصف|نص)\s+{_METRIC_AR}(?!\w)"), "share", 0.5),
+    (re.compile(rf"(?<!\w)(?:ال|و)?ثلث\s+{_METRIC_AR}(?!\w)"), "share", 1 / 3),
+    (re.compile(rf"(?<!\w)(?:ال|و)?ربع\s+{_METRIC_AR}(?!\w)"), "share", 0.25),
+]
+_MULTIPLES = {"two": 2.0, "three": 3.0, "four": 4.0, "five": 5.0, "ten": 10.0} | {
+    w: _PLAIN[w] for w in ("اثنين", "ثلاث", "ثلاثه", "اربع", "اربعه", "خمس", "خمسه", "عشر", "عشره")
+}
+
+
+@dataclass(frozen=True)
+class RelativeClaim:
+    factor: float  # 0.5 for "half", 2 for "doubled"
+    kind: str  # share | change
+    phrase: str
+
+
+def relative_claims(text: str) -> list[RelativeClaim]:
+    """Every ratio said in words. `text` is normalized here; overlapping phrases count once."""
+    text = normalize(text)
+    found: list[RelativeClaim] = []
+    taken: list[tuple[int, int]] = []
+    for pattern, kind, factor in _RELATIVE:
+        for m in pattern.finditer(text):
+            if any(a < m.end() and m.start() < b for a, b in taken):
+                continue
+            value = factor
+            if value is None:
+                word = next(g for g in m.groups() if g)
+                value = _MULTIPLES.get(word) or float(word)
+            taken.append(m.span())
+            found.append(RelativeClaim(value, kind, m.group()))
+    return found
