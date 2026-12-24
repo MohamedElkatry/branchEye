@@ -87,3 +87,38 @@ def test_an_insight_of_another_tenant_is_refused_in_a_result():
         InsightsResult(run=run, items=[foreign])
     with pytest.raises(ValidationError):  # and an insight without its tenant is not a valid insight any more
         Insight(kind="risk", title_key="k", scope=Scope(), period=foreign.period, signal_ids=[])  # type: ignore[call-arg]
+
+
+# ---------------------------------------------------------------- 2. anomaly: the served forecast by training cutoff
+def _published(cutoff: str, point: float, created_at: str, run_id: str, day: str = "2026-03-10") -> dict:
+    return {
+        "target": "net_sales",
+        "run": {"run_id": run_id, "created_at": created_at},
+        "branches": [{"branch_id": "br1", "training_cutoff": cutoff}],
+        "points": [{"branch_id": "br1", "date": day, "point": point}],
+    }
+
+
+def test_the_latest_training_cutoff_before_the_day_wins_whatever_the_read_order():
+    """The last result read won, so a .NET that returns newest first served the OLDEST forecast as `expected`."""
+    import pandas as pd
+
+    from engines.anomaly.engine import served_forecasts
+
+    old = _published("2026-03-01", 100.0, "2026-03-02T02:00:00Z", "run_old")
+    new = _published("2026-03-08", 200.0, "2026-03-09T02:00:00Z", "run_new")
+    late = _published("2026-03-10", 999.0, "2026-03-11T02:00:00Z", "run_late")  # cutoff on the day: not before it
+    key = ("br1", pd.Timestamp("2026-03-10"))
+    for order in ([old, new, late], [late, new, old], [new, late, old]):
+        assert served_forecasts(order)[key] == 200.0
+
+
+def test_a_rerun_with_the_same_cutoff_is_decided_by_the_later_run_not_the_order():
+    import pandas as pd
+
+    from engines.anomaly.engine import served_forecasts
+
+    first = _published("2026-03-08", 200.0, "2026-03-09T02:00:00Z", "run_a")
+    rerun = _published("2026-03-08", 210.0, "2026-03-09T08:00:00+03:00", "run_b")  # 05:00 UTC: later
+    key = ("br1", pd.Timestamp("2026-03-10"))
+    assert served_forecasts([first, rerun])[key] == served_forecasts([rerun, first])[key] == 210.0

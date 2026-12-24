@@ -10,6 +10,9 @@ The rest of the launch fix list, one commit each; contract changes in `docs/dotn
   in two tenants never shares an id. The `insights` result is now `InsightsResult` (the `EngineRun` envelope like
   every other result, then `items`); a document holding another tenant's insight is refused before it is sent.
   Insight builder 0.2.0. Every insight id changes once.
+- **Anomaly 0.1.1:** a day's `expected` is the published forecast with the latest training cutoff before that day,
+  whatever order .NET returns the results in (it was the last one read: newest-first served the oldest forecast); a
+  rerun with the same cutoff is decided by the later `run.created_at` (UTC), then `run_id`.
 
 ## Engine 0.15.0, unreleased (branch `fix/pre-launch-hardening`, from `ai/main` b14d8d3; pull request for review, not merged)
 

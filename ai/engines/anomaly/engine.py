@@ -5,7 +5,7 @@
 Per branch, on each final trading day (not a missing day, not a declared closed day, not a calendar day, inside the
 data the source confirms complete):
   expected  the served forecast for that day, when one was published before it (read back through C-006, the
-            latest forecast whose training cutoff is before the day), else the median of the same weekday over
+            forecast with the latest training cutoff before the day, whatever order they are read in), else the median of the same weekday over
             the previous SAME_WEEKDAYS weeks (trading days only, at least MIN_SAME_WEEKDAYS of them);
   residual  actual - expected;
   robust z  0.6745 x (residual - median) / MAD, the median and MAD of the branch's residuals over the previous
@@ -54,13 +54,30 @@ FORECAST_HORIZON_DAYS = 28  # a forecast issued this long before the scored days
 MAD_TO_SIGMA = 0.6745
 
 
+NEVER = pd.Timestamp.min.tz_localize("UTC")
+
+
+def _issued(created_at: Any) -> pd.Timestamp:
+    """run.created_at as a UTC instant (a naive time is UTC); missing or unreadable sorts first."""
+    try:
+        t = pd.Timestamp(created_at)
+    except (TypeError, ValueError):
+        return NEVER
+    if pd.isna(t):
+        return NEVER
+    return t.tz_localize("UTC") if t.tzinfo is None else t.tz_convert("UTC")
+
+
 def served_forecasts(published: Iterable[Mapping[str, Any]]) -> dict[tuple[str, pd.Timestamp], float]:
-    """(branch, day) -> the point of the latest published net_sales forecast made before that day (its training
-    cutoff is earlier). Results are read oldest first, so a later forecast replaces an earlier one."""
-    out: dict[tuple[str, pd.Timestamp], float] = {}
+    """(branch, day) -> the point of the published net_sales forecast with the latest training cutoff before that
+    day. Chosen by cutoff, never by the order .NET returns the results in (C-006 promises no order); two results with
+    the same cutoff (a rerun) are decided by the later run.created_at, then run_id, so the choice is deterministic."""
+    best: dict[tuple[str, pd.Timestamp], tuple[tuple[pd.Timestamp, pd.Timestamp, str], float]] = {}
     for res in published:
         if res.get("target", "net_sales") != "net_sales":
             continue
+        run = res.get("run") or {}
+        issued, run_id = _issued(run.get("created_at")), str(run.get("run_id") or "")
         cutoffs = {
             str(b["branch_id"]): pd.Timestamp(b["training_cutoff"])
             for b in res.get("branches", [])
@@ -68,9 +85,12 @@ def served_forecasts(published: Iterable[Mapping[str, Any]]) -> dict[tuple[str, 
         }
         for p in res.get("points", []):
             branch, day, point = str(p.get("branch_id")), pd.Timestamp(p.get("date")), p.get("point")
-            if point is not None and branch in cutoffs and day > cutoffs[branch]:
-                out[(branch, day)] = float(point)
-    return out
+            if point is None or branch not in cutoffs or day <= cutoffs[branch]:
+                continue
+            rank = (cutoffs[branch], issued, run_id)
+            if (branch, day) not in best or rank > best[(branch, day)][0]:
+                best[(branch, day)] = (rank, float(point))
+    return {k: v for k, (_, v) in best.items()}
 
 
 # the eve (0) and days 1 to 7: the forecast's Eid groups, from one definition
@@ -182,7 +202,7 @@ def events(scored: pd.DataFrame, since: pd.Timestamp) -> list[pd.DataFrame]:
 
 class AnomalyEngine(Engine):
     name = "anomaly"
-    version = "0.1.0"
+    version = "0.1.1"  # 0.1.1: the served forecast is chosen by training cutoff, not by read order
     depends_on = ("metrics",)
     optional_deps = ("forecast",)
     requires = ("sales",)
