@@ -24,6 +24,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal
 
+from agent import awareness
 from agent.actions import DraftPolicy
 from agent.budget import TurnBudget
 from agent.calendar_tool import run_calendar
@@ -165,6 +166,9 @@ class AgentConfig:
     # The hard wall: whatever is still running this long after the turn started (real time), the turn answers with what
     # is already checked. The budget above stops new calls first; this covers a call that overruns its time limit.
     hard_grace_s: float = 1.0
+    # Live awareness (agent/awareness.py): each turn reads the calendar and, for turns that use the model's tools, the
+    # latest open insights and alerts. Off: the model sees the date and branches only
+    context_reads: bool = True
 
 
 def system_prompt(req: ChatRequest, context: TurnContext | None = None) -> str:
@@ -232,6 +236,7 @@ class Turn:
     calls: list[ToolCall] = field(default_factory=list)
     progress: Callable[[ChatProgress], None] | None = None
     checked: Checked = field(default_factory=Checked)
+    aware: awareness.Awareness = field(default_factory=awareness.Awareness)
 
     def tell(self, stage: Stage, part: str = "", tool: str = "") -> None:
         """Report progress to whoever listens. A listener that fails never costs the answer."""
@@ -268,9 +273,13 @@ class Agent:
         facts: FactsSource | None = None,
         now: Callable[[], datetime] | None = None,
         specialists: Mapping[str, LLMClient] | None = None,
+        calendar_service: Any = None,
     ):
         self.llm = llm
         self.specialists = dict(specialists or {})  # a model per specialist; the main model for the others
+        self.calendar_service = (
+            calendar_service  # None: the one agent/calendar_tool.py names (the stub until the merge)
+        )
         self.client = client
         self.config = config or AgentConfig()
         self.clock = clock
@@ -349,13 +358,17 @@ class Agent:
         drafts: DraftPolicy | None = None,
         used: list[Evidence] | None = None,
         partial: bool = False,
+        calendar_version: str = "",
     ) -> ChatResponse:
         """The reply; with `response_details`, also the C-031 fields."""
+        refs = [e.ref_string() for e in used or []]
+        if calendar_version:  # the answer drew on the calendar: which version of it
+            refs.append(f"calendar|calendar_context.v1|calendar_version={calendar_version}")
         base = ChatResponse(
             conversation_id=req.conversation_id,
             text=text,
             tool_calls=turn.calls if turn else [],
-            evidence_refs=[e.ref_string() for e in used or []],
+            evidence_refs=refs,
         )
         if not self.config.response_details:
             return base
@@ -416,19 +429,45 @@ class Agent:
         if checked is not None:
             turn.checked = checked
         turn.tell("reading")
-        system = system_prompt(req, context)
         if not cfg.multi_agent:
-            return self._single(turn, system)
+            self._aware(turn, reads=True)
+            return self._single(turn, system_prompt(req, turn.context))
 
         chosen = self._route(turn)
         trace.route, trace.tier, trace.route_reason = "router", chosen.tier, chosen.reason
         if chosen.tier == "R":
             return self.fallback(turn, chosen.refusal)
+        self._aware(turn, reads=chosen.tier != "S")  # one routed call: the model only phrases it, no extra reads
+        system = system_prompt(req, turn.context)
         if chosen.tier == "L":
             from agent.orchestrator import orchestrate  # it uses this module's loop
 
             return orchestrate(self, turn, system, chosen)
         return self._single(turn, system, chosen)
+
+    @property
+    def _service(self) -> dict[str, Any]:
+        return {} if self.calendar_service is None else {"service": self.calendar_service}
+
+    def new_work(self, turn: Turn) -> Work:
+        """One loop's work, its ledger already holding the context's evidence: the tags in the prompt mean something."""
+        return Work(ledger=awareness.seeded_ledger(turn.aware.seeds))
+
+    def _aware(self, turn: Turn, reads: bool) -> None:
+        """Calendar and open insights into the context (agent/awareness.py). Whatever fails is left out."""
+        cfg = self.config
+        gateway = self.gateway(turn, None) if reads and cfg.context_reads else None
+        tools = cfg.tools if cfg.tools is not None else frozenset(BY_NAME)
+        turn.aware = awareness.gather(
+            turn.context,
+            turn.req.user,
+            turn.now,
+            service=self.calendar_service,
+            gateway=gateway,
+            tools=tools,
+            limit_for=turn.budget.call_limit,
+        )
+        turn.trace.calendar_version = turn.aware.version or ""
 
     def _route(self, turn: Turn) -> Route:
         enabled = self.config.tools if self.config.tools is not None else frozenset(BY_NAME)
@@ -450,7 +489,11 @@ class Agent:
             max_result_bytes=cfg.max_result_bytes,
             now=now,
             stale_after_hours=cfg.stale_after_hours,
-            local={"get_calendar_context": lambda args: run_calendar(args, req.user, turn.context.facts, now)},
+            local={
+                "get_calendar_context": lambda args: run_calendar(
+                    args, req.user, turn.context.facts, now, **self._service
+                )
+            },
             drafts=turn.drafts,
         )
 
@@ -487,6 +530,9 @@ class Agent:
         trace.segments_removed += checked.segments_removed
         text = compose(checked, work.ledger, work.outcomes, lang=lang, stale_data=turn.context.stale)
         late = FALLBACK_TEXT["deadline_partial"][lang] if ErrorCode.TURN_DEADLINE in trace.error_codes else ""
+        # the first answer of a conversation says what is on or near (agent/awareness.py); never in a follow-up
+        line = "" if turn.history else awareness.proactive_line(turn.aware.events, lang, text)
+        cited = turn.aware.version if line or any(e.tool == "get_calendar_context" for e in checked.used) else ""
         text = "\n".join(
             [
                 t
@@ -495,6 +541,7 @@ class Agent:
                     turn.draft_note(text),
                     *(unknown or []),
                     *(LIMITATIONS[k][lang] for k in limitations),
+                    line,
                     late,
                 )
                 if t
@@ -506,11 +553,13 @@ class Agent:
         answered = {o.tool for o in work.outcomes if o.ok}
         gaps = any(o.status != "ok" if o.ok else o.tool not in answered for o in work.outcomes)
         partial = bool(gaps or unknown or limitations or checked.segments_removed or late)
-        return self._respond(turn.req, trace, text, turn=turn, used=checked.used, partial=partial)
+        return self._respond(
+            turn.req, trace, text, turn=turn, used=checked.used, partial=partial, calendar_version=cited or ""
+        )
 
     def _single(self, turn: Turn, system: str, chosen: Route | None = None) -> ChatResponse:
         """One agent: with every tool and today's limits, or a route's tools and tighter limits."""
-        cfg, work = self.config, Work()
+        cfg, work = self.config, self.new_work(turn)
         tools = chosen.tools if chosen else None
         first = None
         rounds, max_calls = cfg.max_rounds, cfg.max_calls_per_turn
