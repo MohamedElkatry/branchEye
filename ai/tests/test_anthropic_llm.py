@@ -148,7 +148,7 @@ def test_tool_loop_replays_thinking_blocks_unchanged():
         ]
     )
     r, fake = chat(llm)
-    assert r.text == "Net sales this month are 1,000 SAR." and len(fake.calls) == 1
+    assert r.text.startswith("Net sales this month are 1,000 SAR.\nBasis:") and len(fake.calls) == 1
     second = msgs.requests[1]["messages"]
     assert second[1] == {"role": "assistant", "content": [thinking, tool_use]}
     assert second[2]["content"][0]["tool_use_id"] == "tu1"
