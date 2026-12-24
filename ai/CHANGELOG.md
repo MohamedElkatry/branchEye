@@ -403,6 +403,10 @@ Each finding was reproduced by a test in `tests/test_hardening_code_review.py` t
 ## Assistant, unreleased (branch `feat/assistant-agents`, from `ai/main` b14d8d3; not merged, not pushed)
 
 ### Pre-launch finish (24 Dec 2026, `docs/review/ASSISTANT_PRE_LAUNCH_REPORT.md`)
+- Independent re-review fixes: insight text from .NET no longer reaches the system prompt (only numbers and one-word
+  tokens); the heads-up line covers an event that starts today; a draft's item must be named by the user; a forecast
+  without a branch summary is not "short history"; an unreadable 200 from the model is retried; no tool call starts after
+  the turn has answered; `make assistant-model` is separate from `make assistant-benchmark`.
 - Review confirmations (`tests/test_review_confirmations.py`): a .NET error body never reaches the model, the page
   context is scope-checked and passed as JSON data, `get_forecast` allows at most 14 days. All three were already fixed here.
 - Tools with no producer stay hidden (now also in `AgentConfig()`'s default; `BE_ASSISTANT_TOOLS=all` shows them), and a

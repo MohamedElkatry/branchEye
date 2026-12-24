@@ -150,3 +150,12 @@ def test_agent_loop_with_local_llm_keeps_gateway_scope():
     args = fake.calls[0][2]
     assert "tenant_id" not in args and args["branch_ids"] == "3" and fake.tenants == ["t"]
     assert resp.text.startswith("Net sales")
+
+
+def test_an_unreadable_200_is_retried_and_then_an_llm_error():
+    llm, sent = llm_with(httpx.Response(200, text="<html>loading</html>"), ok({"content": "Hello"}))
+    assert llm.complete("s", [{"role": "user", "content": "hi"}], []).text == "Hello" and len(sent) == 2
+    llm, _ = llm_with(*[httpx.Response(200, text="") for _ in range(5)])
+    with pytest.raises(LLMError) as raised:
+        llm.complete("s", [{"role": "user", "content": "hi"}], [])
+    assert raised.value.retryable

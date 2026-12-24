@@ -17,3 +17,5 @@ notebooks
 datasets/rossmann
 data/external
 datasets/client_demo
+config/models.local.yaml
+eval/results

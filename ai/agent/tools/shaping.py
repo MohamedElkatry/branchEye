@@ -190,7 +190,9 @@ def _forecast(args: dict[str, Any], data: Any, user: UserContext) -> Shaped:
         status = "partial"
         if without:
             notes.append(f"No forecast for branch(es) {', '.join(without)}; see their status and reasons.")
-    elif all(b.get("status") == "short_history" for b in branches if b.get("branch_id") in with_points):
+    elif (judged := [b for b in branches if b.get("branch_id") in with_points]) and all(
+        b.get("status") == "short_history" for b in judged
+    ):
         status = "insufficient"
     else:
         status = "ok"

@@ -150,3 +150,25 @@ def test_an_interrupt_in_the_turn_reaches_the_caller_not_the_fixed_reply():
 
     with pytest.raises(KeyboardInterrupt):
         ask(Interrupted())
+
+
+def test_nothing_starts_after_the_turn_has_answered_not_even_a_draft():
+    """The abandoned worker comes back after the wall and asks for a draft: it is refused, .NET is never called."""
+    fake = FakeDotNet()
+    draft = ToolCall(
+        id="d",
+        name="create_purchase_request_draft",
+        arguments={"branch_id": "3", "lines": [{"item_id": "m", "qty": 2}]},
+    )
+
+    class LateDraft:
+        model = "late"
+
+        def complete(self, system, messages, tools, time_limit=None):
+            RELEASE.wait(5)  # past the wall
+            return LLMReply(tool_calls=[draft])
+
+    resp, _, _ = ask(LateDraft(), fake, message="Create a purchase request for 2 of m")
+    RELEASE.set()
+    time.sleep(0.3)  # the worker now asks for the draft
+    assert fake.calls == [] and "may have been created" not in resp.text
