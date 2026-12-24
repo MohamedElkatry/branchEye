@@ -402,6 +402,13 @@ Each finding was reproduced by a test in `tests/test_hardening_code_review.py` t
   redone there: the run then fails, visibly, as before.
 ## Assistant, unreleased (branch `feat/assistant-agents`, from `ai/main` b14d8d3; not merged, not pushed)
 
+### Pre-launch finish (24 Dec 2026, `docs/review/ASSISTANT_PRE_LAUNCH_REPORT.md`)
+- Review confirmations (`tests/test_review_confirmations.py`): a .NET error body never reaches the model, the page
+  context is scope-checked and passed as JSON data, `get_forecast` allows at most 14 days. All three were already fixed here.
+- Tools with no producer stay hidden (now also in `AgentConfig()`'s default; `BE_ASSISTANT_TOOLS=all` shows them), and a
+  question about their topic (stock, waste by reason or item, staffing, product classes, the calendar) gets a fixed
+  "Not available yet" line from code, in Arabic or English (`agent/tools/availability.py` `not_available`).
+
 ### Independent review fixes (24 Dec 2026)
 - Numbers written in words ("عشرين بالمئة", "two hundred thousand riyals") need a source like digits, and a value followed
   by "million" is removed (`agent/words.py`). Draft quantities may be written in words.
