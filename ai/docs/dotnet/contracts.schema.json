@@ -5274,6 +5274,10 @@
           "title": "Insight Id",
           "type": "string"
         },
+        "tenant_id": {
+          "title": "Tenant Id",
+          "type": "string"
+        },
         "kind": {
           "enum": [
             "opportunity",
@@ -5327,6 +5331,7 @@
         }
       },
       "required": [
+        "tenant_id",
         "kind",
         "title_key",
         "scope",
@@ -5334,6 +5339,266 @@
         "signal_ids"
       ],
       "title": "Insight",
+      "type": "object"
+    },
+    "InsightsResult": {
+      "$defs": {
+        "EngineRun": {
+          "additionalProperties": false,
+          "properties": {
+            "run_id": {
+              "title": "Run Id",
+              "type": "string"
+            },
+            "tenant_id": {
+              "title": "Tenant Id",
+              "type": "string"
+            },
+            "engine_name": {
+              "title": "Engine Name",
+              "type": "string"
+            },
+            "engine_version": {
+              "title": "Engine Version",
+              "type": "string"
+            },
+            "input_snapshot_id": {
+              "title": "Input Snapshot Id",
+              "type": "string"
+            },
+            "period": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Period"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "status": {
+              "default": "completed",
+              "description": "run status. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Status",
+              "type": "string",
+              "x-known-values": [
+                "completed",
+                "skipped",
+                "failed"
+              ]
+            },
+            "warnings": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "title": "Warnings",
+              "type": "array"
+            },
+            "created_at": {
+              "format": "date-time",
+              "title": "Created At",
+              "type": "string"
+            }
+          },
+          "required": [
+            "run_id",
+            "tenant_id",
+            "engine_name",
+            "engine_version",
+            "input_snapshot_id"
+          ],
+          "title": "EngineRun",
+          "type": "object"
+        },
+        "Insight": {
+          "additionalProperties": false,
+          "description": "What the Insight Builder produces from several related signals. Shown on the Insights screen.",
+          "properties": {
+            "insight_id": {
+              "default": "",
+              "title": "Insight Id",
+              "type": "string"
+            },
+            "tenant_id": {
+              "title": "Tenant Id",
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "opportunity",
+                "risk",
+                "observation"
+              ],
+              "title": "Kind",
+              "type": "string"
+            },
+            "title_key": {
+              "title": "Title Key",
+              "type": "string"
+            },
+            "params": {
+              "additionalProperties": true,
+              "default": {},
+              "title": "Params",
+              "type": "object"
+            },
+            "scope": {
+              "$ref": "#/$defs/Scope"
+            },
+            "period": {
+              "$ref": "#/$defs/Period"
+            },
+            "expected_impact": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Expected Impact"
+            },
+            "signal_ids": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Signal Ids",
+              "type": "array"
+            },
+            "confidence": {
+              "default": 1.0,
+              "maximum": 1,
+              "minimum": 0,
+              "title": "Confidence",
+              "type": "number"
+            }
+          },
+          "required": [
+            "tenant_id",
+            "kind",
+            "title_key",
+            "scope",
+            "period",
+            "signal_ids"
+          ],
+          "title": "Insight",
+          "type": "object"
+        },
+        "Period": {
+          "additionalProperties": false,
+          "properties": {
+            "start": {
+              "format": "date",
+              "title": "Start",
+              "type": "string"
+            },
+            "end": {
+              "format": "date",
+              "title": "End",
+              "type": "string"
+            }
+          },
+          "required": [
+            "start",
+            "end"
+          ],
+          "title": "Period",
+          "type": "object"
+        },
+        "Scope": {
+          "additionalProperties": false,
+          "description": "What a result or signal is about. Leave a field empty when it does not apply.",
+          "properties": {
+            "branch_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Branch Id"
+            },
+            "product_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Product Id"
+            },
+            "item_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Item Id"
+            },
+            "category": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Category"
+            },
+            "hour": {
+              "anyOf": [
+                {
+                  "maximum": 23,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Hour"
+            }
+          },
+          "title": "Scope",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "description": "POST /ai/results/insights (C-023): the run envelope, like every result, and the run's insights. Every insight\nbelongs to the run's tenant: a mixed document is refused before it is sent.",
+      "properties": {
+        "run": {
+          "$ref": "#/$defs/EngineRun"
+        },
+        "items": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Insight"
+          },
+          "title": "Items",
+          "type": "array"
+        }
+      },
+      "required": [
+        "run"
+      ],
+      "title": "InsightsResult",
       "type": "object"
     },
     "UserContext": {

@@ -17,7 +17,8 @@ from datetime import timedelta
 import pandas as pd
 
 from contracts.common import Period, Scope
-from contracts.signals import Insight, Signal
+from contracts.results import EngineRun
+from contracts.signals import Insight, InsightsResult, Signal
 from engines.base import Engine, EngineOutput, RunContext
 
 Rule = Callable[[list[Signal]], list[Insight]]
@@ -36,6 +37,7 @@ def rule_waste_from_over_ordering(signals: list[Signal]) -> list[Insight]:
             if w.scope.branch_id == o.scope.branch_id and _overlap(w, o):
                 out.append(
                     Insight(
+                        tenant_id=w.tenant_id,
                         kind="risk",
                         title_key="insight.waste_from_over_ordering",
                         params={
@@ -90,6 +92,7 @@ def rule_cost_rise_from_price_change(signals: list[Signal]) -> list[Insight]:
         related.sort(key=lambda p: p.scope.item_id or "")
         out.append(
             Insight(
+                tenant_id=r.tenant_id,
                 kind="observation",
                 title_key="insight.cost_rise_from_item_prices",
                 params={
@@ -131,6 +134,7 @@ def _from_signal(s: Signal, kind: str, title_key: str, rec_key: str, params: dic
                  expected_impact: float | None = None) -> Insight:  # fmt: skip
     """One insight from one signal: its period, id and confidence; the recommendation key travels in params."""
     return Insight(
+        tenant_id=s.tenant_id,
         kind=kind,  # type: ignore[arg-type]
         title_key=title_key,
         params={**params, "recommendation_key": rec_key},
@@ -239,6 +243,7 @@ def budget_insights(ctx: RunContext) -> list[Insight]:
         start = pd.Period(str(r.month), freq="M")
         out.append(
             Insight(
+                tenant_id=ctx.snapshot.tenant_id,
                 kind="risk",
                 title_key="insight.branch_under_budget",
                 params={
@@ -267,7 +272,7 @@ def build_insights(signals: list[Signal], rules: list[Rule] = RULES) -> list[Ins
 
 class InsightBuilder(Engine):
     name = "insight_builder"
-    version = "0.1.0"
+    version = "0.2.0"  # 0.2.0: the run envelope and tenant-scoped insight ids (C-023)
     optional_deps = ("anomaly", "root_cause", "inventory", "supplier_prices", "labour", "product_performance")
     requires = ("sales",)
     result_kind = "insights"
@@ -278,7 +283,13 @@ class InsightBuilder(Engine):
         # only findings about the period this run analysed; older signals are history, not current insights
         signals = ctx.signal_store.query(ctx.snapshot.tenant_id, overlaps=ctx.snapshot.window)
         insights = build_insights(signals) + budget_insights(ctx)
-        return EngineOutput(
-            data={"insights": insights},
-            result={"run_id": ctx.run_id, "items": [i.model_dump(mode="json") for i in insights]},
+        run = EngineRun(
+            run_id=ctx.run_id,
+            tenant_id=ctx.snapshot.tenant_id,
+            engine_name=self.name,
+            engine_version=self.version,
+            input_snapshot_id=ctx.snapshot.snapshot_id,
+            period=Period(start=ctx.snapshot.window[0], end=ctx.snapshot.window[1]),
         )
+        result = InsightsResult(run=run, items=insights)  # refuses another tenant's insight (C-023)
+        return EngineOutput(data={"insights": insights}, result=result.model_dump(mode="json"))

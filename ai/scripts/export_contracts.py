@@ -39,7 +39,7 @@ from contracts.results import (
     MetricRow,
     MetricsResult,
 )
-from contracts.signals import Insight, Signal
+from contracts.signals import Insight, InsightsResult, Signal
 from contracts.tools import ChatRequest, ChatResponse, PageContext, ToolCall, ToolResult, UserContext
 from data.snapshot import DATASET_CAPABILITY
 
@@ -67,6 +67,7 @@ EXTRA: dict[str, type[BaseModel]] = {
     "ForecastDriftAlert": ForecastDriftAlert,
     "Signal": Signal,
     "Insight": Insight,
+    "InsightsResult": InsightsResult,
     "UserContext": UserContext,
     "PageContext": PageContext,
     "ChatRequest": ChatRequest,

@@ -211,3 +211,21 @@ change: `provenance.libraries` lists `torch`, `chronos-forecasting` and `tirex-2
 and keep actual revisions; the AI's live accuracy (C-005) scores the forecast originally issued for each branch and
 cutoff. Full list of where each provenance item lives: `docs/handoff/FORECAST_PERSISTENCE.md`.
 
+---
+
+## C-023: insights carry their tenant; the insights result gets the run envelope (24 Dec 2026, branch `fix/pre-launch-2`, not merged)
+
+**Changes a document .NET stores; pending .NET confirmation.** Two changes to `POST /ai/results/insights`:
+1. `Insight.tenant_id` (string, required) is new, and the tenant is part of the deterministic `insight_id`. Before,
+   the id hashed kind, title, scope and period only, so two tenants with the same finding (branch ids such as `br1`
+   repeat across tenants) produced the same id, and an upsert by id that is not also keyed by tenant could overwrite
+   one tenant's insight with another's. **Every insight id changes once** when this ships: treat the first run after
+   the upgrade as a new set (the previous ids stop being produced; keep their feedback rows as history).
+2. The body is now `InsightsResult`: `{"run": EngineRun, "items": [Insight, ...]}` (it was `{"run_id", "items"}`),
+   like every other result: `run.tenant_id`, `engine_name` (`insight_builder`), `engine_version`,
+   `input_snapshot_id`, `period` (the window analysed), `status`, `warnings`, `created_at`. The AI refuses to build
+   a document holding an insight of another tenant than `run.tenant_id`.
+
+**.NET:** reject a POST whose `run.tenant_id` (or any `items[].tenant_id`) is not the token's tenant; upsert by
+(`tenant_id`, `insight_id`); store insight feedback (DOTNET_INTEGRATION.md §4) with the tenant. Schema:
+`InsightsResult` in `contracts.schema.json` and `DATA_CONTRACTS.md`.

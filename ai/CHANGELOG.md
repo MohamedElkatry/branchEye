@@ -2,6 +2,15 @@
 
 Changes to `.NET`-facing contracts are recorded separately in `docs/dotnet/CONTRACTS_CHANGELOG.md`.
 
+## Branch `fix/pre-launch-2` (24 Dec 2026, from `fix/pre-launch-hardening` 9ddaa44; local commits, not pushed)
+
+The rest of the launch fix list, one commit each; contract changes in `docs/dotnet/CONTRACTS_CHANGELOG.md`
+(C-021, C-023 to C-025); report `docs/review/PRE_LAUNCH_2_REPORT.md`. Tests: `tests/test_pre_launch_2.py`.
+- **Insights (C-023):** `Insight` carries `tenant_id`, and the tenant is part of `insight_id`, so the same finding
+  in two tenants never shares an id. The `insights` result is now `InsightsResult` (the `EngineRun` envelope like
+  every other result, then `items`); a document holding another tenant's insight is refused before it is sent.
+  Insight builder 0.2.0. Every insight id changes once.
+
 ## Engine 0.15.0, unreleased (branch `fix/pre-launch-hardening`, from `ai/main` b14d8d3; pull request for review, not merged)
 
 **What changes in the output, against 0.14.0** (defaults unchanged: foundation + bias on, weekday intervals on,

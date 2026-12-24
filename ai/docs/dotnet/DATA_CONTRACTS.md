@@ -449,6 +449,7 @@ Every result carries an `EngineRun` so any number can be traced to its data and 
 | Field | Type | Required | Notes |
 |---|---|---|---|
 | `insight_id` | string | no | default `""` |
+| `tenant_id` | string | yes |  |
 | `kind` | `opportunity` \| `risk` \| `observation` | yes |  |
 | `title_key` | string | yes |  |
 | `params` | object | no | default `{}` |

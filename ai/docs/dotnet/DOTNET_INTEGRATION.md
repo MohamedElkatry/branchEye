@@ -290,7 +290,9 @@ Keep it: it is how any number on a screen is traced back to the data and code th
 Storage rules:
 - **Store the latest completed run per `kind` per tenant as "current"**, and keep older runs for history/audit.
 - Insights and signals have **deterministic ids** (`insight_id`, `signal_id`): re-running on new data produces the
-  same id for the same finding. **Upsert by id**; do not create duplicates.
+  same id for the same finding. **Upsert by (`tenant_id`, id)**; do not create duplicates. The tenant is part of
+  both ids, and every insight carries its `tenant_id`; the `insights` document is `InsightsResult`
+  (`{"run": EngineRun, "items": [...]}`, C-023).
 - Insight text is not stored. An insight has a `title_key` (an i18n key) and `params` (numbers). The frontend renders
   Arabic or English from the key, so numbers are never re-typed by hand or by the LLM.
   - **Ids in params are shown as names:** `branch_id` and `product_id` in `params` are ids; the screen shows the
