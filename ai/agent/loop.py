@@ -31,6 +31,7 @@ from agent.errors import ErrorCode
 from agent.evidence import Evidence, EvidenceLedger
 from agent.router import Route, route
 from agent.tool_gateway import TRANSIENT, ToolGateway, ToolOutcome
+from agent.tools.availability import enabled_tools, not_available
 from agent.tools.catalog import BY_NAME
 from agent.trace import TurnTrace, conversation_hash
 from agent.verify import Outcome, Verification, compose, verify
@@ -109,6 +110,27 @@ LIMITATIONS = {
         "en": "Unknown: suggested order quantities aren't available yet.",
         "ar": "غير معروف: كميات الطلب المقترحة غير متاحة حتى الآن.",
     },
+    # topics whose tool has no backend yet (agent/tools/availability.py not_available)
+    "inventory": {
+        "en": "Not available yet: stock levels and stock-out risk (no inventory data is connected yet).",
+        "ar": "غير متاح حاليًا: مستويات المخزون وخطر نفاده (لم تُربط بيانات المخزون بعد).",
+    },
+    "waste_detail": {
+        "en": "Not available yet: waste by reason and item. The waste % in the KPIs is available.",
+        "ar": "غير متاح حاليًا: تفصيل الهدر حسب السبب والصنف. نسبة الهدر ضمن المؤشرات متاحة.",
+    },
+    "staffing": {
+        "en": "Not available yet: staffing plans (staff needed vs scheduled). The labour % in the KPIs is available.",
+        "ar": "غير متاح حاليًا: خطط الموظفين (المطلوب مقابل المجدول). نسبة تكلفة العمالة ضمن المؤشرات متاحة.",
+    },
+    "product_classes": {
+        "en": "Not available yet: product classes by margin and popularity (menu engineering).",
+        "ar": "غير متاح حاليًا: تصنيف المنتجات حسب الربحية والشعبية (هندسة المنيو).",
+    },
+    "calendar": {
+        "en": "Not available yet: holiday, Ramadan and Eid dates from the official calendar.",
+        "ar": "غير متاح حاليًا: تواريخ الإجازات ورمضان والعيد من التقويم الرسمي.",
+    },
 }
 
 
@@ -122,7 +144,8 @@ class AgentConfig:
     max_calls_per_round: int = 4
     max_calls_per_turn: int = 8
     max_result_bytes: int = 12_000
-    tools: frozenset[str] | None = None  # enabled tools (agent/tools/availability.py); None = every catalog tool
+    # enabled tools (agent/tools/availability.py): by default those with a backend; None = every catalog tool
+    tools: frozenset[str] | None = field(default_factory=enabled_tools)
     message_max_chars: int = 4000  # a longer message would push the rules out of the model's context
     history_max_chars: int = 6000
     stale_after_hours: float = 48.0  # a forecast issued longer ago is flagged
@@ -399,6 +422,8 @@ class Agent:
     ) -> ChatResponse:
         """The reply: verified text, what code knows is missing (`unknown`, `limitations`), and the evidence."""
         trace, lang = turn.trace, turn.req.user.language
+        enabled = self.config.tools if self.config.tools is not None else frozenset(BY_NAME)
+        limitations = list(dict.fromkeys([*limitations, *not_available(turn.req.message, enabled)]))
         turn.tell("checking")
         trace.numbers_rendered += checked.rendered
         trace.numbers_retyped += checked.retyped

@@ -146,6 +146,11 @@ TOPICS = {
     "get_insights": ("insights", "الملاحظات"),
     "get_alerts": ("alerts", "التنبيهات"),
     "get_product_matrix": ("product classes", "تصنيف المنتجات"),
+    "get_root_causes": ("root-cause analysis", "تحليل الأسباب"),
+    "investigate": ("the investigation", "التحقيق"),
+    "get_inventory_status": ("stock levels", "مستويات المخزون"),
+    "get_waste_summary": ("the waste breakdown", "تفصيل الهدر"),
+    "get_staffing_plan": ("staffing plans", "خطط الموظفين"),
     "create_purchase_request_draft": ("the purchase draft", "مسودة طلب الشراء"),
 }
 TEXT = {
@@ -605,6 +610,8 @@ def _gap(o: Outcome, lang: str) -> str | None:
     en, ar = TOPICS.get(o.tool, ("the data", "البيانات"))
     topic = ar if lang == "ar" else en
     if not o.ok:
+        if o.code == "not_available":
+            return _say(lang, f"Not available yet: {topic}.", f"غير متاح حاليًا: {topic}.")
         if o.code in ("permission_denied", "upstream_denied", "out_of_scope"):
             return _say(
                 lang,
