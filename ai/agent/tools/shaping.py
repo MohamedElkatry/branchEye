@@ -26,6 +26,9 @@ FORECAST_NOTES = (
     "lower/upper appear only where the branch's intervals were validated; elsewhere there is no interval.",
 )
 AOV_NOTE = "Average order value forecasts have no interval."
+# Rows of one get_forecast answer: 5 branches x 14 days. More branches get fewer days each (never fewer than one), and
+# the note says so: a 50-branch, 14-day answer would be ~90 KB and be refused as too large instead.
+MAX_FORECAST_ROWS = 70
 
 
 @dataclass
@@ -143,14 +146,25 @@ def _forecast(args: dict[str, Any], data: Any, user: UserContext) -> Shaped:
             data={"target": target, "branches": [], "points": []}, status="no_data", notes=notes, dropped=out_of_scope
         )
     latest = max(runs, key=lambda it: str((it.get("run") or {}).get("created_at") or ""))
-    points: list[dict[str, Any]] = []
+    by_branch: dict[str, list[dict[str, Any]]] = {}
     for p in latest.get("points") or []:
         if not isinstance(p, dict) or str(p.get("branch_id")) not in wanted:
             continue
         h = p.get("horizon_days")
-        if isinstance(h, int) and h > horizon:
+        if not isinstance(h, int) or isinstance(h, bool) or not 1 <= h <= horizon:  # no row past the asked horizon
             continue
-        row = {k: p[k] for k in ("branch_id", "date", "horizon_days", "point") if k in p}
+        rows = by_branch.setdefault(str(p.get("branch_id")), [])
+        if all(r["horizon_days"] != h for r in rows):  # one row per day
+            rows.append(p)
+    days = max(1, min(horizon, MAX_FORECAST_ROWS // max(1, len(by_branch))))
+    cut = any(len(rows) > days for rows in by_branch.values())
+    kept = sorted(by_branch)[: MAX_FORECAST_ROWS // days]  # more branches than rows: the first ones, said in a note
+    left_out = sorted(set(by_branch) - set(kept))
+    points: list[dict[str, Any]] = []
+    for p in (p for b in kept for p in sorted(by_branch[b], key=lambda p: p["horizon_days"])):
+        if p["horizon_days"] > days:
+            continue
+        row: dict[str, Any] = {k: p[k] for k in ("branch_id", "date", "horizon_days", "point") if k in p}
         if target != "aov" and p.get("lower") is not None and p.get("upper") is not None:
             row["lower"], row["upper"] = p["lower"], p["upper"]
             if p.get("interval_level") is not None:
@@ -159,15 +173,23 @@ def _forecast(args: dict[str, Any], data: Any, user: UserContext) -> Shaped:
     branches = [
         _branch_summary(b)
         for b in latest.get("branches") or []
-        if isinstance(b, dict) and str(b.get("branch_id")) in wanted
+        if isinstance(b, dict) and str(b.get("branch_id")) in wanted - set(left_out)
     ]
-    with_points = {p["branch_id"] for p in points}
-    without = sorted(wanted - with_points)
+    with_points = {str(p["branch_id"]) for p in points}
+    without = sorted(wanted - with_points - set(left_out))
+    if cut:
+        notes.append(
+            f"Only the first {days} days are shown for each branch (row limit): ask for one branch to see "
+            f"all {horizon} days."
+        )
+    if left_out:
+        notes.append(f"Row limit: branch(es) {', '.join(left_out)} left out; ask for one branch at a time.")
     if not points:
         status = "no_data"
-    elif without:
+    elif without or cut or left_out:
         status = "partial"
-        notes.append(f"No forecast for branch(es) {', '.join(without)}; see their status and reasons.")
+        if without:
+            notes.append(f"No forecast for branch(es) {', '.join(without)}; see their status and reasons.")
     elif all(b.get("status") == "short_history" for b in branches if b.get("branch_id") in with_points):
         status = "insufficient"
     else:
@@ -180,7 +202,7 @@ def _forecast(args: dict[str, Any], data: Any, user: UserContext) -> Shaped:
         "unit": latest.get("unit"),
         "currency": latest.get("currency"),
         "issued_at": run.get("created_at"),
-        "horizon_days": min(horizon, int(latest.get("horizon_days") or horizon)),
+        "horizon_days": min(days, int(latest.get("horizon_days") or horizon)),
         "evaluation_status": latest.get("evaluation_status"),
         "validation_label": latest.get("validation_label"),
         "production_validated": latest.get("production_validated"),
