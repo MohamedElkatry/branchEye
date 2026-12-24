@@ -12,6 +12,11 @@ happens in a background thread and .NET polls for the result. States:
 
 State lives in this process's memory: a restarted container has forgotten its runs (GET answers 404), and .NET
 starts the run again. The last KEEP_FINISHED finished or failed runs are kept; older ones are forgotten (404).
+
+One run at a time per container (C-026): a forecast already spreads one run over every core (BE_FORECAST_WORKERS=auto),
+so two runs side by side would oversubscribe CPU and memory. Runs wait in this queue (one worker thread, and RUN_SLOT
+for any other queue in the process); at most `max_queued` wait, beyond that a run is refused (QueueFull, 429). The
+image starts one uvicorn process (`--workers 1`, so a WEB_CONCURRENCY setting cannot start more).
 """
 
 from __future__ import annotations
@@ -31,6 +36,11 @@ log = logging.getLogger("brancheye.runs")
 
 KEEP_FINISHED = 500  # finished or failed runs remembered for GET; queued and running runs are always kept
 ACTIVE = ("queued", "running")
+RUN_SLOT = threading.Lock()  # one run at a time in this process, whichever queue it came from
+
+
+class QueueFull(RuntimeError):
+    pass
 
 
 class RunFailure(Exception):
@@ -84,11 +94,15 @@ class RunQueue:
         self._jobs: OrderedDict[str, RunJob] = OrderedDict()
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="brancheye-run")
 
-    def submit(self, tenant_id: str, run_id: str, work: Work) -> RunJob:
-        """Queue `work`; TenantBusy if this tenant already has a run queued or running."""
+    def submit(self, tenant_id: str, run_id: str, work: Work, max_queued: int | None = None) -> RunJob:
+        """Queue `work`; TenantBusy if this tenant already has a run queued or running, QueueFull if `max_queued`
+        runs are already waiting."""
         with self._lock:
             if any(j.tenant_id == tenant_id and j.status in ACTIVE for j in self._jobs.values()):
                 raise TenantBusy(f"a run is already queued or in progress for tenant {tenant_id}")
+            waiting = sum(j.status == "queued" for j in self._jobs.values())
+            if max_queued is not None and waiting >= max_queued:
+                raise QueueFull(f"{waiting} runs are already waiting in this container (limit {max_queued})")
             job = RunJob(run_id=run_id, tenant_id=tenant_id)
             self._jobs[run_id] = job
             self._forget_old()
@@ -112,8 +126,12 @@ class RunQueue:
         return ids.index(job.run_id) if job.run_id in ids else 0
 
     def _run(self, job: RunJob, work: Work) -> None:
-        with self._lock:
-            job.status, job.started_at = "running", _now()
+        with RUN_SLOT:  # never two runs side by side in this process (C-026)
+            with self._lock:
+                job.status, job.started_at = "running", _now()
+            self._work(job, work)
+
+    def _work(self, job: RunJob, work: Work) -> None:
         try:
             result = work(job.run_id)
         except RunFailure as exc:

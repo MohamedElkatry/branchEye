@@ -411,7 +411,8 @@ Location: /internal/runs/run_3f2a9c1e5b7d?tenant_id=demo-multi-pos
 ```
 
 Errors answered at once (nothing was fetched): `400` invalid tenant id or unknown engine, `409` a run for this
-tenant is already queued or running, and, **pending your confirmation (C-001 part 3)**, `503` the AI deployment is
+tenant is already queued or running, `429` this container already has 50 runs waiting (`Retry-After: 600`; send the
+run later or to another container, C-026), and, **pending your confirmation (C-001 part 3)**, `503` the AI deployment is
 missing packages (retry later and alert us).
 
 Then poll `GET {AI}/internal/runs/{run_id}?tenant_id=<tenant>` (same `X-Internal-Key`), e.g. every 30 seconds:
@@ -434,8 +435,9 @@ Please:
 - give the run time: poll for up to **3 hours** before treating it as lost (192 branches took over 90 minutes),
   and issue a `service_token` that stays valid for that long (the run reads your data at its start and publishes
   results as each engine finishes);
-- one AI container runs **one run at a time**; other tenants' runs queue behind it. With many tenants, add
-  containers and send each tenant to one of them, or move to a job queue.
+- one AI container runs **one run at a time** (C-026: a forecast run already uses every core); other tenants' runs
+  queue behind it, at most 50 waiting (`BE_MAX_QUEUED_RUNS`). With many tenants, add containers and send each tenant
+  to one of them, or move to a job queue. Run the image as built: one process per container (`--workers 1`).
 
 ---
 

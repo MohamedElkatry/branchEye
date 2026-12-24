@@ -334,3 +334,73 @@ def test_the_mock_serves_the_stand_in_only_when_the_real_files_are_absent():
         assert "synthetic-coffee-chain-" not in os.environ.get("BE_MOCK_DATA_DIR", "")
     else:
         assert "synthetic-coffee-chain-" in os.environ["BE_MOCK_DATA_DIR"]
+
+
+# ---------------------------------------------------------------- 7. one forecast run per container (C-026)
+def test_two_queues_in_one_process_never_run_side_by_side():
+    """Each run already uses every core; RUN_SLOT keeps a second queue (a test client, a future caller) from starting
+    a run while another is in progress."""
+    import threading
+
+    from app.runs import RunQueue
+
+    live, peak, lock = [0], [0], threading.Lock()
+
+    def work(run_id: str) -> dict:
+        with lock:
+            live[0] += 1
+            peak[0] = max(peak[0], live[0])
+        threading.Event().wait(0.05)
+        with lock:
+            live[0] -= 1
+        return {"run_id": run_id}
+
+    queues = [RunQueue(), RunQueue(), RunQueue()]
+    jobs = [q.submit(f"t{i}{j}", f"r{i}{j}", work) for i, q in enumerate(queues) for j in range(2)]
+    for q in queues:
+        q._executor.shutdown(wait=True)
+    assert peak[0] == 1 and all(j.status == "finished" for j in jobs)
+
+
+def test_runs_beyond_the_queue_limit_are_refused_not_started():
+    import threading
+
+    from app.runs import QueueFull, RunQueue
+
+    q, gate = RunQueue(), threading.Event()
+    q.submit("t0", "r0", lambda r: gate.wait(5) and {})  # running
+    q.submit("t1", "r1", lambda r: {}, max_queued=2)
+    q.submit("t2", "r2", lambda r: {}, max_queued=2)
+    with pytest.raises(QueueFull, match="limit 2"):
+        q.submit("t3", "r3", lambda r: {}, max_queued=2)
+    assert q.get("r3") is None  # refused, not remembered
+    gate.set()
+    q._executor.shutdown(wait=True)
+    assert [q.get(f"r{i}").status for i in range(3)] == ["finished"] * 3
+
+
+def test_the_api_answers_429_when_the_container_queue_is_full(service_api, tmp_path):
+    import threading
+
+    import app.main as service
+    from app.settings import Settings, get_settings
+
+    gate = threading.Event()
+    service.RUNS.submit("busy-tenant", "run_busy", lambda r: gate.wait(5) and {})
+    service.app.dependency_overrides[get_settings] = lambda: Settings(cache_dir=str(tmp_path), max_queued_runs=0)
+    try:
+        r = service_api.post("/internal/runs", headers=KEY, json={"tenant_id": "demo-coffee-chain", "publish": False})
+        assert r.status_code == 429 and r.headers["retry-after"] == "600" and "limit 0" in r.json()["detail"]
+    finally:
+        gate.set()
+
+
+def test_the_image_starts_one_uvicorn_process():
+    from pathlib import Path
+
+    cmd = [
+        line
+        for line in (Path(__file__).parent.parent / "Dockerfile").read_text().splitlines()
+        if line.startswith("CMD")
+    ]
+    assert len(cmd) == 1 and '"--workers", "1"' in cmd[0] and "gunicorn" not in cmd[0]

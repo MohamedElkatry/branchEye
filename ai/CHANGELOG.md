@@ -34,6 +34,10 @@ The rest of the launch fix list, one commit each; contract changes in `docs/dotn
 - **C-021 written in full** (`CONTRACTS_CHANGELOG.md`): the shadow forecast storage Mohamed assigned to .NET on 23 Dec
   (`forecast_shadow.v1`: endpoint, every field, isolation, idempotency, retention, acceptance tests); the handoff
   `docs/handoff/FORECAST_SHADOW.md` is copied from `feat/chronos3-shadow`. Documentation only: nothing is published.
+- **One run at a time per container (C-026):** every run waits in one queue and takes one process-wide slot
+  (`app/runs.py`, `RUN_SLOT`), so two forecasts never run side by side in one process (each already uses every core);
+  at most `BE_MAX_QUEUED_RUNS` (50) wait, one more is refused with `429` and `Retry-After`. The image starts one
+  uvicorn process (`--workers 1`).
 
 ## Engine 0.15.0, unreleased (branch `fix/pre-launch-hardening`, from `ai/main` b14d8d3; pull request for review, not merged)
 

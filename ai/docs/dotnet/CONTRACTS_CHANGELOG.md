@@ -319,3 +319,24 @@ for (`engines` without it) or could not run (no sales capability).
 **.NET:** treat it like any outcome other than `completed`: log it and alert (DOTNET_INTEGRATION.md §7); show the
 tenant admin that the forecast starts once each branch has enough history. Map `outcome` to a string and accept
 unknown values.
+
+---
+
+## C-026: one run at a time per AI container; `429` when its queue is full (24 Dec 2026, branch `fix/pre-launch-2`, not merged)
+
+**New status code on `POST /internal/runs`.** Before: the synchronous endpoint ran in FastAPI's thread pool, so runs
+of different tenants went side by side in one process, each forecast spreading over every core (`BE_FORECAST_WORKERS=auto`):
+CPU and memory oversubscribed, and a large tenant could push the container out of memory. Now every run of a
+container goes through one queue and one process-wide slot (`app/runs.py`, `RUN_SLOT`): a second run waits as
+`queued`, never runs in parallel. The image starts exactly one uvicorn process (`--workers 1`).
+
+| Case | Answer |
+|---|---|
+| a run of this tenant already queued or running | `409` (as C-024) |
+| `BE_MAX_QUEUED_RUNS` runs (default 50) already waiting in this container | **`429`** with `Retry-After: 600` and `{"detail": "..."}`; nothing is queued |
+
+**.NET:** treat `429` as "try later or another container": retry after `Retry-After`, alert if it repeats. Do not
+run several replicas of the image behind one URL without sending each tenant to the same replica (the run lives in
+the memory of the container that accepted it; another replica answers `404` to its `GET`). Map the status code;
+no field changed.
+

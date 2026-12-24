@@ -24,7 +24,7 @@ from pydantic import BaseModel, Field
 
 from agent.loop import Agent
 from app.readiness import import_errors, missing_packages
-from app.runs import RunFailure, RunQueue
+from app.runs import QueueFull, RunFailure, RunQueue
 from app.settings import DEV_INTERNAL_KEY, Settings, get_settings
 from app.tenancy import TenantBusy, TenantError, check_tenant_id, tenant_dir, tenant_run_lock
 from clients.dotnet_client import DotNetClient, DotNetError
@@ -82,7 +82,8 @@ def health() -> JSONResponse:
 def run_engines(body: RunRequest, settings: Settings = Depends(get_settings)) -> JSONResponse:
     """Check the request, queue the run and answer 202 at once (C-024). What can be checked without .NET is answered
     here: 400 invalid tenant or unknown engine, 503 missing packages (flag), 409 a run of this tenant is already
-    queued or running. Everything else (.NET refusing the token, another tenant's data) ends the run as `failed`."""
+    queued or running, 429 too many runs already waiting in this container (C-026). Everything else (.NET refusing
+    the token, another tenant's data) ends the run as `failed`."""
     try:
         tenant = check_tenant_id(body.tenant_id)
         planned = Orchestrator(all_engines()).plan(body.engines)
@@ -93,11 +94,15 @@ def run_engines(body: RunRequest, settings: Settings = Depends(get_settings)) ->
                     status_code=503,
                     detail=f"deployment error: missing packages {missing}; the image needs the ml extra",
                 )
-        job = RUNS.submit(tenant, new_run_id(), lambda run_id: _run(settings, tenant, body, run_id))
+        job = RUNS.submit(
+            tenant, new_run_id(), lambda run_id: _run(settings, tenant, body, run_id), settings.max_queued_runs
+        )
     except (TenantError, UnknownEngine) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except TenantBusy as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except QueueFull as exc:  # one run at a time per container (C-026): too many already waiting
+        raise HTTPException(status_code=429, detail=str(exc), headers={"Retry-After": "600"}) from exc
     url = f"/internal/runs/{job.run_id}?tenant_id={tenant}"
     content = {**(RUNS.view(job.run_id, tenant) or {}), "runs_ahead": RUNS.ahead_of(job), "status_url": url}
     return JSONResponse(status_code=202, content=content, headers={"Location": url})

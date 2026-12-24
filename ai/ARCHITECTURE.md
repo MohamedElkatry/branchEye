@@ -40,7 +40,7 @@ flowchart TB
 
 ### 3 أنواع traffic
 
-1. **Batch (أغلب الشغل):** Scheduler → `POST /internal/runs` (202 + `run_id`، والـ .NET بيسأل `GET /internal/runs/{run_id}`، C-024) → snapshot من `/ai/data/*` → engines → `POST /ai/results/*`. الشاشات بتقرا النتايج المتخزّنة من الـ .NET، فبتبقى سريعة.
+1. **Batch (أغلب الشغل):** Scheduler → `POST /internal/runs` (202 + `run_id`، والـ .NET بيسأل `GET /internal/runs/{run_id}`، C-024؛ run واحد في المرة لكل container، C-026) → snapshot من `/ai/data/*` → engines → `POST /ai/results/*`. الشاشات بتقرا النتايج المتخزّنة من الـ .NET، فبتبقى سريعة.
 2. **Chat:** Frontend → .NET `/assistant/chat` → AI `/internal/chat` → agent → tools = .NET endpoints بالـ **user token** → الإجابة ترجع stream عن طريق الـ .NET (SSE).
 3. **Voice:** مؤجل (later phase). النسخة الأولى text only.
 

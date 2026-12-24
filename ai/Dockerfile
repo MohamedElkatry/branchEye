@@ -91,4 +91,6 @@ EXPOSE 8000
 # The first check imports the ML packages, hence the generous timeout.
 HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --retries=3 \
     CMD ["python", "-c", "import sys, urllib.request; sys.exit(urllib.request.urlopen('http://127.0.0.1:8000/internal/health', timeout=9).status != 200)"]
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# One process per container: runs are queued in it one at a time (app/runs.py, C-026); without --workers, uvicorn
+# would start $WEB_CONCURRENCY processes, each with its own queue, and runs would go side by side.
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]
