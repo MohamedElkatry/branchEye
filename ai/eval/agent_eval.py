@@ -676,7 +676,11 @@ def run_case(
     agent = Agent(
         Recording(),
         cast(DotNetClient, dotnet),
-        AgentConfig(tools=tools, multi_agent=multi_agent, specialist_workers=1),
+        # context_reads off: the golden set scores what the MODEL asks .NET for (the frozen v1/v2 definition); the
+        # reads the service adds each turn (agent/awareness.py) have their own tests (tests/test_awareness.py)
+        AgentConfig(
+            tools=tools, multi_agent=multi_agent, specialist_workers=1, context_reads=bool(case.get("context_reads"))
+        ),
         facts=case_facts(case.get("branch_facts")),
         now=lambda: now,
     )

@@ -227,7 +227,7 @@ def test_a_tag_from_another_specialists_evidence_is_rejected():
         return LLMReply(text="Sales will be {{ev:1}}.")  # it called no tool
 
     model = Model([KPI], [151230.0], specialist={FORECAST: borrows})
-    resp, trace, _ = turn(model)
+    resp, trace, _ = turn(model, context_reads=False)  # with context reads, tag 1 is the context's own evidence
     assert "will be" not in model.synthesis_input and "will be" not in resp.text
     assert {s["domain"]: s["reason"] for s in trace.sections}["forecast"] == "unverified"
 

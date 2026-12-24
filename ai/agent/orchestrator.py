@@ -44,8 +44,11 @@ ROLE_PROMPT = {
         "ar": "الجزء الخاص بك: الأداء السابق فقط (المؤشرات والمقارنات والترتيب والتوزيع والملاحظات).",
     },
     "forecast": {
-        "en": "Your part: the sales forecast and the calendar only.",
-        "ar": "الجزء الخاص بك: توقع المبيعات والتقويم فقط.",
+        "en": "Your part: the sales forecast and the calendar only. If an event in the Context's calendar affects "
+        "the question, mention it with its status (expected or confirmed); say its effect only if a tool result "
+        "shows it.",
+        "ar": "الجزء الخاص بك: توقع المبيعات والتقويم فقط. إذا كان حدث في تقويم السياق يؤثر على السؤال فاذكره مع حالته "
+        "(متوقع أم مؤكد) ولا تذكر أثره إلا إذا أظهرته نتيجة أداة.",
     },
     "operations": {
         "en": "Your part: the purchase request draft the user asked for in this message, with exactly the items and "
@@ -118,10 +121,8 @@ def split_findings(text: str) -> list[str]:
 
 
 def _specialist(agent: Agent, turn: Turn, system: str, route: Route, domain: str, budget: TurnBudget) -> Section:
-    from agent.loop import Work
-
     cfg, lang = agent.config, turn.req.user.language
-    section = Section(domain, Work())
+    section = Section(domain, agent.new_work(turn))
     allowed = DOMAIN_TOOLS[domain] & (route.tools or frozenset())
     prompt = f"{system}\n\n{SPECIALIST_PROMPT[lang].format(part=ROLE_PROMPT[domain][lang])}"
     question = turn.req.message

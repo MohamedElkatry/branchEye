@@ -39,6 +39,7 @@ class TurnTrace:
     numbers_removed: int = 0  # no source: their sentences were removed (from specialists' findings too)
     segments_removed: int = 0
     snapshot_id: str = ""  # the snapshot the turn's branch facts came from
+    calendar_version: str = ""  # the Calendar Context Service's version this turn read
     outcome: str = ""
     total_ms: int = 0
 

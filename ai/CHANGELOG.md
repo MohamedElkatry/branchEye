@@ -422,6 +422,16 @@ Each finding was reproduced by a test in `tests/test_hardening_code_review.py` t
   in that ratio (a branch over the total); a change only if a change % field says so, or a value over its own earlier
   value in the same row (`net_sales` over `net_sales_compare`) is in that ratio, never the other way round and never
   two different measures. A sentence with an unsupported one is removed, like one with an invented number.
+- Live awareness (`agent/awareness.py`): every turn the Context Builder reads the calendar (today's Gregorian and Hijri
+  date, the events of the next 14 days with expected or confirmed status, authority, source and time; through the same
+  adapter as `get_calendar_context`) and the latest open insights and alerts (through the Tool Gateway, scope-checked, with
+  the user's token, at most 3 s each) and gives them to the model as data with evidence tags. The prompts tell the model to
+  mention an event that affects the question, to say "expected" when it is, and never to guess an effect. The first answer of
+  a conversation gets one line, written by code, about an event on now or in the next 7 days. Nothing is cached: a confirmed
+  moon sighting is used on the next turn, and the `calendar_version` is in the trace and in `evidence_refs`. Until the
+  forecast branch merges the calendar is the stub, which has no events, so nothing is added.
+  `AgentConfig.context_reads` (default on) switches the reads off; the eval keeps them off so the frozen golden set still scores
+  what the model itself asks .NET for.
 
 ### Independent review fixes (24 Dec 2026)
 - Numbers written in words ("عشرين بالمئة", "two hundred thousand riyals") need a source like digits, and a value followed

@@ -447,3 +447,19 @@ No schema change. **Pending .NET / frontend acknowledgement.**
 - `evidence_refs` (was always empty): one string per value used in the reply,
   `ev<n>|<tool>|<path>=<value>|<currency or unit>|branch=…|period=…|as_of=…|source=…|metric_version=…` (empty parts
   omitted). The structured form stays C-031.
+
+## C-035 addendum: live awareness and the time limit (24 Dec 2026, assistant pre-launch, not merged)
+
+No schema change. **Pending .NET / frontend acknowledgement.**
+- `text` of the first answer of a conversation may end with one line about an event on now or in the next 7 days:
+  "Heads-up: today is day 12 of Ramadan (confirmed)." / "Heads-up: Eid al-Fitr starts on 2027-02-04 (expected: not
+  officially announced yet), in 3 days." (Arabic: "تنبيه: …"). Written by code from the Calendar Context Service's own
+  fields; shown as it is. A follow-up (non-empty `history`) never gets it.
+- `evidence_refs` may hold one more string when the answer used the calendar:
+  `calendar|calendar_context.v1|calendar_version=<version>`. Values taken from the calendar or from the open insights the
+  assistant reads each turn carry `source=calendar_context.v1@<version>` / `source=/ai/results/insights`.
+- The assistant now reads `/ai/results/insights` (and `/ai/results/alerts` once it exists) at the start of each turn, with
+  the user's own token, like any tool call: **two extra reads per turn** for .NET, none when the user lacks `insights.read`.
+- A turn that runs out of time answers with what is already checked and ends with "I ran out of time: this is only part of
+  the answer…"; with the C-031 fields, `status` is `partial` and `error_code` is `turn_deadline`. `/internal/chat/stream`
+  always ends with an `answer` event.
