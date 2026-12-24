@@ -28,6 +28,7 @@ import pandas as pd
 from fastapi import Depends, FastAPI, Header, HTTPException, Query
 
 from contracts.data import DATASETS, Capabilities
+from contracts.results import AlertsSummary
 from mock_dotnet import multi_pos, rossmann
 from mock_dotnet.csv_repo import DATE_COLUMN, load_tables
 
@@ -171,20 +172,32 @@ def get_results(
     issued_from: date | None = None,
     issued_to: date | None = None,
 ) -> dict[str, Any]:
-    """C-006: the payloads as published, oldest first. Optional filters: results holding `branch_id` (whole payloads,
-    not trimmed), of `target`, and whose run.created_at day is within issued_from..issued_to (inclusive)."""
+    """C-006: the payloads as published, oldest first. Optional filters: `branch_id` (forecasts holding it, whole;
+    every alerts document, trimmed to the branch's items, possibly none, C-040), `target`, and run.created_at day
+    within issued_from..issued_to (inclusive)."""
 
     def keep(body: dict[str, Any]) -> bool:
         if target is not None and body.get("target") != target:
             return False
-        if branch_id is not None and not any(b.get("branch_id") == branch_id for b in body.get("branches", [])):
+        # forecasts: only those holding the branch. Alerts: every document, trimmed below (possibly to no item), so
+        # a newer run where the branch has no alert is never hidden behind an older one that had some
+        rows = body.get("branches", [])
+        if branch_id is not None and kind != "alerts" and not any(b.get("branch_id") == branch_id for b in rows):
             return False
         created = str((body.get("run") or {}).get("created_at") or "")[:10]
         if issued_from is not None and (not created or created < issued_from.isoformat()):
             return False
         return issued_to is None or (bool(created) and created <= issued_to.isoformat())
 
-    return {"kind": kind, "items": [b for b in _RESULTS.get((tenant, kind), []) if keep(b)]}
+    def trim(body: dict[str, Any]) -> dict[str, Any]:
+        """C-040: an alerts document keeps only the branch's items, with its counts recomputed from them."""
+        if branch_id is None or kind != "alerts":
+            return body
+        items = [a for a in body["items"] if a.get("branch_id") == branch_id]
+        summary = AlertsSummary.of(items).model_dump()
+        return {**body, "items": items, "summary": summary}
+
+    return {"kind": kind, "items": [trim(b) for b in _RESULTS.get((tenant, kind), []) if keep(b)]}
 
 
 @app.get("/health")

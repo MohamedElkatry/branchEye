@@ -2,6 +2,26 @@
 
 Changes to `.NET`-facing contracts are recorded separately in `docs/dotnet/CONTRACTS_CHANGELOG.md`.
 
+## Engines for launch, unreleased (branch `feat/engines-launch`, from `fix/pre-launch-hardening` 9ddaa44; not merged)
+
+Review report: `docs/review/ENGINES_REPORT.md`; screen field map: `docs/handoff/ENGINES_SCREENS.md`. Forecast numbers are unchanged by this branch.
+
+- **Alerts engine (`engines/alerts`, C-040, on: `BE_ALERTS=0` switches it off).** Publishes one `AlertsResult` per run
+  to `POST /ai/results/alerts`: sales drop / spike (from the anomaly engine's unusual days), product decline (product
+  performance), food cost % and waste % over the last 7 final days, forecast drift (live accuracy, when on). Each
+  alert has type, severity, notify (bell), branch, value, threshold, period, a one-line reason key, an estimated
+  impact in the reporting currency only where it can be counted (`impact_basis`, labelled estimate) and provenance.
+  Thresholds come from the tenant (`GET /ai/data/alert-thresholds`, proposed, read only when capabilities list
+  `alert_thresholds`), else documented defaults (`threshold_source: default`). The anomaly engine no longer claims
+  the `alerts` result kind (it never published one). Each alert also carries `category`, `title_key`,
+  `calendar_context` (`ramadan` / `holiday`) and `provenance.data_sources`; the result lists `types_evaluated`.
+- **Product performance:** `product_decline` details gain `ramadan_shift` (the two 28-day windows differ by 25% or
+  more in Ramadan days: the decline may be the season), `net_sales_now`, `net_sales_before`, `qty_before`.
+- **Quality gate:** a tenant setting dataset (`alert-thresholds`) is read into its contract's types and checked, but
+  never blocks the engines. Sales drops / spikes are current alerts only when they end in the branch's last 7 final
+  days (code review: the first run would otherwise ring the bell for 13 weeks of history).
+- `agent/` is untouched: the `get_alerts` tool's severity enum change is a handoff (`docs/handoff/ASSISTANT_ENGINES.md`).
+
 ## Engine 0.15.0, unreleased (branch `fix/pre-launch-hardening`, from `ai/main` b14d8d3; pull request for review, not merged)
 
 **What changes in the output, against 0.14.0** (defaults unchanged: foundation + bias on, weekday intervals on,

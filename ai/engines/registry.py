@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from connect.insight_builder import InsightBuilder
+from engines.alerts.engine import AlertsEngine
 from engines.anomaly.engine import AnomalyEngine
 from engines.base import Engine
 from engines.forecast.engine import ForecastEngine
@@ -29,6 +30,7 @@ def all_engines() -> list[Engine]:
         InventoryEngine(),
         RecipeBomEngine(),
         LabourEngine(),
+        AlertsEngine(),
         InsightBuilder(),
         RecommendationsEngine(),
     ]

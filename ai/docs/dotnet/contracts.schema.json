@@ -802,6 +802,56 @@
       "title": "BomLine",
       "type": "object"
     },
+    "dataset:alert-thresholds": {
+      "additionalProperties": false,
+      "description": "C-040 (proposed): GET /ai/data/alert-thresholds, one row per alert type, tenant-wide (branch_id null) or for\none branch (overrides the tenant row). Read only when capabilities list `alert_thresholds`; else the AI uses its\ndocumented defaults and every alert says `threshold_source: default`.",
+      "properties": {
+        "alert_type": {
+          "title": "Alert Type",
+          "type": "string"
+        },
+        "branch_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Branch Id"
+        },
+        "threshold": {
+          "title": "Threshold",
+          "type": "number"
+        },
+        "enabled": {
+          "default": true,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "updated_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Updated At"
+        }
+      },
+      "required": [
+        "alert_type",
+        "threshold"
+      ],
+      "title": "AlertThreshold",
+      "type": "object"
+    },
     "Capabilities": {
       "$defs": {
         "DataSource": {
@@ -871,7 +921,8 @@
                   "budgets",
                   "returns",
                   "batches",
-                  "appointments"
+                  "appointments",
+                  "alert_thresholds"
                 ],
                 "type": "string"
               },
@@ -963,7 +1014,8 @@
               "budgets",
               "returns",
               "batches",
-              "appointments"
+              "appointments",
+              "alert_thresholds"
             ],
             "type": "string"
           },
@@ -1081,7 +1133,8 @@
               "budgets",
               "returns",
               "batches",
-              "appointments"
+              "appointments",
+              "alert_thresholds"
             ],
             "type": "string"
           },
@@ -4956,6 +5009,897 @@
         "i18n_key"
       ],
       "title": "ForecastDriftAlert",
+      "type": "object"
+    },
+    "AlertsResult": {
+      "$defs": {
+        "Alert": {
+          "additionalProperties": false,
+          "properties": {
+            "alert_id": {
+              "title": "Alert Id",
+              "type": "string"
+            },
+            "type": {
+              "description": "alert type. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Type",
+              "type": "string",
+              "x-known-values": [
+                "sales_drop",
+                "sales_spike",
+                "product_decline",
+                "food_cost_pct_high",
+                "waste_pct_high",
+                "forecast_drift"
+              ]
+            },
+            "category": {
+              "description": "alert category. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Category",
+              "type": "string",
+              "x-known-values": [
+                "sales",
+                "products",
+                "food_cost",
+                "waste",
+                "forecast"
+              ]
+            },
+            "severity": {
+              "description": "alert severity. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Severity",
+              "type": "string",
+              "x-known-values": [
+                "medium",
+                "high"
+              ]
+            },
+            "notify": {
+              "title": "Notify",
+              "type": "boolean"
+            },
+            "branch_id": {
+              "title": "Branch Id",
+              "type": "string"
+            },
+            "product_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Product Id"
+            },
+            "metric": {
+              "title": "Metric",
+              "type": "string"
+            },
+            "value": {
+              "title": "Value",
+              "type": "number"
+            },
+            "threshold": {
+              "title": "Threshold",
+              "type": "number"
+            },
+            "comparison": {
+              "enum": [
+                "above",
+                "below"
+              ],
+              "title": "Comparison",
+              "type": "string"
+            },
+            "unit": {
+              "enum": [
+                "pct",
+                "ratio"
+              ],
+              "title": "Unit",
+              "type": "string"
+            },
+            "observed": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Observed"
+            },
+            "expected": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Expected"
+            },
+            "period": {
+              "$ref": "#/$defs/Period"
+            },
+            "title_key": {
+              "title": "Title Key",
+              "type": "string"
+            },
+            "reason_key": {
+              "title": "Reason Key",
+              "type": "string"
+            },
+            "params": {
+              "additionalProperties": true,
+              "default": {},
+              "title": "Params",
+              "type": "object"
+            },
+            "impact_estimate": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Impact Estimate"
+            },
+            "impact_basis": {
+              "anyOf": [
+                {
+                  "description": "impact basis. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+                  "type": "string",
+                  "x-known-values": [
+                    "lost_sales_vs_expected",
+                    "extra_sales_vs_expected",
+                    "lost_sales_units_x_price",
+                    "cost_above_threshold"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Impact Basis"
+            },
+            "calendar_context": {
+              "anyOf": [
+                {
+                  "description": "calendar context. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+                  "type": "string",
+                  "x-known-values": [
+                    "ramadan",
+                    "holiday"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Calendar Context"
+            },
+            "provenance": {
+              "$ref": "#/$defs/AlertProvenance"
+            }
+          },
+          "required": [
+            "alert_id",
+            "type",
+            "category",
+            "severity",
+            "notify",
+            "branch_id",
+            "metric",
+            "value",
+            "threshold",
+            "comparison",
+            "unit",
+            "period",
+            "title_key",
+            "reason_key",
+            "provenance"
+          ],
+          "title": "Alert",
+          "type": "object"
+        },
+        "AlertProvenance": {
+          "additionalProperties": false,
+          "description": "Where an alert came from: the engine that found it, the signals behind it and the data it used.",
+          "properties": {
+            "engine": {
+              "title": "Engine",
+              "type": "string"
+            },
+            "engine_version": {
+              "title": "Engine Version",
+              "type": "string"
+            },
+            "input_snapshot_id": {
+              "title": "Input Snapshot Id",
+              "type": "string"
+            },
+            "signal_ids": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "title": "Signal Ids",
+              "type": "array"
+            },
+            "threshold_source": {
+              "description": "threshold source. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Threshold Source",
+              "type": "string",
+              "x-known-values": [
+                "tenant",
+                "default",
+                "engine"
+              ]
+            },
+            "metric_source": {
+              "default": "ai_working",
+              "title": "Metric Source",
+              "type": "string"
+            },
+            "basis": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Basis"
+            },
+            "data_sources": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "title": "Data Sources",
+              "type": "array"
+            }
+          },
+          "required": [
+            "engine",
+            "engine_version",
+            "input_snapshot_id",
+            "threshold_source"
+          ],
+          "title": "AlertProvenance",
+          "type": "object"
+        },
+        "AlertsSummary": {
+          "additionalProperties": false,
+          "description": "Counts for the Overview and the bell.",
+          "properties": {
+            "total": {
+              "minimum": 0,
+              "title": "Total",
+              "type": "integer"
+            },
+            "notify": {
+              "minimum": 0,
+              "title": "Notify",
+              "type": "integer"
+            },
+            "by_severity": {
+              "additionalProperties": {
+                "type": "integer"
+              },
+              "default": {},
+              "title": "By Severity",
+              "type": "object"
+            },
+            "by_type": {
+              "additionalProperties": {
+                "type": "integer"
+              },
+              "default": {},
+              "title": "By Type",
+              "type": "object"
+            },
+            "by_branch": {
+              "additionalProperties": {
+                "type": "integer"
+              },
+              "default": {},
+              "title": "By Branch",
+              "type": "object"
+            }
+          },
+          "required": [
+            "total",
+            "notify"
+          ],
+          "title": "AlertsSummary",
+          "type": "object"
+        },
+        "EngineRun": {
+          "additionalProperties": false,
+          "properties": {
+            "run_id": {
+              "title": "Run Id",
+              "type": "string"
+            },
+            "tenant_id": {
+              "title": "Tenant Id",
+              "type": "string"
+            },
+            "engine_name": {
+              "title": "Engine Name",
+              "type": "string"
+            },
+            "engine_version": {
+              "title": "Engine Version",
+              "type": "string"
+            },
+            "input_snapshot_id": {
+              "title": "Input Snapshot Id",
+              "type": "string"
+            },
+            "period": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Period"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "status": {
+              "default": "completed",
+              "description": "run status. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Status",
+              "type": "string",
+              "x-known-values": [
+                "completed",
+                "skipped",
+                "failed"
+              ]
+            },
+            "warnings": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "title": "Warnings",
+              "type": "array"
+            },
+            "created_at": {
+              "format": "date-time",
+              "title": "Created At",
+              "type": "string"
+            }
+          },
+          "required": [
+            "run_id",
+            "tenant_id",
+            "engine_name",
+            "engine_version",
+            "input_snapshot_id"
+          ],
+          "title": "EngineRun",
+          "type": "object"
+        },
+        "Period": {
+          "additionalProperties": false,
+          "properties": {
+            "start": {
+              "format": "date",
+              "title": "Start",
+              "type": "string"
+            },
+            "end": {
+              "format": "date",
+              "title": "End",
+              "type": "string"
+            }
+          },
+          "required": [
+            "start",
+            "end"
+          ],
+          "title": "Period",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "description": "POST /ai/results/alerts (C-040). The current alerts of the tenant: replace the previous run's list.",
+      "properties": {
+        "contract_version": {
+          "default": "alerts.v1",
+          "description": "alerts contract version. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+          "title": "Contract Version",
+          "type": "string",
+          "x-known-values": [
+            "alerts.v1"
+          ]
+        },
+        "run": {
+          "$ref": "#/$defs/EngineRun"
+        },
+        "currency": {
+          "title": "Currency",
+          "type": "string"
+        },
+        "as_of": {
+          "format": "date",
+          "title": "As Of",
+          "type": "string"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/$defs/Alert"
+          },
+          "title": "Items",
+          "type": "array"
+        },
+        "types_evaluated": {
+          "default": [],
+          "items": {
+            "description": "alert type. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+            "type": "string",
+            "x-known-values": [
+              "sales_drop",
+              "sales_spike",
+              "product_decline",
+              "food_cost_pct_high",
+              "waste_pct_high",
+              "forecast_drift"
+            ]
+          },
+          "title": "Types Evaluated",
+          "type": "array"
+        },
+        "summary": {
+          "$ref": "#/$defs/AlertsSummary"
+        },
+        "impact_label": {
+          "default": "estimate",
+          "title": "Impact Label",
+          "type": "string"
+        },
+        "data_origin": {
+          "default": "unknown",
+          "title": "Data Origin",
+          "type": "string"
+        }
+      },
+      "required": [
+        "run",
+        "currency",
+        "as_of",
+        "items",
+        "summary"
+      ],
+      "title": "AlertsResult",
+      "type": "object"
+    },
+    "Alert": {
+      "$defs": {
+        "AlertProvenance": {
+          "additionalProperties": false,
+          "description": "Where an alert came from: the engine that found it, the signals behind it and the data it used.",
+          "properties": {
+            "engine": {
+              "title": "Engine",
+              "type": "string"
+            },
+            "engine_version": {
+              "title": "Engine Version",
+              "type": "string"
+            },
+            "input_snapshot_id": {
+              "title": "Input Snapshot Id",
+              "type": "string"
+            },
+            "signal_ids": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "title": "Signal Ids",
+              "type": "array"
+            },
+            "threshold_source": {
+              "description": "threshold source. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Threshold Source",
+              "type": "string",
+              "x-known-values": [
+                "tenant",
+                "default",
+                "engine"
+              ]
+            },
+            "metric_source": {
+              "default": "ai_working",
+              "title": "Metric Source",
+              "type": "string"
+            },
+            "basis": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Basis"
+            },
+            "data_sources": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "title": "Data Sources",
+              "type": "array"
+            }
+          },
+          "required": [
+            "engine",
+            "engine_version",
+            "input_snapshot_id",
+            "threshold_source"
+          ],
+          "title": "AlertProvenance",
+          "type": "object"
+        },
+        "Period": {
+          "additionalProperties": false,
+          "properties": {
+            "start": {
+              "format": "date",
+              "title": "Start",
+              "type": "string"
+            },
+            "end": {
+              "format": "date",
+              "title": "End",
+              "type": "string"
+            }
+          },
+          "required": [
+            "start",
+            "end"
+          ],
+          "title": "Period",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "alert_id": {
+          "title": "Alert Id",
+          "type": "string"
+        },
+        "type": {
+          "description": "alert type. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+          "title": "Type",
+          "type": "string",
+          "x-known-values": [
+            "sales_drop",
+            "sales_spike",
+            "product_decline",
+            "food_cost_pct_high",
+            "waste_pct_high",
+            "forecast_drift"
+          ]
+        },
+        "category": {
+          "description": "alert category. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+          "title": "Category",
+          "type": "string",
+          "x-known-values": [
+            "sales",
+            "products",
+            "food_cost",
+            "waste",
+            "forecast"
+          ]
+        },
+        "severity": {
+          "description": "alert severity. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+          "title": "Severity",
+          "type": "string",
+          "x-known-values": [
+            "medium",
+            "high"
+          ]
+        },
+        "notify": {
+          "title": "Notify",
+          "type": "boolean"
+        },
+        "branch_id": {
+          "title": "Branch Id",
+          "type": "string"
+        },
+        "product_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Product Id"
+        },
+        "metric": {
+          "title": "Metric",
+          "type": "string"
+        },
+        "value": {
+          "title": "Value",
+          "type": "number"
+        },
+        "threshold": {
+          "title": "Threshold",
+          "type": "number"
+        },
+        "comparison": {
+          "enum": [
+            "above",
+            "below"
+          ],
+          "title": "Comparison",
+          "type": "string"
+        },
+        "unit": {
+          "enum": [
+            "pct",
+            "ratio"
+          ],
+          "title": "Unit",
+          "type": "string"
+        },
+        "observed": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Observed"
+        },
+        "expected": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected"
+        },
+        "period": {
+          "$ref": "#/$defs/Period"
+        },
+        "title_key": {
+          "title": "Title Key",
+          "type": "string"
+        },
+        "reason_key": {
+          "title": "Reason Key",
+          "type": "string"
+        },
+        "params": {
+          "additionalProperties": true,
+          "default": {},
+          "title": "Params",
+          "type": "object"
+        },
+        "impact_estimate": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Impact Estimate"
+        },
+        "impact_basis": {
+          "anyOf": [
+            {
+              "description": "impact basis. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "type": "string",
+              "x-known-values": [
+                "lost_sales_vs_expected",
+                "extra_sales_vs_expected",
+                "lost_sales_units_x_price",
+                "cost_above_threshold"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Impact Basis"
+        },
+        "calendar_context": {
+          "anyOf": [
+            {
+              "description": "calendar context. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "type": "string",
+              "x-known-values": [
+                "ramadan",
+                "holiday"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Calendar Context"
+        },
+        "provenance": {
+          "$ref": "#/$defs/AlertProvenance"
+        }
+      },
+      "required": [
+        "alert_id",
+        "type",
+        "category",
+        "severity",
+        "notify",
+        "branch_id",
+        "metric",
+        "value",
+        "threshold",
+        "comparison",
+        "unit",
+        "period",
+        "title_key",
+        "reason_key",
+        "provenance"
+      ],
+      "title": "Alert",
+      "type": "object"
+    },
+    "AlertProvenance": {
+      "additionalProperties": false,
+      "description": "Where an alert came from: the engine that found it, the signals behind it and the data it used.",
+      "properties": {
+        "engine": {
+          "title": "Engine",
+          "type": "string"
+        },
+        "engine_version": {
+          "title": "Engine Version",
+          "type": "string"
+        },
+        "input_snapshot_id": {
+          "title": "Input Snapshot Id",
+          "type": "string"
+        },
+        "signal_ids": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Signal Ids",
+          "type": "array"
+        },
+        "threshold_source": {
+          "description": "threshold source. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+          "title": "Threshold Source",
+          "type": "string",
+          "x-known-values": [
+            "tenant",
+            "default",
+            "engine"
+          ]
+        },
+        "metric_source": {
+          "default": "ai_working",
+          "title": "Metric Source",
+          "type": "string"
+        },
+        "basis": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Basis"
+        },
+        "data_sources": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Data Sources",
+          "type": "array"
+        }
+      },
+      "required": [
+        "engine",
+        "engine_version",
+        "input_snapshot_id",
+        "threshold_source"
+      ],
+      "title": "AlertProvenance",
+      "type": "object"
+    },
+    "AlertsSummary": {
+      "additionalProperties": false,
+      "description": "Counts for the Overview and the bell.",
+      "properties": {
+        "total": {
+          "minimum": 0,
+          "title": "Total",
+          "type": "integer"
+        },
+        "notify": {
+          "minimum": 0,
+          "title": "Notify",
+          "type": "integer"
+        },
+        "by_severity": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "default": {},
+          "title": "By Severity",
+          "type": "object"
+        },
+        "by_type": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "default": {},
+          "title": "By Type",
+          "type": "object"
+        },
+        "by_branch": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "default": {},
+          "title": "By Branch",
+          "type": "object"
+        }
+      },
+      "required": [
+        "total",
+        "notify"
+      ],
+      "title": "AlertsSummary",
       "type": "object"
     },
     "Signal": {

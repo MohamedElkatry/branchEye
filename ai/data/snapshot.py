@@ -16,7 +16,7 @@ import pandas as pd
 
 from clients.dotnet_client import DotNetClient
 from contracts.data import Capabilities
-from data.quality import QualityReport, run_quality
+from data.quality import SETTINGS, QualityReport, normalize_setting, run_quality
 
 # Which capability a dataset needs. Datasets the client lacks are simply not pulled.
 DATASET_CAPABILITY = {
@@ -33,6 +33,7 @@ DATASET_CAPABILITY = {
     "stock-counts": "inventory",
     "waste": "waste",
     "bom": "bom",
+    "alert-thresholds": "alert_thresholds",  # C-040: fetched only when .NET declares it
 }
 
 DATE_COLUMNS = {
@@ -96,12 +97,19 @@ def build_snapshot(
         raise TenantMismatch(f"asked for tenant {expected_tenant!r} but .NET returned {caps.tenant_id!r}")
     wanted = datasets or list(DATASET_CAPABILITY)
     tables: dict[str, pd.DataFrame] = {}
+    unread: list[str] = []
     for name in wanted:
         if DATASET_CAPABILITY[name] not in caps.available:
             continue
-        df = client.fetch_df(name)
-        tables[name] = df
+        try:
+            df = client.fetch_df(name)
+            tables[name] = normalize_setting(name, df) if name in SETTINGS else df
+        except Exception as exc:
+            if name not in SETTINGS:
+                raise
+            unread.append(f"{name}: not read ({type(exc).__name__}); defaults apply")  # a setting never stops a run
     quality = run_quality(tables, caps)
+    quality.warnings += unread
     for name, cols in DATE_COLUMNS.items():
         if name in tables:
             for c in cols:

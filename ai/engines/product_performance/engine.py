@@ -14,6 +14,10 @@ Per branch, over its last WINDOW_DAYS complete days (up to the day its data is f
   cost, per unit) is at least the unit-weighted average of the products with a known cost. Classes: star (high,
   high), plowhorse (popular, low margin), puzzle (unpopular, high margin), dog (low, low). An unknown cost gives no
   class (unknown is never zero). product_class_change when a product's class differs between the two windows.
+- ramadan_shift (in product_decline details): "into" / "out_of" Ramadan (else null) when the two windows differ by
+  RAMADAN_SHIFT or more in their share of Ramadan days (data/calendar.py through the anomaly engine's calendar_info, Hijri countries, point in time). The
+  product mix changes in Ramadan (lunch items fall, iftar items rise), so the decline may be the season, not the
+  product: consumers say so (the alerts engine keeps it medium, off the bell, with its own reason text).
 Signals only: the `products` result shape is not in the .NET contract yet, so nothing is published from here.
 """
 
@@ -26,6 +30,7 @@ import pandas as pd
 from contracts.common import Period, Scope
 from contracts.signals import Signal
 from data.marts import sum_or_unknown
+from engines.anomaly.engine import country_calendar
 from engines.base import Engine, EngineOutput, RunContext
 
 ENABLED = os.environ.get("BE_INSIGHTS_PRODUCTS", "1").strip() != "0"
@@ -34,6 +39,7 @@ MIN_PRIOR_QTY = 20.0
 DECLINE_PCT = 30.0
 RELATIVE_POINTS = 15.0  # the product must fall this many points more than its branch
 POPULARITY_FACTOR = 0.7  # Kasavana & Smith (1982)
+RAMADAN_SHIFT = 0.25  # share of Ramadan days between the two windows
 
 
 def rate_change(now: float, before: float, days_now: int, days_before: int) -> float | None:
@@ -76,12 +82,21 @@ class ProductPerformanceEngine(Engine):
         products = dict(tuple(m.product_daily.groupby(m.product_daily["branch_id"].astype(str))))
         daily = dict(tuple(m.branch_daily.groupby(m.branch_daily["branch_id"].astype(str))))
         signals: list[Signal] = []
+        warnings: list[str] = []
+        calendars: dict = {}  # per country
+        first, final = (pd.Timestamp(d).date() for d in ctx.snapshot.window)
+        span = (first - pd.Timedelta(days=2 * WINDOW_DAYS), final)  # whole snapshot: windows end on different days
         for branch, until in m.complete_until.items():
             if branch not in products or branch not in daily:
                 continue
             end = pd.Timestamp(until)
             last = (end - pd.Timedelta(days=WINDOW_DAYS - 1), end)
             prior = (last[0] - pd.Timedelta(days=WINDOW_DAYS), last[0] - pd.Timedelta(days=1))
+            fasting = country_calendar(calendars, warnings, self.name, span, m.branch_countries.get(branch))[1]
+            share = [sum(d in fasting for d in pd.date_range(*w)) / WINDOW_DAYS for w in (last, prior)]
+            ramadan_shift = None  # "into": the last window holds more Ramadan days; "out_of": the earlier one
+            if abs(share[0] - share[1]) >= RAMADAN_SHIFT:
+                ramadan_shift = "into" if share[0] > share[1] else "out_of"
             trading = {w: self._trading_days(daily[branch], w) for w in (last, prior)}
             if min(trading.values()) == 0:
                 continue
@@ -122,14 +137,18 @@ class ProductPerformanceEngine(Engine):
                                       "share_now": round(now_qty / units[last], 4) if units[last] else 0.0,
                                       "share_before": round(before_qty / units[prior], 4),
                                       "menu_class": cls_shown,
-                                      "menu_class_before": cls_before, "window_days": WINDOW_DAYS})
+                                      "menu_class_before": cls_before, "window_days": WINDOW_DAYS,
+                                      "ramadan_shift": ramadan_shift,
+                                      "net_sales_now": round(float(windows[last]["net_sales"].get(product, 0.0)), 2),
+                                      "net_sales_before": round(float(windows[prior].loc[product, "net_sales"]), 2),
+                                      "qty_before": before_qty})
                     )  # fmt: skip
                 if cls_now and cls_before and cls_now != cls_before:
                     signals.append(
                         self._signal(ctx, "product_class_change", scope, last, now_qty, expected,
                                      {"from": cls_before, "to": cls_now, "window_days": WINDOW_DAYS})
                     )  # fmt: skip
-        return EngineOutput(signals=signals)
+        return EngineOutput(signals=signals, warnings=warnings)
 
     @staticmethod
     def _trading_days(daily: pd.DataFrame, w: tuple[pd.Timestamp, pd.Timestamp]) -> int:

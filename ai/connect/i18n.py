@@ -110,6 +110,65 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "Look at the unusual days and declining products of this branch for that month first.",
         "ar": "ابدأ بمراجعة الأيام غير المعتادة والمنتجات المتراجعة في هذا الفرع خلال ذلك الشهر.",
     },
+    # alerts (engines/alerts, C-040): one-line reasons; params come from the alert
+    "alert.reason.sales_drop": {
+        "en": "Sales at branch {branch_id} were {value}% against expected from {start} to {end} (alert at "
+        "{threshold}%).",
+        "ar": "مبيعات الفرع {branch_id} كانت {value}% مقارنة بالمتوقع من {start} إلى {end} (التنبيه عند {threshold}%).",
+    },
+    "alert.reason.sales_spike": {
+        "en": "Sales at branch {branch_id} were +{value}% against expected from {start} to {end} (alert at "
+        "+{threshold}%).",
+        "ar": "مبيعات الفرع {branch_id} كانت +{value}% مقارنة بالمتوقع من {start} إلى {end} (التنبيه عند "
+        "+{threshold}%).",
+    },
+    "alert.reason.product_decline": {
+        "en": "{product_id} at branch {branch_id} sold {value}% against its earlier rate over the last "
+        "{window_days} days (alert at {threshold}%).",
+        "ar": "مبيعات {product_id} في الفرع {branch_id} كانت {value}% مقارنة بمعدلها السابق خلال آخر "
+        "{window_days} يومًا (التنبيه عند {threshold}%).",
+    },
+    "alert.reason.food_cost_pct_high": {
+        "en": "Food cost at branch {branch_id} was {value}% of net sales from {start} to {end}, above the "
+        "{threshold}% limit.",
+        "ar": "تكلفة الطعام في الفرع {branch_id} بلغت {value}% من صافي المبيعات من {start} إلى {end}، أعلى "
+        "من الحد {threshold}%.",
+    },
+    "alert.reason.waste_pct_high": {
+        "en": "Waste at branch {branch_id} was {value}% of net sales from {start} to {end}, above the "
+        "{threshold}% limit.",
+        "ar": "الهالك في الفرع {branch_id} بلغ {value}% من صافي المبيعات من {start} إلى {end}، أعلى من الحد "
+        "{threshold}%.",
+    },
+    "alert.reason.product_decline_after_ramadan": {
+        "en": "{product_id} at branch {branch_id} sold {value}% against its earlier rate over the last "
+        "{window_days} days (alert at {threshold}%). The earlier days were Ramadan and the last ones were not, so "
+        "part of this can be the end of the Ramadan menu shift.",
+        "ar": "مبيعات {product_id} في الفرع {branch_id} كانت {value}% مقارنة بمعدلها السابق خلال آخر "
+        "{window_days} يومًا (التنبيه عند {threshold}%). الأيام السابقة كانت في رمضان والأخيرة لم تكن، فقد يرجع "
+        "جزء من ذلك إلى انتهاء تغيّر الطلب في رمضان.",
+    },
+    "alert.reason.product_decline_ramadan": {
+        "en": "{product_id} at branch {branch_id} sold {value}% against its earlier rate over the last "
+        "{window_days} days (alert at {threshold}%). The last days were Ramadan and the earlier ones were not, so "
+        "part of this can be the Ramadan menu shift.",
+        "ar": "مبيعات {product_id} في الفرع {branch_id} كانت {value}% مقارنة بمعدلها السابق خلال آخر "
+        "{window_days} يومًا (التنبيه عند {threshold}%). الأيام الأخيرة كانت في رمضان والسابقة لم تكن، فقد يرجع "
+        "جزء من ذلك إلى تغيّر الطلب في رمضان.",
+    },
+    "alert.title.sales_drop": {"en": "Sales below expected", "ar": "مبيعات أقل من المتوقع"},
+    "alert.title.sales_spike": {"en": "Sales above expected", "ar": "مبيعات أعلى من المتوقع"},
+    "alert.title.product_decline": {"en": "Product sales declining", "ar": "تراجع مبيعات منتج"},
+    "alert.title.food_cost_pct_high": {"en": "Food cost above threshold", "ar": "تكلفة الطعام أعلى من الحد"},
+    "alert.title.waste_pct_high": {"en": "Waste above threshold", "ar": "الهالك أعلى من الحد"},
+    "alert.title.forecast_drift": {"en": "Forecast accuracy drifted", "ar": "انحراف دقة التوقع"},
+    "alert.severity.high": {"en": "Critical", "ar": "حرج"},
+    "alert.severity.medium": {"en": "Warning", "ar": "تحذير"},
+    "alert.reason.forecast_drift": {
+        "en": "Forecast accuracy at branch {branch_id} has drifted ({metric} {value} against {threshold}) "
+        "from {start} to {end}.",
+        "ar": "دقة التوقع في الفرع {branch_id} انحرفت ({metric} {value} مقابل {threshold}) من {start} إلى {end}.",
+    },
 }
 
 

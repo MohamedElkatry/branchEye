@@ -175,6 +175,7 @@ Capability = Literal[
     "returns",
     "batches",
     "appointments",  # future modules
+    "alert_thresholds",  # C-040: the tenant's alert thresholds (a setting, not a POS source)
 ]
 
 
@@ -215,6 +216,18 @@ class Capabilities(Contract):
     data_origin: str | None = None  # "production" | "demo" | "synthetic" (contract request); None = unknown
 
 
+class AlertThreshold(Contract):
+    """C-040 (proposed): GET /ai/data/alert-thresholds, one row per alert type, tenant-wide (branch_id null) or for
+    one branch (overrides the tenant row). Read only when capabilities list `alert_thresholds`; else the AI uses its
+    documented defaults and every alert says `threshold_source: default`."""
+
+    alert_type: str  # open set: sales_drop, sales_spike, product_decline, food_cost_pct_high, waste_pct_high
+    branch_id: str | None = None  # None = every branch of the tenant
+    threshold: float  # in the alert's unit: % vs expected for sales and products (signed), % of net sales for costs
+    enabled: bool = True  # False switches the alert type off (for the branch, or the tenant)
+    updated_at: datetime | None = None
+
+
 # Which endpoint serves which contract. Used by the client and the mock, so they never drift.
 DATASETS: dict[str, type[Contract]] = {
     "branches": Branch,
@@ -230,6 +243,7 @@ DATASETS: dict[str, type[Contract]] = {
     "stock-counts": StockCount,
     "waste": WasteRecord,
     "bom": BomLine,
+    "alert-thresholds": AlertThreshold,  # C-040, proposed
 }
 
 

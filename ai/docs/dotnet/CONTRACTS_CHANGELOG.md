@@ -211,3 +211,64 @@ change: `provenance.libraries` lists `torch`, `chronos-forecasting` and `tirex-2
 and keep actual revisions; the AI's live accuracy (C-005) scores the forecast originally issued for each branch and
 cutoff. Full list of where each provenance item lives: `docs/handoff/FORECAST_PERSISTENCE.md`.
 
+
+---
+
+## C-040 (proposed): alerts result and tenant alert thresholds (23 Dec 2026, branch `feat/engines-launch`, not merged)
+
+IDs C-040 to C-049 are reserved for the engines branch (the forecast branch uses C-015 to C-022, C-021 is the
+Chronos-3 shadow storage, the assistant C-030 to C-039). **Pending .NET confirmation.** Fills the Overview counts, the Alerts list, Alert details and the notification bell.
+
+### 1. `POST /ai/results/alerts`: `AlertsResult` (`contract_version` `alerts.v1`), built and on
+One document per run: `run` (envelope), `currency` (of every impact), `as_of`, `items` (`Alert`), `summary` (`total`,
+`notify`, counts `by_severity`, `by_type`, `by_branch`), `types_evaluated`, `impact_label` (`estimate`),
+`data_origin`. Each `Alert`:
+
+| Field | Meaning |
+|---|---|
+| `alert_id` | deterministic: **upsert by id**. Type, branch, product, metric, and for sales drops/spikes the event's first day. Types read over a sliding window (product decline, food cost, waste, forecast drift) keep **one id while the condition lasts**, so the bell rings once; if an id you closed comes back, it is the same condition again: reopen it |
+| `type` | open set: `sales_drop`, `sales_spike`, `product_decline`, `food_cost_pct_high`, `waste_pct_high`, `forecast_drift` |
+| `category` | the screen's type filter, open set: `sales`, `products`, `food_cost`, `waste`, `forecast` |
+| `severity`, `notify` | `medium` \| `high` (open set); show `high` as "Critical" and `medium` as "Warning" (label keys `alert.severity.<code>`); `notify` is true for `high`: put it on the bell |
+| `title_key` | short title (`alert.title.<type>`) |
+| `branch_id`, `product_id` | ids; show names (C-014) |
+| `metric`, `value`, `threshold`, `comparison`, `unit` | the alert fires when `value` is `above`/`below` `threshold`. `pct`: % vs expected (sales, products) or % of net sales (costs); `ratio`: forecast accuracy |
+| `observed`, `expected` | the underlying amounts when there are any (money for sales, units for products) |
+| `period` | the days the alert is about. A sales drop / spike is a current alert only when it ends in the branch's last 7 final days: older events stay history |
+| `reason_key` + `params` | the one-line reason (`alert.reason.<type>`, texts in `ai/connect/i18n.py`); `product_decline_ramadan` when a product's last window is Ramadan and the earlier one is not (kept medium, off the bell) |
+| `calendar_context` | `ramadan` or `holiday` (an Eid or public holiday) when the period holds such days, else null; show it next to the period |
+| `impact_estimate`, `impact_basis` | money in `currency`, **always an estimate**, only where it can be counted: `lost_sales_vs_expected`, `extra_sales_vs_expected`, `lost_sales_units_x_price`, `cost_above_threshold`; `null` otherwise (forecast drift). Show it labelled "estimate" |
+| `provenance` | `engine`, `engine_version`, `input_snapshot_id`, `signal_ids`, `threshold_source` (`tenant` \| `default` \| `engine`), `metric_source` (`ai_working`), `basis`, `data_sources` (the branch's source names: the screen's "Data Source") |
+
+The list is the tenant's **current** alerts: replace the stored alerts **of the types in `types_evaluated`** (a type
+whose source engine failed is left out, so its previous alerts stay), keep older runs for history.
+**Branch scope (security):** the document is tenant-wide. `GET /ai/results/alerts` with a user token must return
+only `items` of the caller's branches and **recompute `summary`** from those items (`by_branch` names other
+branches otherwise). `run.warnings` never name a branch or quote a setting row. The mock does not scope by user
+(as for C-006), but `?branch_id=` returns **every** alerts document trimmed to that branch's items (possibly none,
+so a newer run where the branch has no alert is never hidden behind an older one) and recomputes `summary`.
+Values are AI working numbers, never the official KPIs (METRIC_OWNERSHIP.md); when `/ai/data/metrics` exists the
+cost alerts switch to the official figures.
+
+### 2. `GET /ai/data/alert-thresholds` (new dataset, capability `alert_thresholds`), consumer built
+One row per alert type, tenant-wide or per branch: `alert_type`, `branch_id` (null = every branch; a branch row
+overrides the tenant row), `threshold` (in the alert's unit, signed: `-15` = 15% below expected), `enabled` (false
+switches the type off), `updated_at`. The AI reads it only when capabilities list `alert_thresholds`; until then it
+uses these defaults and says so (`threshold_source: default`, a run warning). The sign matters: drops are negative,
+spikes positive, cost shares above 0 and at most 100. A row with an unknown type, an empty or non-numeric threshold
+or the wrong sign is left out with a run warning and the default applies; this dataset is a setting, so its errors
+never block the other engines (the AI reads it into the contract's types: a value of the wrong type becomes
+empty and is left out, and a left-out optional `branch_id` means tenant-wide):
+
+| `alert_type` | default | comparison |
+|---|---|---|
+| `sales_drop` | -15 (% vs expected) | below |
+| `sales_spike` | +25 | above |
+| `product_decline` | -30 (% vs earlier rate) | below |
+| `food_cost_pct_high` | 35 (% of net sales) | above |
+| `waste_pct_high` | 5 (% of net sales) | above |
+
+The engines that emit the signals keep their own statistical bar (robust z ≥ 3.5 for unusual days, the product
+rule's -30% and 15 points worse than the branch): a tenant threshold looser than that bar has no effect.
+**.NET must:** add the endpoint and the settings screen that writes it; accept and store `alerts`; serve the bell
+from `notify`. Mock: `demo-multi-pos` serves example thresholds.

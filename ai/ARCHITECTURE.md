@@ -111,6 +111,7 @@ Tenant (العميل)                       مثال: demo-multi-pos
 | Supplier prices | `engines/supplier_prices` | — | suppliers | planned |
 | Product performance | `engines/product_performance` | metrics (+ supplier_prices) | sales | **built (M3)**: products declining, menu class (Kasavana-Smith); signals only, `BE_INSIGHTS_PRODUCTS` |
 | Anomaly | `engines/anomaly` | metrics (+ forecast) | sales | **built (M3)**: unusual sales days (forecast or same-weekday median, robust z); signals only, `BE_INSIGHTS_ANOMALY` |
+| Alerts | `engines/alerts` | metrics (+ anomaly, product_performance, forecast) | sales | **built**: publishes `alerts` (C-040), tenant thresholds or defaults, `BE_ALERTS` |
 | Root cause | `engines/root_cause` | metrics (+ anomaly, supplier_prices) | sales | planned |
 | Inventory | `engines/inventory` | forecast (+ recipe_bom) | inventory | planned |
 | Recipe / BOM | `engines/recipe_bom` | forecast (+ supplier_prices) | bom | planned |

@@ -6,9 +6,10 @@ traced back to the exact data and code that produced it.
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Callable
 from datetime import date, datetime, timezone
-from typing import Annotated, Final, Literal
+from typing import Annotated, Any, Final, Literal
 
 from pydantic import AfterValidator, Field, WithJsonSchema
 
@@ -354,3 +355,98 @@ class ForecastAccuracyResult(Contract):
     data_origin: str = "unknown"
     production_validated: bool = False
     validation_label: str | None = None
+
+
+# ---------------------------------------------------------------- C-040: alerts (Overview, Alerts list, details, bell)
+ALERTS_CONTRACT_VERSIONS = ("alerts.v1",)
+ALERT_TYPES = ("sales_drop", "sales_spike", "product_decline", "food_cost_pct_high", "waste_pct_high", "forecast_drift")
+ALERT_SEVERITIES = ("medium", "high")
+THRESHOLD_SOURCES = ("tenant", "default", "engine")  # engine: a rule of the engine, not a tenant setting
+ALERT_CATEGORIES = ("sales", "products", "food_cost", "waste", "forecast")  # the screen's type filter
+CALENDAR_CONTEXTS = ("ramadan", "holiday")  # the alert's period holds Ramadan days / an Eid or public holiday
+# how an estimated impact was counted; no basis = no impact (it cannot be counted, e.g. forecast drift)
+IMPACT_BASES = ("lost_sales_vs_expected", "extra_sales_vs_expected", "lost_sales_units_x_price", "cost_above_threshold")
+ALERTS_CONTRACT_VERSION: Final = "alerts.v1"
+
+AlertType = Annotated[str, *_open(ALERT_TYPES, "alert type")]
+AlertSeverity = Annotated[str, *_open(ALERT_SEVERITIES, "alert severity")]
+AlertCategory = Annotated[str, *_open(ALERT_CATEGORIES, "alert category")]
+CalendarContext = Annotated[str, *_open(CALENDAR_CONTEXTS, "calendar context")]
+ThresholdSource = Annotated[str, *_open(THRESHOLD_SOURCES, "threshold source")]
+ImpactBasis = Annotated[str, *_open(IMPACT_BASES, "impact basis")]
+AlertsContractVersion = Annotated[str, *_open(ALERTS_CONTRACT_VERSIONS, "alerts contract version")]
+
+
+class AlertProvenance(Contract):
+    """Where an alert came from: the engine that found it, the signals behind it and the data it used."""
+
+    engine: str  # the engine whose finding it is (anomaly, product_performance, forecast, alerts)
+    engine_version: str
+    input_snapshot_id: str
+    signal_ids: list[str] = []
+    threshold_source: ThresholdSource
+    metric_source: str = "ai_working"  # AI working numbers; official KPIs stay .NET's (METRIC_OWNERSHIP.md)
+    basis: str | None = None  # e.g. forecast | same_weekday_median for sales alerts
+    data_sources: list[str] = []  # names of the branch's sources the alert reads (Capabilities.sources)
+
+
+class Alert(Contract):
+    alert_id: str  # deterministic: type, branch, product, metric (+ first day for sales events); upsert by id
+    type: AlertType
+    category: AlertCategory
+    severity: AlertSeverity  # show high as "Critical", medium as "Warning" (label keys alert.severity.<code>)
+    notify: bool  # show on the notification bell (severity high)
+    branch_id: str
+    product_id: str | None = None
+    metric: str  # net_sales, qty, food_cost_pct, waste_pct, relative_mase, interval_coverage
+    value: float  # compared with threshold, in `unit`
+    threshold: float
+    comparison: Literal["above", "below"]  # the alert fires when value is above / below threshold
+    unit: Literal["pct", "ratio"]
+    observed: float | None = None  # the underlying amount (money for sales, units for products), when there is one
+    expected: float | None = None
+    period: Period
+    title_key: str  # short title, i18n key (connect/i18n.py)
+    reason_key: str  # one-line reason, i18n key (connect/i18n.py); params fill it
+    params: dict[str, Any] = {}
+    impact_estimate: float | None = None  # money in AlertsResult.currency, ALWAYS an estimate; None = not countable
+    impact_basis: ImpactBasis | None = None
+    calendar_context: CalendarContext | None = None
+    provenance: AlertProvenance
+
+
+class AlertsSummary(Contract):
+    """Counts for the Overview and the bell."""
+
+    total: int = Field(ge=0)
+    notify: int = Field(ge=0)
+    by_severity: dict[str, int] = {}
+    by_type: dict[str, int] = {}
+    by_branch: dict[str, int] = {}
+
+    @classmethod
+    def of(cls, items: list[dict[str, Any]]) -> AlertsSummary:
+        """The counts of these alerts (as dicts: the engine's, or a stored document's trimmed to some branches)."""
+
+        def count(field: str) -> dict[str, int]:
+            return dict(Counter(str(a[field]) for a in items))
+
+        n = sum(bool(a["notify"]) for a in items)
+        return cls(total=len(items), notify=n, by_severity=count("severity"), by_type=count("type"),
+                   by_branch=count("branch_id"))  # fmt: skip
+
+
+class AlertsResult(Contract):
+    """POST /ai/results/alerts (C-040). The current alerts of the tenant: replace the previous run's list."""
+
+    contract_version: AlertsContractVersion = ALERTS_CONTRACT_VERSION
+    run: EngineRun
+    currency: str  # of every impact_estimate
+    as_of: date  # the last business day of the snapshot
+    items: list[Alert]
+    # alert types this run evaluated: replace the stored alerts of these types only (a failed source engine leaves
+    # its types out, so their previous alerts stay)
+    types_evaluated: list[AlertType] = []
+    summary: AlertsSummary
+    impact_label: str = "estimate"  # every impact_estimate is an estimate: show it labelled as one
+    data_origin: str = "unknown"

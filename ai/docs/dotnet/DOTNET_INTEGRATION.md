@@ -275,7 +275,7 @@ and the assistant, service token for internal use).
 | `metrics` | Metrics engine | **Not shown on dashboards.** Engine working numbers only (baselines, deltas, mixes). Official KPIs come from you (§3.5). Open question: remove it, or rename to `engine-features` (`METRIC_OWNERSHIP.md` §7). |
 | `forecasts` | Forecast engine | Forecast screen, labour and inventory screens (one result per `target`, C-002) |
 | `forecast-accuracy` | Forecast engine (C-005) | Forecast screen: accuracy to date, drift alerts |
-| `alerts` | Anomaly engine | Alerts list |
+| `alerts` | Alerts engine (`AlertsResult`, C-040) | Overview, Alerts list, Alert details, notification bell |
 | `root-causes` | Root cause engine | "Why" panels |
 | `products` | Product performance | Menu / product matrix |
 | `inventory` | Inventory engine | Stock, reorder suggestions |

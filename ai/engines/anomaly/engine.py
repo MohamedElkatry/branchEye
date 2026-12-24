@@ -20,7 +20,7 @@ snapshot's end, for Saudi branches only. A calendar that cannot be built is a wa
 forecast's calendar features are a separate switch and stay off.
 Consecutive flagged days in the same direction are one event, so one signal: its period is the run of days, observed
 and expected are their totals. Only events ending in the last LOOKBACK_DAYS of the snapshot are reported.
-Signals only: the `alerts` result shape is not in the .NET contract yet, so nothing is published from here.
+Signals only: the alerts engine (engines/alerts) turns them into published alerts (C-040).
 """
 
 from __future__ import annotations
@@ -96,6 +96,24 @@ def calendar_info(
     skip |= (c["ramadan_day"] == 1).fillna(False).astype(bool)
     ramadan = c["ramadan_day"].notna()
     return set(c.index[skip.to_numpy()]), set(c.index[ramadan.to_numpy()])
+
+
+def country_calendar(
+    cache: dict[str | None, tuple[set[pd.Timestamp], set[pd.Timestamp]]],
+    warnings: list[str],
+    who: str,
+    span: tuple[date, date],
+    country: str | None,
+) -> tuple[set[pd.Timestamp], set[pd.Timestamp]]:
+    """calendar_info over `span` (as known at its end), once per country per run; a broken calendar table is a
+    warning and an empty calendar, never a stopped engine."""
+    if country not in cache:
+        try:
+            cache[country] = calendar_info(span[0], span[1], country, span[1])
+        except Exception as exc:  # noqa: BLE001
+            warnings.append(f"{who}: no calendar for {country} ({type(exc).__name__})")
+            cache[country] = (set(), set())
+    return cache[country]
 
 
 def with_holidays(days: set[pd.Timestamp], holidays: Iterable[date]) -> set[pd.Timestamp]:
@@ -186,7 +204,6 @@ class AnomalyEngine(Engine):
     depends_on = ("metrics",)
     optional_deps = ("forecast",)
     requires = ("sales",)
-    result_kind = "alerts"
 
     def run(self, ctx: RunContext) -> EngineOutput:
         if not ENABLED:

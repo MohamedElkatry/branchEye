@@ -19,6 +19,10 @@ from pydantic import BaseModel
 from contracts.common import SCHEMA_VERSION, Period, Scope
 from contracts.data import DATASETS, Capabilities, DataSource
 from contracts.results import (
+    Alert,
+    AlertProvenance,
+    AlertsResult,
+    AlertsSummary,
     EngineRun,
     ForecastAccuracyResult,
     ForecastAccuracyRow,
@@ -65,6 +69,10 @@ EXTRA: dict[str, type[BaseModel]] = {
     "ForecastAccuracyResult": ForecastAccuracyResult,
     "ForecastAccuracyRow": ForecastAccuracyRow,
     "ForecastDriftAlert": ForecastDriftAlert,
+    "AlertsResult": AlertsResult,
+    "Alert": Alert,
+    "AlertProvenance": AlertProvenance,
+    "AlertsSummary": AlertsSummary,
     "Signal": Signal,
     "Insight": Insight,
     "UserContext": UserContext,
