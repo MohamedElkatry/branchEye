@@ -213,6 +213,55 @@ cutoff. Full list of where each provenance item lives: `docs/handoff/FORECAST_PE
 
 ---
 
+## C-021: shadow forecast storage, `forecast_shadow.v1` (24 Dec 2026, proposed; decided by Mohamed on 23 Dec 2026)
+
+**New result, proposed, pending .NET confirmation; nothing is sent until .NET builds it.** Chronos-3 for all branches
+is evaluated in shadow before any client sees it (`docs/plans/CHRONOS3_SHADOW_PLAN.md` on `feat/chronos3-shadow`;
+promotion criteria frozen 23 Dec). Mohamed decided on 23 Dec that **.NET owns durable shadow storage, in its own
+contract and table, isolated from the production forecasts.** The AI computes the shadow forecast in the run
+(`engines/forecast_shadow/` on `feat/chronos3-shadow`, off by default, `BE_FORECAST_CHRONOS3_SHADOW=0`) and keeps it
+in the run only until this endpoint exists. Full handoff: `docs/handoff/FORECAST_SHADOW.md`.
+
+**Endpoint.** `POST /ai/results/forecast-shadow` (service token, `Idempotency-Key` as C-022), one document per tenant
+run, sent after the production `forecasts` result (a shadow failure never delays or blocks it).
+`GET /ai/results/forecast-shadow?branch_id=&issued_from=&issued_to=` with the **AI service token only**: never a user
+token, never a screen.
+
+**Document (`forecast_shadow.v1`).**
+
+| Field | Type | Meaning |
+|---|---|---|
+| `contract_version` | string | `forecast_shadow.v1` |
+| `tenant_id`, `run_id`, `snapshot_id` | string | the same as the run's production `ForecastResult` (`run.tenant_id`, `run.run_id`, `run.input_snapshot_id`) |
+| `issued_at` | UTC timestamp | when the shadow forecast was issued |
+| `engine_version`, `config_hash` | string | the production result's `run.engine_version` and `provenance.config_hash` |
+| `candidate` | object | `model` (`chronos3`), `model_version` (library version and pinned weights revision), `strategy` (`chronos3_all_eligible`), `cross_learning` (bool) |
+| `incumbent` | object | `strategy` (`rule7`, today's production selection), `run_id` (the production result it shadows) |
+| `runtime` | object | `budget_s` (600), `hard_timeout_s` (900), `wall_s`, `outcome` (`completed`, `budget_exceeded`, `timeout`, `failed`), `reason` |
+| `coverage` | object | counts `eligible`, `scored`, `timed_out`, `failed`, `not_eligible`, and `scored_share` |
+| `branches[]` | list | `branch_id`, `status` (`scored`, `timeout`, `failed`, `not_eligible`), `reason`, `training_cutoff`, and when scored `points[]`: `date`, `point`, `quantiles` (level as a string, e.g. `"0.1"`, → value) |
+
+Open-set strings (`outcome`, `status`, `strategy`) follow the contracts' rule: accept unknown values.
+
+**Storage and isolation (.NET):** a separate table (runs and points), never the production forecast table; tenant
+isolation like every result; never returned by `GET /ai/results/forecasts`, a dashboard, an export, a notification
+or an assistant tool; idempotent on (`tenant_id`, `run_id`) (a second payload for the same run is refused or
+versioned, never merged); joined later to finalized actuals by (`tenant_id`, `branch_id`, business date) once the
+day is final (C-019); kept at least 13 months. A `timeout` or `failed` branch is a stored result, not an error: the
+nightly coverage is part of the evaluation.
+
+**Acceptance tests (.NET):** a stored shadow result never appears in any customer-facing endpoint, export,
+notification or assistant tool; another tenant's token cannot read or write it; resending the same (`tenant_id`,
+`run_id`) creates no second copy; a shadow failure never changes, delays or blocks the production forecast; shadow
+points join finalized actuals by tenant, branch and business date. Wanted before 1 Mar 2027, so the first live days
+are kept as issued.
+
+**Note for the shadow branch (not changed here):** its payload builder reads `incumbent.get("run_id")` and
+`incumbent.get("engine_version")`, which a `ForecastResult` keeps under `run` (`run.run_id`, `run.engine_version`):
+both would be `null`. Fix it there before the first publication.
+
+---
+
 ## C-023: insights carry their tenant; the insights result gets the run envelope (24 Dec 2026, branch `fix/pre-launch-2`, not merged)
 
 **Changes a document .NET stores; pending .NET confirmation.** Two changes to `POST /ai/results/insights`:

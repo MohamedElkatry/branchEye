@@ -31,6 +31,9 @@ The rest of the launch fix list, one commit each; contract changes in `docs/dotn
   check its exact facts (now marked `needs_real_demo_data`), still skip there and run wherever the data is. New CI
   job `test-foundation` (Python 3.12, `--extra foundation`, Hugging Face offline: no weights downloaded) runs the
   suite with torch, Chronos and TiRex installed.
+- **C-021 written in full** (`CONTRACTS_CHANGELOG.md`): the shadow forecast storage Mohamed assigned to .NET on 23 Dec
+  (`forecast_shadow.v1`: endpoint, every field, isolation, idempotency, retention, acceptance tests); the handoff
+  `docs/handoff/FORECAST_SHADOW.md` is copied from `feat/chronos3-shadow`. Documentation only: nothing is published.
 
 ## Engine 0.15.0, unreleased (branch `fix/pre-launch-hardening`, from `ai/main` b14d8d3; pull request for review, not merged)
 
