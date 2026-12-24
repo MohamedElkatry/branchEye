@@ -171,6 +171,10 @@ TEXT = {
         "ar": "ملاحظة: التواريخ المتوقعة قد تتغير (مثل رمضان والعيد، حتى الإعلان الرسمي).",
     },
     "inferred": {"en": "Inferred: ", "ar": "استنتاج: "},
+    "cause": {
+        "en": "Note: these are likely causes found in the data, not confirmed facts.",
+        "ar": "ملاحظة: هذه أسباب محتملة ظهرت في البيانات وليست حقائق مؤكدة.",
+    },
 }
 
 
@@ -726,6 +730,55 @@ def _old_data(stale_data: dict[str, str], lang: str) -> list[str]:
     ]
 
 
+CAUSE_TOOLS = frozenset({"get_root_causes", "investigate"})  # likely causes, never facts
+_BASIS = {"en": "Basis", "ar": "الأساس"}
+
+
+def _ranges(points: list[Evidence], used: list[Evidence], ledger: EvidenceLedger, lang: str) -> list[str]:
+    """A forecast is never a single number: where the answer states a point without its range, code adds the range."""
+    shown = {e.path for e in used}
+    lines = []
+    for e in points:
+        if not e.path.endswith("/point"):
+            continue
+        base = e.path.removesuffix("point")
+        low, high = (next((x for x in ledger.entries.values() if x.tool == e.tool and x.path == base + k), None)
+                     for k in ("lower", "upper"))  # fmt: skip
+        if low is None or high is None or (base + "lower" in shown and base + "upper" in shown):
+            continue
+        where = ", ".join(x for x in (f"{e.branch_id}" if e.branch_id else "", e.period or "") if x)
+        lines.append(
+            _say(
+                lang,
+                f"Forecast range{f' ({where})' if where else ''}: {render(low, lang)} to {render(high, lang)}.",
+                f"نطاق التوقع{f' ({where})' if where else ''}: من {render(low, lang)} إلى {render(high, lang)}.",
+            )
+        )
+    return lines[:3]
+
+
+def _basis(used: list[Evidence], until: dict[str, str], lang: str) -> str:
+    """One line under every answer that used data: which branches and periods the figures cover, how far the data
+    reaches and, for a forecast, when it was run. Written by code from the evidence, so a model cannot omit it."""
+    data = [e for e in used if e.tool != "get_calendar_context"]
+    if not data:
+        return ""
+    branches = sorted({e.branch_id for e in data if e.branch_id})
+    periods = list(dict.fromkeys(e.period for e in data if e.period))[:3]
+    ends = [until[b] for b in (branches or list(until)) if b in until]
+    runs = sorted({e.as_of for e in data if e.tool == "get_forecast" and e.as_of})
+    where = ", ".join(branches)
+    parts = [
+        _say(lang, f"branch {where}" if len(branches) == 1 else f"branches {where}" if branches else "your branches",
+             f"الفرع {where}" if len(branches) == 1 else f"الفروع {where}" if branches else "فروعك"),
+        *([", ".join(periods)] if periods else []),
+        _say(lang, f"data until {min(ends)}", f"البيانات حتى {min(ends)}") if ends
+        else _say(lang, "data end date unknown", "تاريخ انتهاء البيانات غير معروف"),
+        *([_say(lang, f"forecast run {runs[-1]}", f"تاريخ تشغيل التوقع {runs[-1]}")] if runs else []),
+    ]  # fmt: skip
+    return f"{_BASIS[lang]}: " + "; ".join(parts) + "."
+
+
 _SAYS_EXPECTED = re.compile(r"\bexpected\b|متوقع|يتوقع|يُتوقع", re.IGNORECASE)
 
 
@@ -736,8 +789,10 @@ def compose(
     *,
     lang: str,
     stale_data: dict[str, str] | None = None,
+    data_until: dict[str, str] | None = None,
 ) -> str:
-    """The reply: the verified text with inferences labelled, then what code knows is missing or must be shown."""
+    """The reply: the verified text with inferences labelled, then what code knows is missing or must be shown, and
+    the basis of every figure: its branch, period, the data's end date and the forecast's run time."""
     body = _label_inferences(v.text, lang) if v.text else ""
     parts: list[str] = []
     if body:
@@ -765,4 +820,10 @@ def compose(
             if shown not in body:
                 note = f"{note} ({shown})"
         parts.append(note)
+        parts.extend(_ranges(forecast, v.used, ledger, lang))
+    if answered & CAUSE_TOOLS:
+        parts.append(TEXT["cause"][lang])
+    basis = _basis(v.used, data_until or {}, lang)
+    if basis:
+        parts.append(basis)
     return "\n".join(parts)

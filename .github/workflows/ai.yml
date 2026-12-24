@@ -79,6 +79,8 @@ jobs:
           uv run --frozen --no-sync pytest -o addopts="" -rs --timeout=300 --durations=25
           --cov=app --cov=contracts --cov=clients --cov=data --cov=engines --cov=connect --cov=agent
           --cov-report=term:skip-covered --cov-report=xml:coverage.xml --cov-fail-under=90
+      - name: assistant release gate (mock, golden v3; a real-model run is separate)
+        run: uv run --frozen --no-sync python -m eval.release_gate --mock
       - name: contracts docs are up to date
         run: |
           uv run --frozen --no-sync python -m scripts.export_contracts
