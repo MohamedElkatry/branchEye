@@ -408,6 +408,9 @@ Each finding was reproduced by a test in `tests/test_hardening_code_review.py` t
 - Tools with no producer stay hidden (now also in `AgentConfig()`'s default; `BE_ASSISTANT_TOOLS=all` shows them), and a
   question about their topic (stock, waste by reason or item, staffing, product classes, the calendar) gets a fixed
   "Not available yet" line from code, in Arabic or English (`agent/tools/availability.py` `not_available`).
+- `get_forecast`: at most 14 days (the schema already refused more; now no row past the horizon reaches the model either,
+  even if the result holds 28) and at most 70 rows: more branches get fewer days each, the first branches keep one day
+  when there are more than 70, and a note and status `partial` say so (`agent/tools/shaping.py` `MAX_FORECAST_ROWS`).
 
 ### Independent review fixes (24 Dec 2026)
 - Numbers written in words ("عشرين بالمئة", "two hundred thousand riyals") need a source like digits, and a value followed
