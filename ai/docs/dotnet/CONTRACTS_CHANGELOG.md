@@ -340,3 +340,23 @@ run several replicas of the image behind one URL without sending each tenant to 
 the memory of the container that accepted it; another replica answers `404` to its `GET`). Map the status code;
 no field changed.
 
+---
+
+## C-027: Hijri day flags on every forecast point (24 Dec 2026, engine 0.15.1, branch `fix/pre-launch-2`, not merged)
+
+**Two new OPTIONAL fields on `ForecastPoint`, within `forecast.v1`** (new optional fields are allowed in v1; ignore
+them if you are not ready):
+
+| Field | Type | Meaning |
+|---|---|---|
+| `calendar_events` | list of strings, default `[]` | the day's Hijri events, open set: `ramadan`, `last_10_nights`, `eid_al_fitr_eve`, `eid_al_fitr` (days 1-7), `eid_al_adha_eve` (Arafah), `eid_al_adha` (days 1-7). `[]` on other days and for branches outside Hijri-calendar countries |
+| `calendar_status` | string or null | `expected` (Umm al-Qura, not announced) or `confirmed` (the country's authority announced the month start); null when `calendar_events` is empty |
+
+Computed for any year from the calendar as known when the run was issued (`docs/CALENDAR.md`, policy). The numbers
+do not change: forecast 0.15.1 gives the same points as 0.15.0 (`output_hash` changes because the points carry the
+new fields).
+
+**.NET:** store both with the point; show "Eid" / "last ten nights" next to the number, and "expected date" while
+`calendar_status` is `expected`. Accept unknown event names. When a moon-sighting announcement moves a date, the AI
+lists the forecasts to re-run (`docs/runbooks/MOON_SIGHTING.md`).
+

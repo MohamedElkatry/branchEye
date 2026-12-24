@@ -2359,6 +2359,40 @@
               ],
               "default": null,
               "title": "Day Status"
+            },
+            "calendar_events": {
+              "default": [],
+              "items": {
+                "description": "Hijri calendar event of a forecast day. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+                "type": "string",
+                "x-known-values": [
+                  "ramadan",
+                  "last_10_nights",
+                  "eid_al_fitr_eve",
+                  "eid_al_fitr",
+                  "eid_al_adha_eve",
+                  "eid_al_adha"
+                ]
+              },
+              "title": "Calendar Events",
+              "type": "array"
+            },
+            "calendar_status": {
+              "anyOf": [
+                {
+                  "description": "whether the day's Hijri date is announced. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+                  "type": "string",
+                  "x-known-values": [
+                    "expected",
+                    "confirmed"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Calendar Status"
             }
           },
           "required": [
@@ -3982,6 +4016,40 @@
           ],
           "default": null,
           "title": "Day Status"
+        },
+        "calendar_events": {
+          "default": [],
+          "items": {
+            "description": "Hijri calendar event of a forecast day. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+            "type": "string",
+            "x-known-values": [
+              "ramadan",
+              "last_10_nights",
+              "eid_al_fitr_eve",
+              "eid_al_fitr",
+              "eid_al_adha_eve",
+              "eid_al_adha"
+            ]
+          },
+          "title": "Calendar Events",
+          "type": "array"
+        },
+        "calendar_status": {
+          "anyOf": [
+            {
+              "description": "whether the day's Hijri date is announced. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "type": "string",
+              "x-known-values": [
+                "expected",
+                "confirmed"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Calendar Status"
         }
       },
       "required": [

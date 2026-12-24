@@ -51,7 +51,7 @@ from data.calendar import calendar_version
 from data.snapshot import Snapshot
 from engines.base import Engine, EngineOutput, RunContext, requires_package
 from engines.forecast.backtest import HORIZON_DAYS, BacktestPlan, plan_origins, run_backtest, summarize
-from engines.forecast.calendar_features import features_for, segment
+from engines.forecast.calendar_features import day_flags, features_for, segment
 from engines.forecast.closures import (
     BranchMeta,
     apply_declared_closures,
@@ -107,12 +107,13 @@ def forecast_points(
     closed_dates: frozenset[date] = frozenset(),
     suspected_weekdays: frozenset[int] = frozenset(),
     declared_hours: bool = False,
+    calendar: dict[date, tuple[list[str], str]] | None = None,
 ) -> list[ForecastPoint]:
     """Contract points (horizon 1 = the first forecast day). Seasonal naive is traced to a history day; any other
     served model's points have method "model" (branch.model names it), or the declared-closure method.
     lower / upper only with accepted F4 quantiles (one per horizon). day_status (C-015): declared_closed, else
     suspected_closure on an undeclared weekday that is usually empty, else expected_open with declared hours, else
-    schedule_unknown."""
+    schedule_unknown. calendar_events / calendar_status (C-027): the day's Hijri events (calendar_features.day_flags)."""
     out = []
     for h, (d, r) in enumerate(forecast.iterrows(), start=1):
         point = round(float(r.point), 2)
@@ -149,9 +150,14 @@ def forecast_points(
                 source_value=None if pd.isna(val) else round(float(val), 2),
                 day_status=status,
                 **bounds,
+                **_calendar_fields((calendar or {}).get(d.date())),
             )
         )
     return out
+
+
+def _calendar_fields(flags: tuple[list[str], str] | None) -> dict[str, Any]:
+    return {} if flags is None else {"calendar_events": list(flags[0]), "calendar_status": flags[1]}
 
 
 @dataclass
@@ -290,7 +296,7 @@ def tenant_present(snap: Snapshot, metas: Mapping[str, BranchMeta]) -> date | No
 
 class ForecastEngine(Engine):
     name = "forecast"
-    version = "0.15.0"  # 0.14.0 + pre-launch hardening (CHANGELOG); not merged
+    version = "0.15.1"  # 0.15.0 + C-027 Hijri day flags on the points (numbers unchanged); not merged
     depends_on = ("metrics",)
     optional_deps = ()
     requires = ("sales",)
@@ -425,6 +431,7 @@ class ForecastEngine(Engine):
             closed_dates=frozenset(meta.closed_dates(None)),
             suspected_weekdays=frozenset(check.checks.possibly_closed_weekdays),
             declared_hours=meta.has_declared_hours,
+            calendar=day_flags(meta, forecast.index.min(), forecast.index.max()) if len(forecast) else None,
         )
         return branch, points, warnings
 

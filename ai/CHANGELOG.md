@@ -38,6 +38,11 @@ The rest of the launch fix list, one commit each; contract changes in `docs/dotn
   (`app/runs.py`, `RUN_SLOT`), so two forecasts never run side by side in one process (each already uses every core);
   at most `BE_MAX_QUEUED_RUNS` (50) wait, one more is refused with `429` and `Retry-After`. The image starts one
   uvicorn process (`--workers 1`).
+- **Forecast 0.15.1, Eid and the last ten nights flagged on every point (C-027):** `calendar_events` (`ramadan`,
+  `last_10_nights`, `eid_al_fitr_eve`, `eid_al_fitr`, `eid_al_adha_eve`, `eid_al_adha`) and `calendar_status`
+  (`expected` / `confirmed`), for any year, Hijri-calendar countries only, as known when the run was issued. The
+  numbers do not change (version bumped because the points carry new fields). The policy (what adjusts the number on
+  those days and what only flags it) is written in `docs/CALENDAR.md`.
 
 ## Engine 0.15.0, unreleased (branch `fix/pre-launch-hardening`, from `ai/main` b14d8d3; pull request for review, not merged)
 

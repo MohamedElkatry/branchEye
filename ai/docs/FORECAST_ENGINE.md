@@ -244,6 +244,10 @@ closed weekday.
   public holidays), the day before and after a holiday or Eid, payday (SA only until a tenant declares one), Ramadan,
   last 10 nights, Eid eve, days 1-3, days 4-7 (al-Fitr and al-Adha together). Hijri events only for SA, AE, EG; a
   branch with no country and no declared holidays gets no calendar (models as in 0.7.9).
+- **Hijri day flags (engine 0.15.1, C-027):** every point carries `calendar_events` (Ramadan, its last ten nights,
+  the Eid eves and Eid days 1-7) and `calendar_status` (`expected` / `confirmed`), whatever `BE_FORECAST_CALENDAR`
+  says, as known when the run was issued (`calendar_features.day_flags`). Flags only: the numbers are 0.15.0's. What
+  adjusts the number on those days: `docs/CALENDAR.md`, policy.
   - `auto_arima`: regression on the dummies with SARIMA errors (series and dummies weekly differenced, seasonal
     MA(1)); a dummy with fewer than 3 days in the training window is dropped.
   - `auto_ets`, `theta`: day classes. A class (one per day, Eid first, payday last) with at least 3 past days gets a

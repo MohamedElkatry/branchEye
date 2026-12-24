@@ -65,6 +65,11 @@ RUN_STATUSES = ("completed", "skipped", "failed")
 # weeks that nobody declared closed; the number is the model's, NOT a reliable demand figure (decision 5 pending).
 # expected_open: declared opening hours, no closure. schedule_unknown: no declared hours, so nothing is known.
 DAY_STATUSES = ("declared_closed", "suspected_closure", "expected_open", "schedule_unknown")
+# C-027: the Hijri events of a forecast day (Ramadan, its last ten nights, the two Eids and their eves; Arafah is the
+# Eid al-Adha eve), from the calendar as known when the run was issued, in Hijri-calendar countries only, for any year.
+# confirmed: the country's authority announced the month start (a moon sighting); expected: Umm al-Qura, not announced.
+CALENDAR_EVENTS = ("ramadan", "last_10_nights", "eid_al_fitr_eve", "eid_al_fitr", "eid_al_adha_eve", "eid_al_adha")
+CALENDAR_STATUSES = ("expected", "confirmed")
 
 QualityStatus = Annotated[str, *_open(QUALITY_STATUSES, "quality status")]
 CompletenessBasis = Annotated[str, *_open(COMPLETENESS_BASES, "completeness basis")]
@@ -72,6 +77,8 @@ ClassificationBasis = Annotated[str, *_open(CLASSIFICATION_BASES, "classificatio
 Split = Annotated[str, *_open(SPLITS, "backtest split")]
 BranchStatus = Annotated[str, *_open(BRANCH_STATUSES, "branch status")]
 DayStatus = Annotated[str, *_open(DAY_STATUSES, "forecast day status")]
+CalendarEvent = Annotated[str, *_open(CALENDAR_EVENTS, "Hijri calendar event of a forecast day")]
+CalendarStatus = Annotated[str, *_open(CALENDAR_STATUSES, "whether the day's Hijri date is announced")]
 Target = Annotated[str, *_open(TARGETS, "forecast target")]
 Unit = Annotated[str, *_open(UNITS, "unit")]
 Method = Annotated[str, *_open(METHODS, "forecast method")]
@@ -263,6 +270,8 @@ class ForecastPoint(Contract):
     upper: float | None = None
     interval_level: float | None = Field(default=None, gt=0, lt=1)
     day_status: DayStatus | None = None  # C-015; None only from producers older than C-015
+    calendar_events: list[CalendarEvent] = []  # C-027; [] on a day without one, or outside Hijri countries
+    calendar_status: CalendarStatus | None = None  # C-027; set only when calendar_events is not empty
 
 
 class ForecastSource(Contract):

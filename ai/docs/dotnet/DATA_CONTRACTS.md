@@ -443,6 +443,8 @@ Every result carries an `EngineRun` so any number can be traced to its data and 
 | `upper` | decimal \| null | no | default `null` |
 | `interval_level` | decimal \| null | no | default `null` |
 | `day_status` | string, open set: `declared_closed` \| `suspected_closure` \| `expected_open` \| `schedule_unknown` \| null | no | default `null` |
+| `calendar_events` | list[string, open set: `ramadan` \| `last_10_nights` \| `eid_al_fitr_eve` \| `eid_al_fitr` \| `eid_al_adha_eve` \| `eid_al_adha`] | no | default `[]` |
+| `calendar_status` | string, open set: `expected` \| `confirmed` \| null | no | default `null` |
 
 ### Insight
 

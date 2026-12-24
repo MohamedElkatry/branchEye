@@ -1,0 +1,98 @@
+"""Ramadan and Eid in the forecast, for any year (pre-launch 2, Part 2): the day flags of C-027 and moon-sighting
+overrides from config. Hijri dates come from Umm al-Qura (hijridate) and announced overrides, never a fixed year."""
+
+from __future__ import annotations
+
+from datetime import date
+
+import pandas as pd
+import pytest
+
+from data import calendar as cal
+from engines.forecast import calendar_features as cf
+from engines.forecast.closures import BranchMeta
+
+HEADER = "event,hijri_year,month_start,announced_at,source\n"
+
+
+def _shawwal_one(hijri_year: int) -> date:
+    return cal.umm_al_qura_month_start(hijri_year, cal.SHAWWAL)
+
+
+# ---------------------------------------------------------------- C-027: Eid and the last ten nights are flagged
+@pytest.mark.parametrize("hijri_year", [1448, 1455, 1470])  # 2027, 2033 (Ramadan in January), 2048
+def test_eid_and_the_last_ten_nights_are_flagged_in_any_year(hijri_year):
+    eid = _shawwal_one(hijri_year)
+    meta = BranchMeta(country="SA")
+    flags = cf.day_flags(meta, pd.Timestamp(eid) - pd.Timedelta(days=12), pd.Timestamp(eid) + pd.Timedelta(days=9))
+    day = lambda k: flags.get(eid + pd.Timedelta(days=k).to_pytimedelta(), ([], None))[0]  # noqa: E731
+    assert day(-11) == ["ramadan"]  # Ramadan 19 or 20
+    assert day(-2) == ["ramadan", "last_10_nights"]
+    assert day(-1) == ["ramadan", "last_10_nights", "eid_al_fitr_eve"]  # the last night of Ramadan is Eid's eve
+    assert day(0) == day(6) == ["eid_al_fitr"]  # Eid days 1 and 7
+    assert day(7) == []  # day 8: back to normal
+    assert {s for _, s in flags.values()} == {"expected"}  # Umm al-Qura, nothing announced for that year
+
+
+def test_arafah_and_eid_al_adha_are_flagged():
+    adha = cal.umm_al_qura_month_start(1449, cal.DHU_AL_HIJJAH) + pd.Timedelta(days=9).to_pytimedelta()
+    flags = cf.day_flags(BranchMeta(country="AE"), pd.Timestamp(adha) - pd.Timedelta(days=1), pd.Timestamp(adha))
+    assert flags[adha - pd.Timedelta(days=1).to_pytimedelta()][0] == ["eid_al_adha_eve"]
+    assert flags[adha][0] == ["eid_al_adha"]
+
+
+def test_no_flags_outside_hijri_countries_or_without_a_country():
+    span = pd.Timestamp("2027-03-01"), pd.Timestamp("2027-03-20")
+    assert cf.day_flags(BranchMeta(country="US"), *span) == {}
+    assert cf.day_flags(BranchMeta(), *span) == {}
+
+
+def test_an_announced_saudi_sighting_confirms_and_moves_the_days_for_saudi_branches_only(tmp_path, monkeypatch):
+    """Expected vs confirmed: Umm al-Qura is expected; an announcement fixes the month start. The last ten nights and
+    the Eid al-Fitr eve are confirmed only once 1 Shawwal is announced."""
+    eid = _shawwal_one(1448)
+    later = eid + pd.Timedelta(days=1).to_pytimedelta()  # crescent not sighted: Ramadan has 30 days
+    path = tmp_path / "sa_overrides.csv"
+    path.write_text(HEADER + f"shawwal,1448,{later},{eid}T19:30:00+03:00,test announcement\n")
+    monkeypatch.setattr(cal, "OVERRIDES", path)
+    span = pd.Timestamp(eid) - pd.Timedelta(days=3), pd.Timestamp(later) + pd.Timedelta(days=1)
+    sa, eg = cf.day_flags(BranchMeta(country="SA"), *span), cf.day_flags(BranchMeta(country="EG"), *span)
+    assert sa[eid] == (["ramadan", "last_10_nights", "eid_al_fitr_eve"], "confirmed")  # moved one day
+    assert sa[later] == (["eid_al_fitr"], "confirmed")
+    assert eg[eid] == (["eid_al_fitr"], "expected")  # Egypt keeps Umm al-Qura (F9)
+
+
+def test_the_forecast_points_carry_the_flags_and_the_numbers_do_not_move():
+    from contracts.data import Branch, Capabilities, Product
+    from contracts.results import ForecastResult
+    from data.quality import QualityReport
+    from data.snapshot import Snapshot
+    from engines.base import RunContext
+    from engines.forecast import parallel
+    from engines.forecast.engine import ForecastEngine
+    from eval.runtime_scale import sales_lines
+
+    def run(country: str) -> ForecastResult:
+        caps = Capabilities(tenant_id="t-eid", available=["sales"], data_origin="synthetic")
+        products = pd.DataFrame([Product(product_id="p1", name="all", category="all", list_price=1.0).model_dump()])
+        branches = pd.DataFrame([Branch(branch_id="br000", name="b", country=country).model_dump()])
+        lines = sales_lines(1, 150, end="2027-02-28")  # the 14 forecast days hold the end of Ramadan 1448 and Eid
+        tables = {"sales-lines": lines, "products": products, "branches": branches}
+        eng = ForecastEngine()
+        eng.use_pool = eng.use_foundation = False
+        old, parallel.WORKERS = parallel.WORKERS, 1
+        try:
+            out = eng.run(RunContext(run_id="r", snapshot=Snapshot("s", caps, tables, QualityReport()), outputs={}))
+        finally:
+            parallel.WORKERS = old
+        return ForecastResult.model_validate(out.result)
+
+    sa, us = run("SA"), run("US")
+    eid = _shawwal_one(1448)
+    by_day = {p.date: p for p in sa.points}
+    assert by_day[eid].calendar_events == ["eid_al_fitr"] and by_day[eid].calendar_status == "expected"
+    assert "last_10_nights" in by_day[eid - pd.Timedelta(days=2).to_pytimedelta()].calendar_events
+    assert all(p.calendar_events == [] and p.calendar_status is None for p in us.points)
+    assert all((p.calendar_status is None) == (p.calendar_events == []) for p in sa.points)
+    # flags only: with BE_FORECAST_CALENDAR off the per-branch numbers ignore the country's Hijri days
+    assert [p.point for p in sa.points] == [p.point for p in us.points]
