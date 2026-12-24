@@ -23,6 +23,14 @@ The rest of the launch fix list, one commit each; contract changes in `docs/dotn
   branch with enough recent history) said `completed`; it now says `no_forecast` (failures still decide first, and
   it wins over `nothing_to_do`). The orchestrator records which engines it really ran (`RunReport.ran`), so a
   forecast skipped for missing data or not asked for changes nothing. The forecast engine is untouched.
+- **CI runs the demo tenant's end-to-end tests and the foundation extra:** without the git-ignored demo files, 102
+  tests skipped on CI. `tests/conftest.py` now writes a seeded SYNTHETIC stand-in (`tests/synthetic_coffee_chain.py`:
+  the same files, columns and branch ids, every number generated, the planted stories kept) to a temporary folder and
+  points the mock at it (`BE_MOCK_DATA_DIR`) when the real files are absent; with them present nothing changes. On a
+  data-free checkout 92 of the 102 now run; the 10 that compare with the real file's reference metrics, and 6 that
+  check its exact facts (now marked `needs_real_demo_data`), still skip there and run wherever the data is. New CI
+  job `test-foundation` (Python 3.12, `--extra foundation`, Hugging Face offline: no weights downloaded) runs the
+  suite with torch, Chronos and TiRex installed.
 
 ## Engine 0.15.0, unreleased (branch `fix/pre-launch-hardening`, from `ai/main` b14d8d3; pull request for review, not merged)
 

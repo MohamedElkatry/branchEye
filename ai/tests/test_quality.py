@@ -1,6 +1,7 @@
 import pandas as pd
 
 from data.quality import run_quality
+from tests.synthetic_coffee_chain import needs_real_demo_data
 
 
 def test_quality_passes_on_dataset(snapshot):
@@ -22,6 +23,7 @@ def test_missing_day_is_a_warning_not_zero():
 
 
 # ---------------------------------------------------------------- business rules
+@needs_real_demo_data  # exact facts of the real demo file
 def test_business_checks_run_and_flag_the_bakery_lead_time(snapshot):
     checks = {c["check"]: c["status"] for c in snapshot.quality.checks}
     assert len(checks) >= 15

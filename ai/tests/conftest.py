@@ -1,3 +1,8 @@
+import os
+import shutil
+import tempfile
+from pathlib import Path
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -12,6 +17,28 @@ from mock_dotnet.main import app as mock_app
 # its files is reported as skipped with this reason. Where the data is present this hook changes nothing, and
 # BE_STRICT_SKIPS=1 still fails any other skip (tests/skip_guard.py).
 COFFEE_CHAIN_MISSING = "coffee_chain demo dataset not in datasets/coffee_chain (git-ignored; README Datasets)"
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    """Without the demo files (public CI), the mock's demo tenant serves the in-repo SYNTHETIC stand-in instead
+    (tests/synthetic_coffee_chain.py, written once per session to a temporary folder), so its end-to-end tests run.
+    A test that reads the real files themselves (their reference metrics, row counts) still skips, below."""
+    if (COFFEE_CHAIN_DIR / "02_sales_lines.csv").is_file() or os.environ.get("BE_MOCK_DATA_DIR"):
+        return
+    from tests.synthetic_coffee_chain import write
+
+    folder = Path(tempfile.mkdtemp(prefix="synthetic-coffee-chain-"))
+    os.environ["BE_MOCK_DATA_DIR"] = str(write(folder))
+    config.stash[_SYNTHETIC] = folder
+
+
+def pytest_unconfigure(config: pytest.Config) -> None:
+    if (folder := config.stash.get(_SYNTHETIC, None)) is not None:
+        os.environ.pop("BE_MOCK_DATA_DIR", None)
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+_SYNTHETIC = pytest.StashKey[Path]()
 
 
 def _missing_coffee_chain(excinfo: pytest.ExceptionInfo[BaseException]) -> bool:

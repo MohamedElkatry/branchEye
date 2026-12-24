@@ -294,3 +294,43 @@ def test_the_api_reports_no_forecast_even_with_the_nothing_to_do_flag(service_ap
     )
     _, state = run_and_wait(service_api, KEY, {"tenant_id": "demo-coffee-chain", "publish": False})
     assert state["result"]["outcome"] == "no_forecast"
+
+
+# ---------------------------------------------------------------- 5. the demo tenant's end-to-end tests run on CI
+def test_the_synthetic_stand_in_is_seeded_and_passes_the_quality_gate(tmp_path, monkeypatch):
+    """Without the git-ignored demo files about 100 end-to-end tests skipped on CI; tests/conftest.py now serves this
+    stand-in through the mock (BE_MOCK_DATA_DIR) when the files are absent."""
+    import pandas as pd
+    from fastapi.testclient import TestClient
+
+    from clients.dotnet_client import DotNetClient
+    from data.snapshot import build_snapshot
+    from mock_dotnet.main import app as mock_app
+    from tests.synthetic_coffee_chain import write
+
+    a, b = write(tmp_path / "a"), write(tmp_path / "b")
+    names = sorted(p.name for p in a.iterdir())
+    assert names == sorted(p.name for p in b.iterdir()) and len(names) == 13
+    assert all((a / n).read_bytes() == (b / n).read_bytes() for n in names)  # the same files every time
+    monkeypatch.setenv("BE_MOCK_DATA_DIR", str(a))  # the path the API takes: the mock's adapter, then the snapshot
+    snap = build_snapshot(DotNetClient("http://mock", "test-token", page_size=20000, http=TestClient(mock_app)))
+    assert snap.quality.passed, snap.quality.errors
+    sales = snap.tables["sales-lines"]
+    assert sorted(sales["branch_id"].astype(str).unique()) == ["3", "5", "8"]
+    days = pd.to_datetime(sales["business_date"])
+    assert (days.min(), days.max(), days.nunique()) == (pd.Timestamp("2023-01-01"), pd.Timestamp("2023-06-30"), 181)
+    monthly = sales.assign(m=days.dt.month).groupby("m")["net_amount"].sum()
+    assert monthly[6] > 1.5 * monthly[1]  # sales roughly double, like the real file
+    milk = snap.tables["item-prices"].query("item_id == 'MK01'").sort_values("effective_from")["unit_cost"].tolist()
+    assert milk[-1] == pytest.approx(milk[0] * 1.08, rel=1e-3)  # milk +8% from 1 March
+
+
+def test_the_mock_serves_the_stand_in_only_when_the_real_files_are_absent():
+    import os
+
+    from tests.synthetic_coffee_chain import REAL_DEMO
+
+    if REAL_DEMO.is_file():
+        assert "synthetic-coffee-chain-" not in os.environ.get("BE_MOCK_DATA_DIR", "")
+    else:
+        assert "synthetic-coffee-chain-" in os.environ["BE_MOCK_DATA_DIR"]

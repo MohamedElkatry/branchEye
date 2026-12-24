@@ -30,7 +30,7 @@ cp .env.example .env
 # 1) شغّل التجربة الكاملة من غير أي servers (Mock .NET جوّه نفس الـ process)
 python -m scripts.run_metrics
 
-# 2) الـ tests (حوالي 370؛ من غير ملفات Kaggle الـ 20 بتوع Rossmann بيتعمل لهم skip، زي الـ CI)
+# 2) الـ tests (من غير ملفات Kaggle بتوع Rossmann بيتعمل لهم skip، زي الـ CI؛ ومن غير ملفات coffee_chain الـ mock بيستخدم بديل synthetic في الكود: tests/synthetic_coffee_chain.py)
 pytest
 ruff check . && ruff format --check . && mypy      # نفس الـ CI
 

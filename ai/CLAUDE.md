@@ -52,5 +52,7 @@ python -m scripts.run_metrics      # metrics vs datasets/coffee_chain consistenc
 ## Known state (Phase 0, 16 Dec 2026)
 Baseline: `ai/docs/review/BASELINE.md`. Phase 0 (`ai/docs/plans/PHASE_0.md`) makes the image install `ml` from the lock and
 really forecast; CI (`.github/workflows/ai.yml`, only for changes under `ai/`) runs lint, mypy, tests on 3.11 and 3.12 with a 90% coverage gate,
-pip-audit, bandit, gitleaks, trivy and both container smoke tests. Without the Kaggle files 20 Rossmann tests skip;
-any other skip fails CI (`tests/skip_guard.py`). Branch protection (D4) and GitHub Pages (D5) wait on other people.
+pip-audit, bandit, gitleaks, trivy and both container smoke tests, plus the suite with the foundation extra (24 Dec).
+Without the Kaggle files the Rossmann tests skip; without the coffee_chain files the demo tenant is a seeded synthetic
+stand-in (`tests/synthetic_coffee_chain.py`) and only tests of the real file's own facts skip; any other skip fails CI
+(`tests/skip_guard.py`). Branch protection (D4) and GitHub Pages (D5) wait on other people.

@@ -87,6 +87,31 @@ jobs:
         if: always()
         with: { name: "coverage-py${{ matrix.python }}", path: ai/coverage.xml, if-no-files-found: ignore }
 
+  test-foundation:
+    # the suite again with the foundation extra installed (torch CPU wheels, chronos, tirex2), so the foundation
+    # code paths run with the real libraries; their predictors are stubbed in the tests and the Hugging Face hub is
+    # offline: no model weights are downloaded here (the image job bakes them at build time)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults: { run: { working-directory: ai } }
+    env:
+      BE_STRICT_SKIPS: "1"
+      HF_HUB_OFFLINE: "1"
+      TRANSFORMERS_OFFLINE: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with: { version: "${{ env.UV_VERSION }}", python-version: "3.12" }
+      - run: uv sync --locked --extra dev --extra ml --extra foundation
+      - name: the foundation libraries import
+        run: uv run --frozen --no-sync python -c "from engines.forecast import foundation as f; assert f.available(), f.unavailable_reason()"
+      - name: pytest with the foundation extra (gate 90%)
+        run: >-
+          uv run --frozen --no-sync pytest -o addopts="" -rs --timeout=300 --durations=25
+          --cov=app --cov=contracts --cov=clients --cov=data --cov=engines --cov=connect --cov=agent
+          --cov-report=term:skip-covered --cov-fail-under=90
+
   security:
     runs-on: ubuntu-latest
     timeout-minutes: 10
