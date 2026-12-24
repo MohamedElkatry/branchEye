@@ -216,7 +216,7 @@ cutoff. Full list of where each provenance item lives: `docs/handoff/FORECAST_PE
 
 ## C-040 (proposed): alerts result and tenant alert thresholds (23 Dec 2026, branch `feat/engines-launch`, not merged)
 
-IDs C-040 to C-049 are reserved for the engines branch (the forecast branch uses C-015 to C-022, C-021 is the
+IDs C-040 to C-059 are reserved for the engines branch (the forecast branch uses C-015 to C-022, C-021 is the
 Chronos-3 shadow storage, the assistant C-030 to C-039). **Pending .NET confirmation.** Fills the Overview counts, the Alerts list, Alert details and the notification bell.
 
 ### 1. `POST /ai/results/alerts`: `AlertsResult` (`contract_version` `alerts.v1`), built and on
@@ -308,3 +308,132 @@ no new number about the future. Replace the previous document. Additive: the `fo
 branches' scopes, and the network scope only with access to every branch of it); send declared events (the
 `CustomEvent` of `docs/contracts/CALENDAR_CONTEXT.md`) and closures as data so notes can name them (until then only
 `day_status` and the payday rule are used); send the tenant's payday rule (C-008).
+
+
+---
+
+## C-042 (proposed): root causes per alert (24 Dec 2026, branch `feat/engines-launch`, not merged)
+
+**Pending .NET confirmation.** `POST /ai/results/root-causes`: `RootCausesResult` (`contract_version`
+`root_causes.v1`). Fills the Alert details' "AI Root-Cause Analysis" panel. One document per run, one `AlertRootCause`
+per current alert (`alert_id` of C-040, `alerts_run_id` names the alerts result it explains); replace the previous
+document. **Every driver is a hypothesis to verify**: `label: hypothesis` on the document, each item and shown as the
+screen's "Hypothesis to Verify"; never a proven cause.
+
+- `drivers` (most likely first, `rank`): `driver` (open set, see `DRIVERS`), `text_key` (`root_cause.driver.<driver>`,
+  texts in `ai/connect/i18n.py`, English and Arabic) + `params`, `share_pct` (the part of the change it accounts for,
+  only where the change splits additively: sales = orders x order value on a log scale, so those two add up to 100;
+  food cost % = mix effect + each product's own rate effect), `confidence` (`low` / `medium` / `high` from the share;
+  low when there is no share) and `evidence`: the numbers behind it (`metric`, `value` in `period`, `baseline` in
+  `baseline_period`, `unit`, `source` dataset, `product_id` / `item_id`). The baseline is the 28 days before the
+  alert's first day (the alert's own length before it for a product decline); nothing after the alert's last day is
+  used.
+- Drivers by alert type: sales drop / spike (orders vs order value, products that moved most, channel share shift),
+  product decline (price per unit, branch-wide trend, a same-category product that rose), food cost % (mix shift,
+  unit cost up, unit price down, discounts up), waste % (items and reasons that rose, lower sales), forecast drift
+  (live bias over / under forecast, level shift). `data_gap` (days with no sales in the period) comes first on any
+  type. `persistent_level`: the level did not change against the 4 weeks before (a standing level, not a new cause).
+- `not_checked`: what the data cannot show, so the screen can say so (`supplier_invoices`, `stock_outs`,
+  `waste_records`, `baseline`).
+- A period that holds Ramadan or Eid days gets a `calendar_season` driver first (the alert's `calendar_context`), so a
+  normal seasonal change is never presented as a fault.
+
+**.NET must:** accept and store `root-causes`; serve it with the alert, branch-scoped like alerts. Not needed from
+.NET for this engine; richer drivers need supplier invoices and stock levels (`supplier_invoices`, `stock_outs`).
+
+---
+
+## C-041 addendum (proposed, 24 Dec 2026): Ramadan, Eid and Saudi calendar events on the forecast screen
+
+Additive to `forecast_screen.v1`; same branch, not merged. **Ramadan and Eid are supported for any year and date**:
+nothing is hard-coded, every span comes from the calendar tables (`data/occasions.py` over `data/calendar.py`: Umm
+al-Qura months, the Saudi moon-sighting announcements known at the snapshot's last day, Saudi school holidays).
+
+- `ForecastScreenDay.tags` gains the occasion keys `ramadan`, `ramadan_last_10`, `eid_fitr`, `eid_adha`, `arafah`,
+  `founding_day`, `national_day`, `school_holiday` (a day inside the forecast window that falls on one; for the
+  network, only when every branch's day does). `eid_*` covers the eve and the first three days.
+- `ForecastScreenDay.occasion_status` (new, open string): `expected` (the calendar's estimate: a moon sighting can move
+  it by a day) or `confirmed` (the start was announced by the snapshot's last day). Null on a day without an occasion.
+  Per-country authority: only Saudi branches can be `confirmed`; Egypt, UAE, Kuwait, Qatar, Bahrain, Oman and Jordan use
+  the Umm al-Qura estimate and are always `expected`; any other country has no occasion tags (never an invented one).
+- `PlanningNote.kind` gains `occasion`: one note per run of consecutive days of an occasion in the window, `text_key`
+  `forecast.note.occasion` (or `forecast.note.occasion_alone` when no other day is left to compare), params
+  `occasion` (key), `occasion_status`, `start`, `end`, `count`, `net_sales` (the forecast's sum over those days),
+  `currency`, and `pct` + `direction` (the occasion days' daily average against the window's other open days, both from the
+  served forecast). `occasion`, `occasion_status` and `direction` are coded params: render shows their label in
+  English and Arabic (`connect/i18n.py`).
+- Alerts, anomalies and root causes: the anomaly engine already treats Eid days and the 1st of Ramadan as calendar
+  days (not unusual) and compares Ramadan days only with other Ramadan days; alerts carry `calendar_context`
+  (`ramadan` / `holiday`) and root causes say the season first. A regression test covers two future years.
+
+**.NET must:** nothing new. Branch holidays and closures (`branch_meta`) stay declared by .NET as before.
+
+
+---
+
+## C-043 (proposed): action plans per alert (24 Dec 2026, branch `feat/engines-launch`, not merged)
+
+**Pending .NET confirmation.** `POST /ai/results/action-plans`: `ActionPlansResult` (`contract_version`
+`action_plans.v1`). Fills the Alert details' "Recommended Action Plan" tab. One document per run, one `AlertActionPlan`
+per current alert (`alert_id` of C-040); replace the previous document. **Drafts only** (`label: draft`, each action
+`status: draft`): the AI never executes, sends or orders anything; a manager accepts, edits or drops each step in .NET.
+
+- `actions` (ranked): one per root-cause driver of C-042 (up to 4, most likely first), then the alert's own action.
+  `text_key` (`action.<driver>`, `action.<driver>_keep` for a sales spike where the gain is to be kept,
+  `action.alert.<type>`; English and Arabic in `ai/connect/i18n.py`) + `params`; `driver` (null for the alert's own
+  action); `action_id` is deterministic per alert and action, so a manager's checked state survives the next run.
+- `check`: how to tell it worked: `metric`, `comparison` (`above` / `below`, null = review only), `target`, `unit`,
+  `product_id` / `item_id`, `window_days` (7) and `check_after` (a day after the snapshot's last day). Targets are
+  copied from the driver's evidence baseline or the alert's threshold, never invented; a standing level, a
+  channel shift or a substitution carries no target (`comparison: null`, text `action.check.review`). **.NET** (or
+  the next run) compares the metric from `check_after`; the AI does not claim an action worked.
+- Without root causes (engine off or failed) each alert still gets its own action and the run warns.
+
+**.NET must:** accept and store `action-plans`; show actions as draft steps the manager can tick; keep the tick by
+`action_id`. Ordering, messages or purchase requests stay with .NET and a human.
+
+
+---
+
+## C-044 (proposed): menu engineering (24 Dec 2026, branch `feat/engines-launch`, not merged)
+
+**Pending .NET confirmation.** `POST /ai/results/menu-engineering`: `MenuEngineeringResult` (`contract_version`
+`menu_engineering.v1`). Fills the Menu Engineering screen. One document per run; replace the previous one. Numbers are
+AI working numbers from the POS lines (`metric_source: ai_working`), not official KPIs.
+
+- `scopes[]`: one per branch (`scope: branch`, `branch_id`) and one for the network (`scope: network`, items joined by
+  master product). Window: each branch's last `window_days` (28) final days (the network period is the union).
+- Per item: `units`, `net_sales`, `net_price`, `unit_cost`, `unit_margin`, `margin_pct`, `popularity_share` (% of the
+  scope's units), `menu_class` and `cost_known`. A class is Kasavana & Smith (1982): popular = share of units at least
+  `popularity_factor` (0.7) / number of items; high margin = unit margin at least the unit-weighted average of items with
+  a known cost. `star` (popular, high), `plowhorse` (popular, low), `puzzle` (unpopular, high), `dog` (unpopular, low).
+  **Unknown cost: `menu_class` null and `unit_cost` / `unit_margin` null, never zero.** The class name `plowhorse`:
+  the design says "Workhorse"; the name waits on Mohamed (the display labels are in `connect/i18n.py`, `menu_class.*`).
+- Per scope summary for the KPI cards: `active_items`, `plate_cost_pct` (cost / net sales of the items with a known
+  cost) with `cost_coverage_pct` (the share of sales that covers), `highest_margin_item` / `highest_margin_pct`,
+  `by_class`, `underperforming` (the dogs), `unclassified`, and the two bars of the matrix (`average_unit_margin`,
+  `popularity_threshold_pct`).
+
+**.NET must:** accept and store `menu-engineering`. Not available without .NET: the plate-cost target ("vs target 30.6%")
+and "new items this month" (item launch dates). Price adjustment suggestions come from engine 11, only where the data supports it.
+
+
+---
+
+## C-045 (proposed): weekly summaries (24 Dec 2026, branch `feat/engines-launch`, not merged)
+
+**Pending .NET confirmation.** `POST /ai/results/weekly-summaries`: `WeeklySummaryResult` (`contract_version`
+`weekly_summary.v1`). One document per run; replace the previous one. A short summary per branch (`scope: branch`) and
+for the whole tenant (`scope: network`) for the week ending on the snapshot's last day (`period`).
+
+- Built **only from the result documents this run published** (alerts, root causes, action plans, forecast screen, menu
+  engineering): `sources` lists the kinds and run ids used. A result whose delivery to .NET failed is left out (the
+  orchestrator tells the engine), so the summary never says more than .NET holds. The engine has no number of its own:
+  every param is copied from those documents.
+- `lines[]`: `kind` (`alerts`, `top_alert`, `top_cause`, `actions`, `forecast_week`, `accuracy`, `menu`,
+  `attention_branches`, `no_alerts`), `text_key` + `params` (English and Arabic in `connect/i18n.py`), `refs` (alert ids,
+  or branch ids for `attention_branches`) and `source_kind`. A line whose source is absent is omitted, never a zero.
+  `top_cause` reuses the root cause's own text key and params (a hypothesis, as in C-042).
+
+**.NET must:** accept and store `weekly-summaries`; map `refs` to its own alert and branch names; schedule the weekly
+email or push (the AI only prepares the content, it sends nothing).

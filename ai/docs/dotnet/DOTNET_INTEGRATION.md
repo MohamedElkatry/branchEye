@@ -277,7 +277,10 @@ and the assistant, service token for internal use).
 | `forecast-accuracy` | Forecast engine (C-005) | Forecast screen: accuracy to date, drift alerts |
 | `forecast-screen` | Forecast screen engine (`ForecastScreenResult`, C-041) | Forecast screen: cards, 14-day table, Planning Notes, error card |
 | `alerts` | Alerts engine (`AlertsResult`, C-040) | Overview, Alerts list, Alert details, notification bell |
-| `root-causes` | Root cause engine | "Why" panels |
+| `root-causes` | Root cause engine (`RootCausesResult`, C-042) | Alert details: AI Root-Cause Analysis (hypotheses with evidence) |
+| `action-plans` | Action plan engine (`ActionPlansResult`, C-043) | Alert details: Recommended Action Plan (drafts with checks) |
+| `menu-engineering` | Menu engineering engine (`MenuEngineeringResult`, C-044) | Menu Engineering: KPI cards, matrix, item table |
+| `weekly-summaries` | Weekly summary engine (`WeeklySummaryResult`, C-045) | Weekly digest per branch and tenant (email, push, Overview) |
 | `products` | Product performance | Menu / product matrix |
 | `inventory` | Inventory engine | Stock, reorder suggestions |
 | `waste` | Inventory / anomaly | Waste screen |

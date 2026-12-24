@@ -163,6 +163,7 @@ class Orchestrator:
                     if error is not None:  # computed but not delivered: recorded, and the other engines go on
                         log.error("engine %s: result %s not published: %s", name, engine.result_kind, error)
                         report.unpublished[name] = f"{engine.result_kind}: {error}"
+                        ctx.unpublished.add(name)  # later engines build only from what was delivered
                         note = f"{engine.result_kind} result not published: {error}"
                         report.warnings[name] = [*report.warnings[name], note]
                         continue

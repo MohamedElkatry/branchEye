@@ -44,6 +44,7 @@ from contracts.results import (
     PlanningNote,
 )
 from data import calendar as cal
+from data import occasions as occ
 from engines.base import Engine, EngineOutput, RunContext
 from engines.forecast import accuracy
 from engines.forecast.calendar_features import SAUDI_PAYDAY_COUNTRIES
@@ -167,12 +168,12 @@ class ForecastScreenEngine(Engine):
             key = (country, cal.DEFAULT_PAYDAY if country in SAUDI_PAYDAY_COUNTRIES else None)
             if key not in built:
                 try:
-                    c = cal.build_calendar(start, end, key[0], payday_day=key[1] or 1, as_of=ctx.snapshot.window[1])
+                    c = occ.occasion_frame(start, end, key[0], ctx.snapshot.window[1], key[1])
+                    marks = (*occ.FLAGS, *occ.OCCASIONS, "confirmed")  # "confirmed": the day follows an announced start
                     built[key] = {
-                        day: [t for t, on in (("weekend", r["weekend"]), ("payday", key[1] and r["payday"]))
-                              if pd.notna(on) and bool(on)]
-                        for day, r in c.iterrows()
-                    }  # fmt: skip
+                        day: [m for m in marks if bool(row[m])]
+                        for day, row in zip(c.index, c.to_dict("records"), strict=True)
+                    }
                 except Exception as exc:  # noqa: BLE001 (no tags is better than no screen)
                     warnings.append(f"forecast_screen: no calendar tags ({type(exc).__name__})")
                     built[key] = {}
@@ -195,7 +196,9 @@ class ForecastScreenEngine(Engine):
         days: list[ForecastScreenDay] = []
         for day, value in sales.items():
             status = self._at(one, "day_status", day)
-            day_tags = [t for t in ("weekend", "payday") if all(t in tags[m].get(day, ()) for m in members)]
+            day_tags = [t for t in (*occ.FLAGS, *occ.OCCASIONS) if all(t in tags[m].get(day, ()) for m in members)]
+            seen = any(t in occ.OCCASIONS for t in day_tags)
+            confirmed = seen and all("confirmed" in tags[m].get(day, ()) for m in members)
             if average and status != "declared_closed":
                 pct = (value - average) / average * 100
                 day_tags += ["peak"] if pct >= PEAK_PCT else ["quiet"] if pct <= -PEAK_PCT else []
@@ -206,6 +209,7 @@ class ForecastScreenEngine(Engine):
                 upper=self._at(one, "upper", day), interval_level=self._at(one, "interval_level", day),
                 orders=None if ords is None or day not in ords.index else round(float(ords[day]), 1),
                 day_status=status, tags=day_tags,
+                occasion_status=("confirmed" if confirmed else "expected") if seen else None,
             ))  # fmt: skip
         act = self._complete_sum(actual[actual["branch_id"].isin(members)], "net_sales", members, "business_date")
         last7 = act[act.index <= pd.Timestamp(as_of)].tail(COMPARE_DAYS)
@@ -247,9 +251,9 @@ class ForecastScreenEngine(Engine):
         """Planning Notes, in the screen's order: the week, the busiest and quietest days, closures, payday."""
         notes: list[PlanningNote] = []
 
-        def note(kind: str, dates: list[date], **params: Any) -> None:
+        def note(kind: str, dates: list[date], text: str | None = None, **params: Any) -> None:
             notes.append(PlanningNote(kind=kind, title_key=f"forecast.note.title.{kind}",
-                                      text_key=f"forecast.note.{kind}", params=params, dates=dates))  # fmt: skip
+                                      text_key=f"forecast.note.{text or kind}", params=params, dates=dates))  # fmt: skip
 
         if trend is not None and next7 is not None and last7 is not None and abs(trend) >= TREND_PCT:
             note("week_up" if trend > 0 else "week_down", [], pct=abs(trend), next_avg=round(next7, 2),
@@ -263,6 +267,24 @@ class ForecastScreenEngine(Engine):
                     d = pick(found, key=lambda x: x.net_sales)
                     note(kind, [d.date], date=d.date.isoformat(), net_sales=d.net_sales, currency=currency,
                          pct=round(abs(d.net_sales - average) / average * 100, 1))  # fmt: skip
+        for key in occ.OCCASIONS:  # an occasion in the window: one note per run of consecutive days
+            run: list[ForecastScreenDay] = []
+            hits: list[ForecastScreenDay | None] = [x for x in days if key in x.tags]
+            for item in [*hits, None]:
+                if item is not None and (not run or (item.date - run[-1].date).days == 1):
+                    run.append(item)
+                    continue
+                if run:
+                    inside = {x.date for x in run}
+                    others = [x.net_sales for x in days if x.date not in inside and x.day_status != "declared_closed"]
+                    total = sum(x.net_sales for x in run)
+                    vs = _pct(total / len(run), sum(others) / len(others)) if others else None
+                    status = "confirmed" if all(x.occasion_status == "confirmed" for x in run) else "expected"
+                    extra = {} if vs is None else {"pct": abs(vs), "direction": "above" if vs >= 0 else "below"}
+                    note("occasion", [x.date for x in run], None if extra else "occasion_alone", occasion=key,
+                         occasion_status=status, start=run[0].date.isoformat(), end=run[-1].date.isoformat(),
+                         count=len(run), net_sales=round(total, 2), currency=currency, **extra)  # fmt: skip
+                run = [item] if item is not None else []
         for kind, tag in (("declared_closure", "declared_closed"), ("suspected_closure", "suspected_closure"),
                           ("payday", "payday")):  # fmt: skip
             if tagged[tag]:

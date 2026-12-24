@@ -113,7 +113,10 @@ Tenant (العميل)                       مثال: demo-multi-pos
 | Anomaly | `engines/anomaly` | metrics (+ forecast) | sales | **built (M3)**: unusual sales days (forecast or same-weekday median, robust z); signals only, `BE_INSIGHTS_ANOMALY` |
 | Alerts | `engines/alerts` | metrics (+ anomaly, product_performance, forecast) | sales | **built**: publishes `alerts` (C-040), tenant thresholds or defaults, `BE_ALERTS` |
 | Forecast screen | `engines/forecast_screen` | forecast | sales | **built**: publishes `forecast-screen` (C-041), cards, 14 days, Planning Notes, live error card, `BE_FORECAST_SCREEN` |
-| Root cause | `engines/root_cause` | metrics (+ anomaly, supplier_prices) | sales | planned |
+| Action plans | `engines/action_plans` | alerts (+ root cause) | sales | **built**: publishes `action-plans` (C-043), draft actions with checks, `BE_ACTION_PLANS` |
+| Menu engineering | `engines/menu_engineering` | metrics | sales | **built**: publishes `menu-engineering` (C-044), classes per branch and network, `BE_MENU_ENGINEERING` |
+| Weekly summary | `engines/weekly_summary` | alerts (+ root cause, action plans, forecast screen, menu) | sales | **built**: publishes `weekly-summaries` (C-045), only from delivered results, `BE_WEEKLY_SUMMARY` |
+| Root cause | `engines/root_cause` | alerts (+ forecast) | sales | **built**: publishes `root-causes` (C-042), drivers per alert as hypotheses with evidence, `BE_ROOT_CAUSE` |
 | Inventory | `engines/inventory` | forecast (+ recipe_bom) | inventory | planned |
 | Recipe / BOM | `engines/recipe_bom` | forecast (+ supplier_prices) | bom | planned |
 | Labour | `engines/labour` | forecast | labour_hours | planned |

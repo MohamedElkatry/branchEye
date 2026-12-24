@@ -6156,11 +6156,31 @@
                   "weekend",
                   "payday",
                   "declared_closed",
-                  "suspected_closure"
+                  "suspected_closure",
+                  "ramadan",
+                  "ramadan_last_10",
+                  "eid_fitr",
+                  "eid_adha",
+                  "arafah",
+                  "founding_day",
+                  "national_day",
+                  "school_holiday"
                 ]
               },
               "title": "Tags",
               "type": "array"
+            },
+            "occasion_status": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Occasion Status"
             }
           },
           "required": [
@@ -6359,7 +6379,8 @@
                 "week_down",
                 "declared_closure",
                 "suspected_closure",
-                "payday"
+                "payday",
+                "occasion"
               ]
             },
             "title_key": {
@@ -6670,11 +6691,31 @@
                   "weekend",
                   "payday",
                   "declared_closed",
-                  "suspected_closure"
+                  "suspected_closure",
+                  "ramadan",
+                  "ramadan_last_10",
+                  "eid_fitr",
+                  "eid_adha",
+                  "arafah",
+                  "founding_day",
+                  "national_day",
+                  "school_holiday"
                 ]
               },
               "title": "Tags",
               "type": "array"
+            },
+            "occasion_status": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Occasion Status"
             }
           },
           "required": [
@@ -6699,7 +6740,8 @@
                 "week_down",
                 "declared_closure",
                 "suspected_closure",
-                "payday"
+                "payday",
+                "occasion"
               ]
             },
             "title_key": {
@@ -6979,11 +7021,31 @@
               "weekend",
               "payday",
               "declared_closed",
-              "suspected_closure"
+              "suspected_closure",
+              "ramadan",
+              "ramadan_last_10",
+              "eid_fitr",
+              "eid_adha",
+              "arafah",
+              "founding_day",
+              "national_day",
+              "school_holiday"
             ]
           },
           "title": "Tags",
           "type": "array"
+        },
+        "occasion_status": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Occasion Status"
         }
       },
       "required": [
@@ -7099,7 +7161,8 @@
             "week_down",
             "declared_closure",
             "suspected_closure",
-            "payday"
+            "payday",
+            "occasion"
           ]
         },
         "title_key": {
@@ -7132,6 +7195,3136 @@
         "text_key"
       ],
       "title": "PlanningNote",
+      "type": "object"
+    },
+    "RootCausesResult": {
+      "$defs": {
+        "AlertRootCause": {
+          "additionalProperties": false,
+          "properties": {
+            "alert_id": {
+              "title": "Alert Id",
+              "type": "string"
+            },
+            "alert_type": {
+              "description": "alert type. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Alert Type",
+              "type": "string",
+              "x-known-values": [
+                "sales_drop",
+                "sales_spike",
+                "product_decline",
+                "food_cost_pct_high",
+                "waste_pct_high",
+                "forecast_drift"
+              ]
+            },
+            "branch_id": {
+              "title": "Branch Id",
+              "type": "string"
+            },
+            "product_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Product Id"
+            },
+            "label": {
+              "const": "hypothesis",
+              "default": "hypothesis",
+              "title": "Label",
+              "type": "string"
+            },
+            "drivers": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/Driver"
+              },
+              "title": "Drivers",
+              "type": "array"
+            },
+            "not_checked": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "title": "Not Checked",
+              "type": "array"
+            }
+          },
+          "required": [
+            "alert_id",
+            "alert_type",
+            "branch_id"
+          ],
+          "title": "AlertRootCause",
+          "type": "object"
+        },
+        "Driver": {
+          "additionalProperties": false,
+          "description": "A possible cause, ALWAYS a hypothesis to verify (never a proven cause). `share_pct`: the part of the change it\naccounts for, when the change splits additively (sales = orders x order value on a log scale; cost % = mix +\nrate), else null.",
+          "properties": {
+            "driver": {
+              "description": "root cause driver. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Driver",
+              "type": "string",
+              "x-known-values": [
+                "data_gap",
+                "orders_change",
+                "order_value_change",
+                "product_contribution",
+                "channel_shift",
+                "price_change",
+                "branch_trend",
+                "substitution",
+                "unit_cost_up",
+                "unit_price_down",
+                "mix_shift",
+                "discounts_up",
+                "waste_item",
+                "waste_reason",
+                "sales_down",
+                "forecast_over",
+                "forecast_under",
+                "level_shift",
+                "persistent_level",
+                "calendar_season"
+              ]
+            },
+            "rank": {
+              "minimum": 1,
+              "title": "Rank",
+              "type": "integer"
+            },
+            "text_key": {
+              "title": "Text Key",
+              "type": "string"
+            },
+            "params": {
+              "additionalProperties": true,
+              "default": {},
+              "title": "Params",
+              "type": "object"
+            },
+            "share_pct": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Share Pct"
+            },
+            "confidence": {
+              "description": "confidence. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Confidence",
+              "type": "string",
+              "x-known-values": [
+                "low",
+                "medium",
+                "high"
+              ]
+            },
+            "evidence": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/Evidence"
+              },
+              "title": "Evidence",
+              "type": "array"
+            }
+          },
+          "required": [
+            "driver",
+            "rank",
+            "text_key",
+            "confidence"
+          ],
+          "title": "Driver",
+          "type": "object"
+        },
+        "EngineRun": {
+          "additionalProperties": false,
+          "properties": {
+            "run_id": {
+              "title": "Run Id",
+              "type": "string"
+            },
+            "tenant_id": {
+              "title": "Tenant Id",
+              "type": "string"
+            },
+            "engine_name": {
+              "title": "Engine Name",
+              "type": "string"
+            },
+            "engine_version": {
+              "title": "Engine Version",
+              "type": "string"
+            },
+            "input_snapshot_id": {
+              "title": "Input Snapshot Id",
+              "type": "string"
+            },
+            "period": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Period"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "status": {
+              "default": "completed",
+              "description": "run status. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Status",
+              "type": "string",
+              "x-known-values": [
+                "completed",
+                "skipped",
+                "failed"
+              ]
+            },
+            "warnings": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "title": "Warnings",
+              "type": "array"
+            },
+            "created_at": {
+              "format": "date-time",
+              "title": "Created At",
+              "type": "string"
+            }
+          },
+          "required": [
+            "run_id",
+            "tenant_id",
+            "engine_name",
+            "engine_version",
+            "input_snapshot_id"
+          ],
+          "title": "EngineRun",
+          "type": "object"
+        },
+        "Evidence": {
+          "additionalProperties": false,
+          "description": "One number behind a driver: its value in the alert's period and the same measure in the comparison period.",
+          "properties": {
+            "metric": {
+              "title": "Metric",
+              "type": "string"
+            },
+            "unit": {
+              "enum": [
+                "money",
+                "count",
+                "pct",
+                "ratio"
+              ],
+              "title": "Unit",
+              "type": "string"
+            },
+            "value": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Value"
+            },
+            "baseline": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Baseline"
+            },
+            "period": {
+              "$ref": "#/$defs/Period"
+            },
+            "baseline_period": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Period"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "source": {
+              "title": "Source",
+              "type": "string"
+            },
+            "product_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Product Id"
+            },
+            "item_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Item Id"
+            }
+          },
+          "required": [
+            "metric",
+            "unit",
+            "period",
+            "source"
+          ],
+          "title": "Evidence",
+          "type": "object"
+        },
+        "Period": {
+          "additionalProperties": false,
+          "properties": {
+            "start": {
+              "format": "date",
+              "title": "Start",
+              "type": "string"
+            },
+            "end": {
+              "format": "date",
+              "title": "End",
+              "type": "string"
+            }
+          },
+          "required": [
+            "start",
+            "end"
+          ],
+          "title": "Period",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "description": "POST /ai/results/root-causes (C-042). Possible causes of the run's alerts, from the snapshot only (never after\nits last day): replace the previous document. Every driver is a hypothesis to verify.",
+      "properties": {
+        "contract_version": {
+          "default": "root_causes.v1",
+          "description": "root cause contract version. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+          "title": "Contract Version",
+          "type": "string",
+          "x-known-values": [
+            "root_causes.v1"
+          ]
+        },
+        "run": {
+          "$ref": "#/$defs/EngineRun"
+        },
+        "alerts_run_id": {
+          "title": "Alerts Run Id",
+          "type": "string"
+        },
+        "currency": {
+          "title": "Currency",
+          "type": "string"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/$defs/AlertRootCause"
+          },
+          "title": "Items",
+          "type": "array"
+        },
+        "label": {
+          "const": "hypothesis",
+          "default": "hypothesis",
+          "title": "Label",
+          "type": "string"
+        },
+        "metric_source": {
+          "default": "ai_working",
+          "title": "Metric Source",
+          "type": "string"
+        },
+        "data_origin": {
+          "default": "unknown",
+          "title": "Data Origin",
+          "type": "string"
+        }
+      },
+      "required": [
+        "run",
+        "alerts_run_id",
+        "currency",
+        "items"
+      ],
+      "title": "RootCausesResult",
+      "type": "object"
+    },
+    "AlertRootCause": {
+      "$defs": {
+        "Driver": {
+          "additionalProperties": false,
+          "description": "A possible cause, ALWAYS a hypothesis to verify (never a proven cause). `share_pct`: the part of the change it\naccounts for, when the change splits additively (sales = orders x order value on a log scale; cost % = mix +\nrate), else null.",
+          "properties": {
+            "driver": {
+              "description": "root cause driver. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Driver",
+              "type": "string",
+              "x-known-values": [
+                "data_gap",
+                "orders_change",
+                "order_value_change",
+                "product_contribution",
+                "channel_shift",
+                "price_change",
+                "branch_trend",
+                "substitution",
+                "unit_cost_up",
+                "unit_price_down",
+                "mix_shift",
+                "discounts_up",
+                "waste_item",
+                "waste_reason",
+                "sales_down",
+                "forecast_over",
+                "forecast_under",
+                "level_shift",
+                "persistent_level",
+                "calendar_season"
+              ]
+            },
+            "rank": {
+              "minimum": 1,
+              "title": "Rank",
+              "type": "integer"
+            },
+            "text_key": {
+              "title": "Text Key",
+              "type": "string"
+            },
+            "params": {
+              "additionalProperties": true,
+              "default": {},
+              "title": "Params",
+              "type": "object"
+            },
+            "share_pct": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Share Pct"
+            },
+            "confidence": {
+              "description": "confidence. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Confidence",
+              "type": "string",
+              "x-known-values": [
+                "low",
+                "medium",
+                "high"
+              ]
+            },
+            "evidence": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/Evidence"
+              },
+              "title": "Evidence",
+              "type": "array"
+            }
+          },
+          "required": [
+            "driver",
+            "rank",
+            "text_key",
+            "confidence"
+          ],
+          "title": "Driver",
+          "type": "object"
+        },
+        "Evidence": {
+          "additionalProperties": false,
+          "description": "One number behind a driver: its value in the alert's period and the same measure in the comparison period.",
+          "properties": {
+            "metric": {
+              "title": "Metric",
+              "type": "string"
+            },
+            "unit": {
+              "enum": [
+                "money",
+                "count",
+                "pct",
+                "ratio"
+              ],
+              "title": "Unit",
+              "type": "string"
+            },
+            "value": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Value"
+            },
+            "baseline": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Baseline"
+            },
+            "period": {
+              "$ref": "#/$defs/Period"
+            },
+            "baseline_period": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Period"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "source": {
+              "title": "Source",
+              "type": "string"
+            },
+            "product_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Product Id"
+            },
+            "item_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Item Id"
+            }
+          },
+          "required": [
+            "metric",
+            "unit",
+            "period",
+            "source"
+          ],
+          "title": "Evidence",
+          "type": "object"
+        },
+        "Period": {
+          "additionalProperties": false,
+          "properties": {
+            "start": {
+              "format": "date",
+              "title": "Start",
+              "type": "string"
+            },
+            "end": {
+              "format": "date",
+              "title": "End",
+              "type": "string"
+            }
+          },
+          "required": [
+            "start",
+            "end"
+          ],
+          "title": "Period",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "alert_id": {
+          "title": "Alert Id",
+          "type": "string"
+        },
+        "alert_type": {
+          "description": "alert type. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+          "title": "Alert Type",
+          "type": "string",
+          "x-known-values": [
+            "sales_drop",
+            "sales_spike",
+            "product_decline",
+            "food_cost_pct_high",
+            "waste_pct_high",
+            "forecast_drift"
+          ]
+        },
+        "branch_id": {
+          "title": "Branch Id",
+          "type": "string"
+        },
+        "product_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Product Id"
+        },
+        "label": {
+          "const": "hypothesis",
+          "default": "hypothesis",
+          "title": "Label",
+          "type": "string"
+        },
+        "drivers": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Driver"
+          },
+          "title": "Drivers",
+          "type": "array"
+        },
+        "not_checked": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Not Checked",
+          "type": "array"
+        }
+      },
+      "required": [
+        "alert_id",
+        "alert_type",
+        "branch_id"
+      ],
+      "title": "AlertRootCause",
+      "type": "object"
+    },
+    "Driver": {
+      "$defs": {
+        "Evidence": {
+          "additionalProperties": false,
+          "description": "One number behind a driver: its value in the alert's period and the same measure in the comparison period.",
+          "properties": {
+            "metric": {
+              "title": "Metric",
+              "type": "string"
+            },
+            "unit": {
+              "enum": [
+                "money",
+                "count",
+                "pct",
+                "ratio"
+              ],
+              "title": "Unit",
+              "type": "string"
+            },
+            "value": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Value"
+            },
+            "baseline": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Baseline"
+            },
+            "period": {
+              "$ref": "#/$defs/Period"
+            },
+            "baseline_period": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Period"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "source": {
+              "title": "Source",
+              "type": "string"
+            },
+            "product_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Product Id"
+            },
+            "item_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Item Id"
+            }
+          },
+          "required": [
+            "metric",
+            "unit",
+            "period",
+            "source"
+          ],
+          "title": "Evidence",
+          "type": "object"
+        },
+        "Period": {
+          "additionalProperties": false,
+          "properties": {
+            "start": {
+              "format": "date",
+              "title": "Start",
+              "type": "string"
+            },
+            "end": {
+              "format": "date",
+              "title": "End",
+              "type": "string"
+            }
+          },
+          "required": [
+            "start",
+            "end"
+          ],
+          "title": "Period",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "description": "A possible cause, ALWAYS a hypothesis to verify (never a proven cause). `share_pct`: the part of the change it\naccounts for, when the change splits additively (sales = orders x order value on a log scale; cost % = mix +\nrate), else null.",
+      "properties": {
+        "driver": {
+          "description": "root cause driver. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+          "title": "Driver",
+          "type": "string",
+          "x-known-values": [
+            "data_gap",
+            "orders_change",
+            "order_value_change",
+            "product_contribution",
+            "channel_shift",
+            "price_change",
+            "branch_trend",
+            "substitution",
+            "unit_cost_up",
+            "unit_price_down",
+            "mix_shift",
+            "discounts_up",
+            "waste_item",
+            "waste_reason",
+            "sales_down",
+            "forecast_over",
+            "forecast_under",
+            "level_shift",
+            "persistent_level",
+            "calendar_season"
+          ]
+        },
+        "rank": {
+          "minimum": 1,
+          "title": "Rank",
+          "type": "integer"
+        },
+        "text_key": {
+          "title": "Text Key",
+          "type": "string"
+        },
+        "params": {
+          "additionalProperties": true,
+          "default": {},
+          "title": "Params",
+          "type": "object"
+        },
+        "share_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Share Pct"
+        },
+        "confidence": {
+          "description": "confidence. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+          "title": "Confidence",
+          "type": "string",
+          "x-known-values": [
+            "low",
+            "medium",
+            "high"
+          ]
+        },
+        "evidence": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Evidence"
+          },
+          "title": "Evidence",
+          "type": "array"
+        }
+      },
+      "required": [
+        "driver",
+        "rank",
+        "text_key",
+        "confidence"
+      ],
+      "title": "Driver",
+      "type": "object"
+    },
+    "ActionPlansResult": {
+      "$defs": {
+        "ActionCheck": {
+          "additionalProperties": false,
+          "description": "How to tell the action worked: `metric` `comparison` `target` over `window_days` days from `check_after`. No\ntarget (null comparison) = review the metric again then; .NET (or the next run) compares, the AI never claims it.",
+          "properties": {
+            "metric": {
+              "title": "Metric",
+              "type": "string"
+            },
+            "comparison": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "above",
+                    "below"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Comparison"
+            },
+            "target": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Target"
+            },
+            "unit": {
+              "enum": [
+                "money",
+                "count",
+                "pct",
+                "ratio"
+              ],
+              "title": "Unit",
+              "type": "string"
+            },
+            "product_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Product Id"
+            },
+            "item_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Item Id"
+            },
+            "window_days": {
+              "minimum": 1,
+              "title": "Window Days",
+              "type": "integer"
+            },
+            "check_after": {
+              "format": "date",
+              "title": "Check After",
+              "type": "string"
+            },
+            "text_key": {
+              "title": "Text Key",
+              "type": "string"
+            }
+          },
+          "required": [
+            "metric",
+            "unit",
+            "window_days",
+            "check_after",
+            "text_key"
+          ],
+          "title": "ActionCheck",
+          "type": "object"
+        },
+        "AlertActionPlan": {
+          "additionalProperties": false,
+          "properties": {
+            "alert_id": {
+              "title": "Alert Id",
+              "type": "string"
+            },
+            "alert_type": {
+              "description": "alert type. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Alert Type",
+              "type": "string",
+              "x-known-values": [
+                "sales_drop",
+                "sales_spike",
+                "product_decline",
+                "food_cost_pct_high",
+                "waste_pct_high",
+                "forecast_drift"
+              ]
+            },
+            "branch_id": {
+              "title": "Branch Id",
+              "type": "string"
+            },
+            "product_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Product Id"
+            },
+            "label": {
+              "const": "draft",
+              "default": "draft",
+              "title": "Label",
+              "type": "string"
+            },
+            "actions": {
+              "items": {
+                "$ref": "#/$defs/PlanAction"
+              },
+              "title": "Actions",
+              "type": "array"
+            }
+          },
+          "required": [
+            "alert_id",
+            "alert_type",
+            "branch_id",
+            "actions"
+          ],
+          "title": "AlertActionPlan",
+          "type": "object"
+        },
+        "EngineRun": {
+          "additionalProperties": false,
+          "properties": {
+            "run_id": {
+              "title": "Run Id",
+              "type": "string"
+            },
+            "tenant_id": {
+              "title": "Tenant Id",
+              "type": "string"
+            },
+            "engine_name": {
+              "title": "Engine Name",
+              "type": "string"
+            },
+            "engine_version": {
+              "title": "Engine Version",
+              "type": "string"
+            },
+            "input_snapshot_id": {
+              "title": "Input Snapshot Id",
+              "type": "string"
+            },
+            "period": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Period"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "status": {
+              "default": "completed",
+              "description": "run status. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Status",
+              "type": "string",
+              "x-known-values": [
+                "completed",
+                "skipped",
+                "failed"
+              ]
+            },
+            "warnings": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "title": "Warnings",
+              "type": "array"
+            },
+            "created_at": {
+              "format": "date-time",
+              "title": "Created At",
+              "type": "string"
+            }
+          },
+          "required": [
+            "run_id",
+            "tenant_id",
+            "engine_name",
+            "engine_version",
+            "input_snapshot_id"
+          ],
+          "title": "EngineRun",
+          "type": "object"
+        },
+        "Period": {
+          "additionalProperties": false,
+          "properties": {
+            "start": {
+              "format": "date",
+              "title": "Start",
+              "type": "string"
+            },
+            "end": {
+              "format": "date",
+              "title": "End",
+              "type": "string"
+            }
+          },
+          "required": [
+            "start",
+            "end"
+          ],
+          "title": "Period",
+          "type": "object"
+        },
+        "PlanAction": {
+          "additionalProperties": false,
+          "properties": {
+            "action_id": {
+              "title": "Action Id",
+              "type": "string"
+            },
+            "rank": {
+              "minimum": 1,
+              "title": "Rank",
+              "type": "integer"
+            },
+            "text_key": {
+              "title": "Text Key",
+              "type": "string"
+            },
+            "params": {
+              "additionalProperties": true,
+              "default": {},
+              "title": "Params",
+              "type": "object"
+            },
+            "driver": {
+              "anyOf": [
+                {
+                  "description": "root cause driver. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+                  "type": "string",
+                  "x-known-values": [
+                    "data_gap",
+                    "orders_change",
+                    "order_value_change",
+                    "product_contribution",
+                    "channel_shift",
+                    "price_change",
+                    "branch_trend",
+                    "substitution",
+                    "unit_cost_up",
+                    "unit_price_down",
+                    "mix_shift",
+                    "discounts_up",
+                    "waste_item",
+                    "waste_reason",
+                    "sales_down",
+                    "forecast_over",
+                    "forecast_under",
+                    "level_shift",
+                    "persistent_level",
+                    "calendar_season"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Driver"
+            },
+            "check": {
+              "$ref": "#/$defs/ActionCheck"
+            },
+            "status": {
+              "const": "draft",
+              "default": "draft",
+              "title": "Status",
+              "type": "string"
+            }
+          },
+          "required": [
+            "action_id",
+            "rank",
+            "text_key",
+            "check"
+          ],
+          "title": "PlanAction",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "description": "POST /ai/results/action-plans (C-043). Draft actions per current alert, each with how to check it worked:\nreplace the previous document. Nothing is executed, sent or ordered.",
+      "properties": {
+        "contract_version": {
+          "default": "action_plans.v1",
+          "description": "action plan contract version. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+          "title": "Contract Version",
+          "type": "string",
+          "x-known-values": [
+            "action_plans.v1"
+          ]
+        },
+        "run": {
+          "$ref": "#/$defs/EngineRun"
+        },
+        "alerts_run_id": {
+          "title": "Alerts Run Id",
+          "type": "string"
+        },
+        "root_causes_run_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Root Causes Run Id"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/$defs/AlertActionPlan"
+          },
+          "title": "Items",
+          "type": "array"
+        },
+        "label": {
+          "const": "draft",
+          "default": "draft",
+          "title": "Label",
+          "type": "string"
+        },
+        "data_origin": {
+          "default": "unknown",
+          "title": "Data Origin",
+          "type": "string"
+        }
+      },
+      "required": [
+        "run",
+        "alerts_run_id",
+        "items"
+      ],
+      "title": "ActionPlansResult",
+      "type": "object"
+    },
+    "AlertActionPlan": {
+      "$defs": {
+        "ActionCheck": {
+          "additionalProperties": false,
+          "description": "How to tell the action worked: `metric` `comparison` `target` over `window_days` days from `check_after`. No\ntarget (null comparison) = review the metric again then; .NET (or the next run) compares, the AI never claims it.",
+          "properties": {
+            "metric": {
+              "title": "Metric",
+              "type": "string"
+            },
+            "comparison": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "above",
+                    "below"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Comparison"
+            },
+            "target": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Target"
+            },
+            "unit": {
+              "enum": [
+                "money",
+                "count",
+                "pct",
+                "ratio"
+              ],
+              "title": "Unit",
+              "type": "string"
+            },
+            "product_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Product Id"
+            },
+            "item_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Item Id"
+            },
+            "window_days": {
+              "minimum": 1,
+              "title": "Window Days",
+              "type": "integer"
+            },
+            "check_after": {
+              "format": "date",
+              "title": "Check After",
+              "type": "string"
+            },
+            "text_key": {
+              "title": "Text Key",
+              "type": "string"
+            }
+          },
+          "required": [
+            "metric",
+            "unit",
+            "window_days",
+            "check_after",
+            "text_key"
+          ],
+          "title": "ActionCheck",
+          "type": "object"
+        },
+        "PlanAction": {
+          "additionalProperties": false,
+          "properties": {
+            "action_id": {
+              "title": "Action Id",
+              "type": "string"
+            },
+            "rank": {
+              "minimum": 1,
+              "title": "Rank",
+              "type": "integer"
+            },
+            "text_key": {
+              "title": "Text Key",
+              "type": "string"
+            },
+            "params": {
+              "additionalProperties": true,
+              "default": {},
+              "title": "Params",
+              "type": "object"
+            },
+            "driver": {
+              "anyOf": [
+                {
+                  "description": "root cause driver. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+                  "type": "string",
+                  "x-known-values": [
+                    "data_gap",
+                    "orders_change",
+                    "order_value_change",
+                    "product_contribution",
+                    "channel_shift",
+                    "price_change",
+                    "branch_trend",
+                    "substitution",
+                    "unit_cost_up",
+                    "unit_price_down",
+                    "mix_shift",
+                    "discounts_up",
+                    "waste_item",
+                    "waste_reason",
+                    "sales_down",
+                    "forecast_over",
+                    "forecast_under",
+                    "level_shift",
+                    "persistent_level",
+                    "calendar_season"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Driver"
+            },
+            "check": {
+              "$ref": "#/$defs/ActionCheck"
+            },
+            "status": {
+              "const": "draft",
+              "default": "draft",
+              "title": "Status",
+              "type": "string"
+            }
+          },
+          "required": [
+            "action_id",
+            "rank",
+            "text_key",
+            "check"
+          ],
+          "title": "PlanAction",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "alert_id": {
+          "title": "Alert Id",
+          "type": "string"
+        },
+        "alert_type": {
+          "description": "alert type. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+          "title": "Alert Type",
+          "type": "string",
+          "x-known-values": [
+            "sales_drop",
+            "sales_spike",
+            "product_decline",
+            "food_cost_pct_high",
+            "waste_pct_high",
+            "forecast_drift"
+          ]
+        },
+        "branch_id": {
+          "title": "Branch Id",
+          "type": "string"
+        },
+        "product_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Product Id"
+        },
+        "label": {
+          "const": "draft",
+          "default": "draft",
+          "title": "Label",
+          "type": "string"
+        },
+        "actions": {
+          "items": {
+            "$ref": "#/$defs/PlanAction"
+          },
+          "title": "Actions",
+          "type": "array"
+        }
+      },
+      "required": [
+        "alert_id",
+        "alert_type",
+        "branch_id",
+        "actions"
+      ],
+      "title": "AlertActionPlan",
+      "type": "object"
+    },
+    "PlanAction": {
+      "$defs": {
+        "ActionCheck": {
+          "additionalProperties": false,
+          "description": "How to tell the action worked: `metric` `comparison` `target` over `window_days` days from `check_after`. No\ntarget (null comparison) = review the metric again then; .NET (or the next run) compares, the AI never claims it.",
+          "properties": {
+            "metric": {
+              "title": "Metric",
+              "type": "string"
+            },
+            "comparison": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "above",
+                    "below"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Comparison"
+            },
+            "target": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Target"
+            },
+            "unit": {
+              "enum": [
+                "money",
+                "count",
+                "pct",
+                "ratio"
+              ],
+              "title": "Unit",
+              "type": "string"
+            },
+            "product_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Product Id"
+            },
+            "item_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Item Id"
+            },
+            "window_days": {
+              "minimum": 1,
+              "title": "Window Days",
+              "type": "integer"
+            },
+            "check_after": {
+              "format": "date",
+              "title": "Check After",
+              "type": "string"
+            },
+            "text_key": {
+              "title": "Text Key",
+              "type": "string"
+            }
+          },
+          "required": [
+            "metric",
+            "unit",
+            "window_days",
+            "check_after",
+            "text_key"
+          ],
+          "title": "ActionCheck",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "action_id": {
+          "title": "Action Id",
+          "type": "string"
+        },
+        "rank": {
+          "minimum": 1,
+          "title": "Rank",
+          "type": "integer"
+        },
+        "text_key": {
+          "title": "Text Key",
+          "type": "string"
+        },
+        "params": {
+          "additionalProperties": true,
+          "default": {},
+          "title": "Params",
+          "type": "object"
+        },
+        "driver": {
+          "anyOf": [
+            {
+              "description": "root cause driver. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "type": "string",
+              "x-known-values": [
+                "data_gap",
+                "orders_change",
+                "order_value_change",
+                "product_contribution",
+                "channel_shift",
+                "price_change",
+                "branch_trend",
+                "substitution",
+                "unit_cost_up",
+                "unit_price_down",
+                "mix_shift",
+                "discounts_up",
+                "waste_item",
+                "waste_reason",
+                "sales_down",
+                "forecast_over",
+                "forecast_under",
+                "level_shift",
+                "persistent_level",
+                "calendar_season"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Driver"
+        },
+        "check": {
+          "$ref": "#/$defs/ActionCheck"
+        },
+        "status": {
+          "const": "draft",
+          "default": "draft",
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "action_id",
+        "rank",
+        "text_key",
+        "check"
+      ],
+      "title": "PlanAction",
+      "type": "object"
+    },
+    "WeeklySummaryResult": {
+      "$defs": {
+        "EngineRun": {
+          "additionalProperties": false,
+          "properties": {
+            "run_id": {
+              "title": "Run Id",
+              "type": "string"
+            },
+            "tenant_id": {
+              "title": "Tenant Id",
+              "type": "string"
+            },
+            "engine_name": {
+              "title": "Engine Name",
+              "type": "string"
+            },
+            "engine_version": {
+              "title": "Engine Version",
+              "type": "string"
+            },
+            "input_snapshot_id": {
+              "title": "Input Snapshot Id",
+              "type": "string"
+            },
+            "period": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Period"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "status": {
+              "default": "completed",
+              "description": "run status. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Status",
+              "type": "string",
+              "x-known-values": [
+                "completed",
+                "skipped",
+                "failed"
+              ]
+            },
+            "warnings": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "title": "Warnings",
+              "type": "array"
+            },
+            "created_at": {
+              "format": "date-time",
+              "title": "Created At",
+              "type": "string"
+            }
+          },
+          "required": [
+            "run_id",
+            "tenant_id",
+            "engine_name",
+            "engine_version",
+            "input_snapshot_id"
+          ],
+          "title": "EngineRun",
+          "type": "object"
+        },
+        "Period": {
+          "additionalProperties": false,
+          "properties": {
+            "start": {
+              "format": "date",
+              "title": "Start",
+              "type": "string"
+            },
+            "end": {
+              "format": "date",
+              "title": "End",
+              "type": "string"
+            }
+          },
+          "required": [
+            "start",
+            "end"
+          ],
+          "title": "Period",
+          "type": "object"
+        },
+        "SummaryLine": {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "description": "summary line kind. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Kind",
+              "type": "string",
+              "x-known-values": [
+                "alerts",
+                "top_alert",
+                "top_cause",
+                "actions",
+                "forecast_week",
+                "accuracy",
+                "menu",
+                "attention_branches",
+                "no_alerts"
+              ]
+            },
+            "text_key": {
+              "title": "Text Key",
+              "type": "string"
+            },
+            "params": {
+              "additionalProperties": true,
+              "default": {},
+              "title": "Params",
+              "type": "object"
+            },
+            "refs": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "title": "Refs",
+              "type": "array"
+            },
+            "source_kind": {
+              "title": "Source Kind",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "text_key",
+            "source_kind"
+          ],
+          "title": "SummaryLine",
+          "type": "object"
+        },
+        "SummaryScope": {
+          "additionalProperties": false,
+          "properties": {
+            "scope": {
+              "description": "screen scope. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Scope",
+              "type": "string",
+              "x-known-values": [
+                "branch",
+                "network"
+              ]
+            },
+            "branch_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Branch Id"
+            },
+            "lines": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/SummaryLine"
+              },
+              "title": "Lines",
+              "type": "array"
+            }
+          },
+          "required": [
+            "scope"
+          ],
+          "title": "SummaryScope",
+          "type": "object"
+        },
+        "SummarySource": {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "title": "Kind",
+              "type": "string"
+            },
+            "run_id": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "run_id"
+          ],
+          "title": "SummarySource",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "description": "POST /ai/results/weekly-summaries (C-045). A short summary per branch and for the tenant, built ONLY from the\nresult documents this run published (alerts, root causes, action plans, forecast screen, menu engineering): no\nnumber of its own. A result whose delivery failed is left out (`sources` lists what was used).",
+      "properties": {
+        "contract_version": {
+          "default": "weekly_summary.v1",
+          "description": "weekly summary contract version. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+          "title": "Contract Version",
+          "type": "string",
+          "x-known-values": [
+            "weekly_summary.v1"
+          ]
+        },
+        "run": {
+          "$ref": "#/$defs/EngineRun"
+        },
+        "period": {
+          "$ref": "#/$defs/Period"
+        },
+        "sources": {
+          "items": {
+            "$ref": "#/$defs/SummarySource"
+          },
+          "title": "Sources",
+          "type": "array"
+        },
+        "scopes": {
+          "items": {
+            "$ref": "#/$defs/SummaryScope"
+          },
+          "title": "Scopes",
+          "type": "array"
+        },
+        "data_origin": {
+          "default": "unknown",
+          "title": "Data Origin",
+          "type": "string"
+        }
+      },
+      "required": [
+        "run",
+        "period",
+        "sources",
+        "scopes"
+      ],
+      "title": "WeeklySummaryResult",
+      "type": "object"
+    },
+    "SummaryScope": {
+      "$defs": {
+        "SummaryLine": {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "description": "summary line kind. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Kind",
+              "type": "string",
+              "x-known-values": [
+                "alerts",
+                "top_alert",
+                "top_cause",
+                "actions",
+                "forecast_week",
+                "accuracy",
+                "menu",
+                "attention_branches",
+                "no_alerts"
+              ]
+            },
+            "text_key": {
+              "title": "Text Key",
+              "type": "string"
+            },
+            "params": {
+              "additionalProperties": true,
+              "default": {},
+              "title": "Params",
+              "type": "object"
+            },
+            "refs": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "title": "Refs",
+              "type": "array"
+            },
+            "source_kind": {
+              "title": "Source Kind",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "text_key",
+            "source_kind"
+          ],
+          "title": "SummaryLine",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "scope": {
+          "description": "screen scope. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+          "title": "Scope",
+          "type": "string",
+          "x-known-values": [
+            "branch",
+            "network"
+          ]
+        },
+        "branch_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Branch Id"
+        },
+        "lines": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/SummaryLine"
+          },
+          "title": "Lines",
+          "type": "array"
+        }
+      },
+      "required": [
+        "scope"
+      ],
+      "title": "SummaryScope",
+      "type": "object"
+    },
+    "SummaryLine": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "description": "summary line kind. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+          "title": "Kind",
+          "type": "string",
+          "x-known-values": [
+            "alerts",
+            "top_alert",
+            "top_cause",
+            "actions",
+            "forecast_week",
+            "accuracy",
+            "menu",
+            "attention_branches",
+            "no_alerts"
+          ]
+        },
+        "text_key": {
+          "title": "Text Key",
+          "type": "string"
+        },
+        "params": {
+          "additionalProperties": true,
+          "default": {},
+          "title": "Params",
+          "type": "object"
+        },
+        "refs": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Refs",
+          "type": "array"
+        },
+        "source_kind": {
+          "title": "Source Kind",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "text_key",
+        "source_kind"
+      ],
+      "title": "SummaryLine",
+      "type": "object"
+    },
+    "SummarySource": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "title": "Kind",
+          "type": "string"
+        },
+        "run_id": {
+          "title": "Run Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "run_id"
+      ],
+      "title": "SummarySource",
+      "type": "object"
+    },
+    "MenuEngineeringResult": {
+      "$defs": {
+        "EngineRun": {
+          "additionalProperties": false,
+          "properties": {
+            "run_id": {
+              "title": "Run Id",
+              "type": "string"
+            },
+            "tenant_id": {
+              "title": "Tenant Id",
+              "type": "string"
+            },
+            "engine_name": {
+              "title": "Engine Name",
+              "type": "string"
+            },
+            "engine_version": {
+              "title": "Engine Version",
+              "type": "string"
+            },
+            "input_snapshot_id": {
+              "title": "Input Snapshot Id",
+              "type": "string"
+            },
+            "period": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Period"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "status": {
+              "default": "completed",
+              "description": "run status. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Status",
+              "type": "string",
+              "x-known-values": [
+                "completed",
+                "skipped",
+                "failed"
+              ]
+            },
+            "warnings": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "title": "Warnings",
+              "type": "array"
+            },
+            "created_at": {
+              "format": "date-time",
+              "title": "Created At",
+              "type": "string"
+            }
+          },
+          "required": [
+            "run_id",
+            "tenant_id",
+            "engine_name",
+            "engine_version",
+            "input_snapshot_id"
+          ],
+          "title": "EngineRun",
+          "type": "object"
+        },
+        "MenuItem": {
+          "additionalProperties": false,
+          "properties": {
+            "product_id": {
+              "title": "Product Id",
+              "type": "string"
+            },
+            "name": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Name"
+            },
+            "category": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Category"
+            },
+            "units": {
+              "title": "Units",
+              "type": "number"
+            },
+            "net_sales": {
+              "title": "Net Sales",
+              "type": "number"
+            },
+            "net_price": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Net Price"
+            },
+            "unit_cost": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Unit Cost"
+            },
+            "unit_margin": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Unit Margin"
+            },
+            "margin_pct": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Margin Pct"
+            },
+            "popularity_share": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Popularity Share"
+            },
+            "menu_class": {
+              "anyOf": [
+                {
+                  "description": "menu class. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+                  "type": "string",
+                  "x-known-values": [
+                    "star",
+                    "plowhorse",
+                    "puzzle",
+                    "dog"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Menu Class"
+            },
+            "cost_known": {
+              "title": "Cost Known",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "product_id",
+            "units",
+            "net_sales",
+            "cost_known"
+          ],
+          "title": "MenuItem",
+          "type": "object"
+        },
+        "MenuScope": {
+          "additionalProperties": false,
+          "properties": {
+            "scope": {
+              "description": "screen scope. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Scope",
+              "type": "string",
+              "x-known-values": [
+                "branch",
+                "network"
+              ]
+            },
+            "branch_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Branch Id"
+            },
+            "period": {
+              "$ref": "#/$defs/Period"
+            },
+            "active_items": {
+              "minimum": 0,
+              "title": "Active Items",
+              "type": "integer"
+            },
+            "plate_cost_pct": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Plate Cost Pct"
+            },
+            "cost_coverage_pct": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Cost Coverage Pct"
+            },
+            "average_unit_margin": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Average Unit Margin"
+            },
+            "popularity_threshold_pct": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Popularity Threshold Pct"
+            },
+            "highest_margin_item": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Highest Margin Item"
+            },
+            "highest_margin_pct": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Highest Margin Pct"
+            },
+            "by_class": {
+              "additionalProperties": {
+                "type": "integer"
+              },
+              "default": {},
+              "title": "By Class",
+              "type": "object"
+            },
+            "underperforming": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Underperforming",
+              "type": "integer"
+            },
+            "unclassified": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Unclassified",
+              "type": "integer"
+            },
+            "items": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/MenuItem"
+              },
+              "title": "Items",
+              "type": "array"
+            }
+          },
+          "required": [
+            "scope",
+            "period",
+            "active_items"
+          ],
+          "title": "MenuScope",
+          "type": "object"
+        },
+        "Period": {
+          "additionalProperties": false,
+          "properties": {
+            "start": {
+              "format": "date",
+              "title": "Start",
+              "type": "string"
+            },
+            "end": {
+              "format": "date",
+              "title": "End",
+              "type": "string"
+            }
+          },
+          "required": [
+            "start",
+            "end"
+          ],
+          "title": "Period",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "description": "POST /ai/results/menu-engineering (C-044). Menu classes (Kasavana & Smith) per branch and for the network over\nthe last `window_days` final days: replace the previous document. AI working numbers from the POS lines.",
+      "properties": {
+        "contract_version": {
+          "default": "menu_engineering.v1",
+          "description": "menu engineering contract version. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+          "title": "Contract Version",
+          "type": "string",
+          "x-known-values": [
+            "menu_engineering.v1"
+          ]
+        },
+        "run": {
+          "$ref": "#/$defs/EngineRun"
+        },
+        "currency": {
+          "title": "Currency",
+          "type": "string"
+        },
+        "window_days": {
+          "minimum": 1,
+          "title": "Window Days",
+          "type": "integer"
+        },
+        "popularity_factor": {
+          "title": "Popularity Factor",
+          "type": "number"
+        },
+        "scopes": {
+          "items": {
+            "$ref": "#/$defs/MenuScope"
+          },
+          "title": "Scopes",
+          "type": "array"
+        },
+        "class_name_note": {
+          "default": "plowhorse: the design also says Workhorse; the name waits on Mohamed",
+          "title": "Class Name Note",
+          "type": "string"
+        },
+        "metric_source": {
+          "default": "ai_working",
+          "title": "Metric Source",
+          "type": "string"
+        },
+        "data_origin": {
+          "default": "unknown",
+          "title": "Data Origin",
+          "type": "string"
+        }
+      },
+      "required": [
+        "run",
+        "currency",
+        "window_days",
+        "popularity_factor",
+        "scopes"
+      ],
+      "title": "MenuEngineeringResult",
+      "type": "object"
+    },
+    "MenuScope": {
+      "$defs": {
+        "MenuItem": {
+          "additionalProperties": false,
+          "properties": {
+            "product_id": {
+              "title": "Product Id",
+              "type": "string"
+            },
+            "name": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Name"
+            },
+            "category": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Category"
+            },
+            "units": {
+              "title": "Units",
+              "type": "number"
+            },
+            "net_sales": {
+              "title": "Net Sales",
+              "type": "number"
+            },
+            "net_price": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Net Price"
+            },
+            "unit_cost": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Unit Cost"
+            },
+            "unit_margin": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Unit Margin"
+            },
+            "margin_pct": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Margin Pct"
+            },
+            "popularity_share": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Popularity Share"
+            },
+            "menu_class": {
+              "anyOf": [
+                {
+                  "description": "menu class. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+                  "type": "string",
+                  "x-known-values": [
+                    "star",
+                    "plowhorse",
+                    "puzzle",
+                    "dog"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Menu Class"
+            },
+            "cost_known": {
+              "title": "Cost Known",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "product_id",
+            "units",
+            "net_sales",
+            "cost_known"
+          ],
+          "title": "MenuItem",
+          "type": "object"
+        },
+        "Period": {
+          "additionalProperties": false,
+          "properties": {
+            "start": {
+              "format": "date",
+              "title": "Start",
+              "type": "string"
+            },
+            "end": {
+              "format": "date",
+              "title": "End",
+              "type": "string"
+            }
+          },
+          "required": [
+            "start",
+            "end"
+          ],
+          "title": "Period",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "scope": {
+          "description": "screen scope. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+          "title": "Scope",
+          "type": "string",
+          "x-known-values": [
+            "branch",
+            "network"
+          ]
+        },
+        "branch_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Branch Id"
+        },
+        "period": {
+          "$ref": "#/$defs/Period"
+        },
+        "active_items": {
+          "minimum": 0,
+          "title": "Active Items",
+          "type": "integer"
+        },
+        "plate_cost_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Plate Cost Pct"
+        },
+        "cost_coverage_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cost Coverage Pct"
+        },
+        "average_unit_margin": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Average Unit Margin"
+        },
+        "popularity_threshold_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Popularity Threshold Pct"
+        },
+        "highest_margin_item": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Highest Margin Item"
+        },
+        "highest_margin_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Highest Margin Pct"
+        },
+        "by_class": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "default": {},
+          "title": "By Class",
+          "type": "object"
+        },
+        "underperforming": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Underperforming",
+          "type": "integer"
+        },
+        "unclassified": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Unclassified",
+          "type": "integer"
+        },
+        "items": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/MenuItem"
+          },
+          "title": "Items",
+          "type": "array"
+        }
+      },
+      "required": [
+        "scope",
+        "period",
+        "active_items"
+      ],
+      "title": "MenuScope",
+      "type": "object"
+    },
+    "MenuItem": {
+      "additionalProperties": false,
+      "properties": {
+        "product_id": {
+          "title": "Product Id",
+          "type": "string"
+        },
+        "name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Name"
+        },
+        "category": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Category"
+        },
+        "units": {
+          "title": "Units",
+          "type": "number"
+        },
+        "net_sales": {
+          "title": "Net Sales",
+          "type": "number"
+        },
+        "net_price": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Net Price"
+        },
+        "unit_cost": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Unit Cost"
+        },
+        "unit_margin": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Unit Margin"
+        },
+        "margin_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Margin Pct"
+        },
+        "popularity_share": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Popularity Share"
+        },
+        "menu_class": {
+          "anyOf": [
+            {
+              "description": "menu class. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "type": "string",
+              "x-known-values": [
+                "star",
+                "plowhorse",
+                "puzzle",
+                "dog"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Menu Class"
+        },
+        "cost_known": {
+          "title": "Cost Known",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "product_id",
+        "units",
+        "net_sales",
+        "cost_known"
+      ],
+      "title": "MenuItem",
+      "type": "object"
+    },
+    "ActionCheck": {
+      "additionalProperties": false,
+      "description": "How to tell the action worked: `metric` `comparison` `target` over `window_days` days from `check_after`. No\ntarget (null comparison) = review the metric again then; .NET (or the next run) compares, the AI never claims it.",
+      "properties": {
+        "metric": {
+          "title": "Metric",
+          "type": "string"
+        },
+        "comparison": {
+          "anyOf": [
+            {
+              "enum": [
+                "above",
+                "below"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Comparison"
+        },
+        "target": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Target"
+        },
+        "unit": {
+          "enum": [
+            "money",
+            "count",
+            "pct",
+            "ratio"
+          ],
+          "title": "Unit",
+          "type": "string"
+        },
+        "product_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Product Id"
+        },
+        "item_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Item Id"
+        },
+        "window_days": {
+          "minimum": 1,
+          "title": "Window Days",
+          "type": "integer"
+        },
+        "check_after": {
+          "format": "date",
+          "title": "Check After",
+          "type": "string"
+        },
+        "text_key": {
+          "title": "Text Key",
+          "type": "string"
+        }
+      },
+      "required": [
+        "metric",
+        "unit",
+        "window_days",
+        "check_after",
+        "text_key"
+      ],
+      "title": "ActionCheck",
+      "type": "object"
+    },
+    "Evidence": {
+      "$defs": {
+        "Period": {
+          "additionalProperties": false,
+          "properties": {
+            "start": {
+              "format": "date",
+              "title": "Start",
+              "type": "string"
+            },
+            "end": {
+              "format": "date",
+              "title": "End",
+              "type": "string"
+            }
+          },
+          "required": [
+            "start",
+            "end"
+          ],
+          "title": "Period",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "description": "One number behind a driver: its value in the alert's period and the same measure in the comparison period.",
+      "properties": {
+        "metric": {
+          "title": "Metric",
+          "type": "string"
+        },
+        "unit": {
+          "enum": [
+            "money",
+            "count",
+            "pct",
+            "ratio"
+          ],
+          "title": "Unit",
+          "type": "string"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Value"
+        },
+        "baseline": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Baseline"
+        },
+        "period": {
+          "$ref": "#/$defs/Period"
+        },
+        "baseline_period": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Period"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "source": {
+          "title": "Source",
+          "type": "string"
+        },
+        "product_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Product Id"
+        },
+        "item_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Item Id"
+        }
+      },
+      "required": [
+        "metric",
+        "unit",
+        "period",
+        "source"
+      ],
+      "title": "Evidence",
       "type": "object"
     },
     "Signal": {

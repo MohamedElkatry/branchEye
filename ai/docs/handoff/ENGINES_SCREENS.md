@@ -25,9 +25,9 @@ storage, users, workflow, UI); "Mohamed" = a product decision.
 | "3 hours ago" | none | missing | .NET (from its own first-seen time) |
 | Status (New / Assigned / In Progress / Needs Review / Closed), Assignee, SLA, Instructions, Resolve / Dismiss / Close / Reopen, resolution cause and summary, closure note | none | missing by design | .NET (workflow, users, audit) |
 | Audit & Change Log | none | missing by design | .NET |
-| AI Root-Cause Analysis + "Hypothesis to Verify" + "Possible contributing factors" | `RootCausesResult` (C-042), by `alert_id` | see engine 3 | |
+| AI Root-Cause Analysis + "Hypothesis to Verify" + "Possible contributing factors" | `RootCausesResult` (C-042), by `alert_id`: `label`, `drivers[]` (text key, params, share, confidence, evidence) | built for sales, product, food cost, waste and forecast alerts | .NET: supplier invoices and stock levels would add supplier-price and stock-out causes (`not_checked`) |
 | Recommended Action Plan (checklist) | `ActionPlansResult` (C-043), by `alert_id` | see engine 4 | .NET: the checked state of each step |
-| Types "POS Sync" and "Reconciliation" | none in C-040 | POS vs ERP: engine 10 (C-048). POS sync gap: not built | .NET: sync logs (it owns POS sync) |
+| Types "POS Sync" and "Reconciliation" | none in C-040 | POS vs ERP: engine 10 (C-049). POS sync gap: not built | .NET: sync logs (it owns POS sync) |
 | Types "Inventory & Waste: stock below minimum" | none | missing | inventory engine (planned), .NET stock levels |
 
 ## 2. Forecast (`ForecastView.jsx`) -> `ForecastScreenResult` (C-041, `POST /ai/results/forecast-screen`)
@@ -49,3 +49,33 @@ storage, users, workflow, UI); "Mohamed" = a product decision.
 ## 3-12
 
 Sections for the other screens are added with each engine (see `docs/review/ENGINES_REPORT.md`).
+
+
+## Ramadan, Eid and Saudi events (any year)
+
+`data/occasions.py` is the one place that turns the calendar into occasion spans; the forecast screen (C-041 addendum)
+uses it now, and engine 7 (Ramadan and Eid planning notes) will. Expected vs confirmed follows the moon sighting.
+
+## Alert details: Recommended Action Plan (engine 4, C-043)
+
+| Figma field | Source | Status |
+|---|---|---|
+| Action list with check boxes | `ActionPlansResult.items[alert_id].actions[]` (`text_key` + `params`, `action_id`) | built; **drafts**, the manager decides |
+| "How we will know it worked" | `actions[].check` (metric, comparison, target, `check_after`, `window_days`) | built; .NET compares from `check_after` |
+| Impact in SAR of an action | not built: needs a priced estimate (engine 11) | missing |
+
+## Menu Engineering (engine 5, C-044)
+
+| Figma field | Source | Status |
+|---|---|---|
+| Active Items (64) | `scope.active_items` | built; "3 new this month" missing (needs item launch dates from .NET) |
+| Avg Plate Cost (31.4%) | `scope.plate_cost_pct` (+ `cost_coverage_pct`) | built; "vs target 30.6%" missing (the target is a .NET setting) |
+| Highest Margin Item | `scope.highest_margin_item` / `highest_margin_pct` | built |
+| Underperforming Items (9) | `scope.underperforming` (dogs) | built |
+| All Items table, class tabs, matrix | `scope.items[]` (`menu_class`, `units`, `margin_pct`, ...), `by_class`, the two bars | built; class name "plowhorse" vs "Workhorse" waits on Mohamed |
+| Price Adjustment Suggestions | engine 11 (price elasticity), only where the data supports it | later |
+
+## Weekly summary (engine 6, C-045)
+
+Not in the Figma screens as a page: it feeds the weekly digest. Source: `WeeklySummaryResult.scopes[].lines[]`, only from
+delivered results. Missing: the digest's delivery (email or push) and its schedule are .NET's.

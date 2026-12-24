@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+from datetime import date, timedelta
+
 import pandas as pd
 import pytest
 
 from connect import i18n
 from contracts.data import Capabilities
 from contracts.results import DAY_TAGS, PLANNING_NOTE_KINDS, ForecastScreenResult
+from data import occasions as occ
 from data.quality import run_quality
 from data.snapshot import Snapshot
 from engines.base import EngineOutput, RunContext
@@ -158,12 +161,6 @@ def test_accuracy_card_is_the_engines_live_figure_or_says_why_not(snap) -> None:
     assert off.status == "off" and off.value is None
 
 
-def test_no_ramadan_or_eid_keys_on_the_screen() -> None:
-    """Launch scope (24 Dec 2026): no Ramadan or Eid planning notes or tags."""
-    keys = [*DAY_TAGS, *PLANNING_NOTE_KINDS]
-    assert not [k for k in keys if "ramadan" in k or "eid" in k]
-
-
 def test_skips_without_a_forecast_and_when_switched_off(snap, monkeypatch) -> None:
     assert fs.ForecastScreenEngine().run(_ctx(snap, None)).status == "skipped"
     monkeypatch.setattr(fs, "ENABLED", False)
@@ -201,3 +198,71 @@ def test_a_closed_weekday_is_compared_like_with_like(snap) -> None:
                "fdx:RUH-01")  # fmt: skip
     assert s.vs_prior_7_pct == 0.0 and not [n for n in s.notes if n.kind in ("week_up", "week_down")]
     assert s.next_7_net_sales == round(avg * 6, 2)  # the calendar total still counts the closed day as 0
+
+
+# ---------------------------------------------------------------- Ramadan, Eid and the Saudi calendar (any year)
+def _with_window(monkeypatch, end: date) -> None:
+    """The snapshot ends on `end`: the forecast starts the day after (as_of for the calendar is that last day)."""
+    monkeypatch.setattr(Snapshot, "window", property(lambda self: (end - timedelta(days=90), end)))
+
+
+def _occasion_span(year: int, key: str, as_of: date) -> occ.Span:
+    frame = occ.occasion_frame(date(year, 1, 1), date(year, 12, 31), "SA", as_of)
+    return next(s for s in occ.spans(frame) if s.key == key)
+
+
+@pytest.mark.parametrize("year", [2027, 2030])  # any year: the dates come from the calendar tables
+def test_ramadan_and_the_last_ten_nights_are_expected_notes_in_any_year(snap, monkeypatch, year) -> None:
+    ramadan = _occasion_span(year, "ramadan", date(year - 1, 12, 1))
+    last10 = _occasion_span(year, "ramadan_last_10", date(year - 1, 12, 1))
+    # a window that ends 3 days before Ramadan, then one that ends 3 days before the last ten nights
+    for end, key, span in ((ramadan.start - timedelta(days=3), "ramadan", ramadan),
+                           (last10.start - timedelta(days=3), "ramadan_last_10", last10)):  # fmt: skip
+        _with_window(monkeypatch, end)
+        res = _result(
+            fs.ForecastScreenEngine().run(_ctx(snap, _fc(snap, {"fdx:RUH-01": [1000.0 + 10 * h for h in range(14)]})))
+        )
+        scope = _scope(res, "fdx:RUH-01")
+        tagged = [d for d in scope.days if key in d.tags]
+        assert tagged and all(d.occasion_status == "expected" for d in tagged)
+        assert tagged[0].date == span.start and all(span.start <= d.date <= span.end for d in tagged)
+        notes = [n for n in scope.notes if n.kind == "occasion" and n.params["occasion"] == key]
+        assert len(notes) == 1 and notes[0].params["occasion_status"] == "expected"
+        assert notes[0].dates == [d.date for d in tagged]
+        for lang in ("en", "ar"):  # texts and tag labels exist in both languages, and say it is only expected
+            text = i18n.render(notes[0].text_key, notes[0].params, lang)
+            assert i18n.render(notes[0].title_key, {}, lang) and i18n.render(f"forecast.tag.{key}", {}, lang)
+            assert ("expected" if lang == "en" else "متوقع") in text
+
+
+def test_a_confirmed_start_says_confirmed_and_eid_is_found(snap, monkeypatch) -> None:
+    confirmed_year = 2026  # the committed Saudi moon-sighting announcements cover this Ramadan
+    ramadan = _occasion_span(confirmed_year, "ramadan", date(confirmed_year, 12, 31))
+    assert ramadan.confirmed
+    _with_window(monkeypatch, ramadan.start - timedelta(days=1))  # announced the day before: the engine knows it
+    res = _result(fs.ForecastScreenEngine().run(_ctx(snap, _fc(snap, {"fdx:RUH-01": [1000.0] * 14}))))
+    note = next(n for n in _scope(res, "fdx:RUH-01").notes if n.kind == "occasion")
+    assert note.params["occasion_status"] == "confirmed"
+    assert "confirmed" in i18n.render(note.text_key, note.params, "en") and "مؤكد" in i18n.render(
+        note.text_key, note.params, "ar"
+    )
+    eid = _occasion_span(2030, "eid_fitr", date(2029, 12, 1))
+    _with_window(monkeypatch, eid.start - timedelta(days=2))
+    res = _result(fs.ForecastScreenEngine().run(_ctx(snap, _fc(snap, {"fdx:RUH-01": [1000.0] * 14}))))
+    keys = {n.params["occasion"] for n in _scope(res, "fdx:RUH-01").notes if n.kind == "occasion"}
+    assert "eid_fitr" in keys
+
+
+def test_no_occasion_notes_outside_the_window_or_for_countries_without_the_calendar(snap, monkeypatch) -> None:
+    ramadan = _occasion_span(2027, "ramadan", date(2026, 12, 1))
+    _with_window(monkeypatch, ramadan.start - timedelta(days=60))  # a quiet stretch: nothing falls in 14 days
+    res = _result(fs.ForecastScreenEngine().run(_ctx(snap, _fc(snap, {"fdx:RUH-01": [1000.0] * 14}))))
+    scope = _scope(res, "fdx:RUH-01")
+    in_window = [d for d in scope.days if any(t in occ.OCCASIONS for t in d.tags)]
+    assert not [n for n in scope.notes if n.kind == "occasion"] or in_window  # a note only when a day is tagged
+    _with_window(monkeypatch, ramadan.start - timedelta(days=3))
+    res = _result(fs.ForecastScreenEngine().run(_ctx(snap, _fc(snap, {"sq:DXB-07": [1000.0] * 14}))))
+    assert [n for n in _scope(res, "sq:DXB-07").notes if n.kind == "occasion"]  # UAE: Hijri fallback (expected only)
+    assert all(d.occasion_status == "expected" for d in _scope(res, "sq:DXB-07").days if d.occasion_status)
+    us = occ.occasion_frame(ramadan.start, ramadan.start + timedelta(days=13), "US", date(2026, 12, 1))
+    assert not us[list(occ.OCCASIONS)].any().any() and us["weekend"].any()

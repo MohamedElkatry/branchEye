@@ -1,0 +1,131 @@
+"""Menu engineering (C-044): each menu item's class from its margin and popularity, per branch and for the network,
+published to POST /ai/results/menu-engineering as one MenuEngineeringResult. Feeds the Menu Engineering screen.
+
+    BE_MENU_ENGINEERING   "1" (default): on. "0": skipped.
+
+Over each branch's last WINDOW_DAYS final days (the network: every branch's, products joined by master product):
+  per item   units sold, net sales, net price per unit, unit cost and unit margin (when the cost is known), margin %,
+             share of units, class
+  class      Kasavana & Smith (1982), as engines/product_performance.menu_classes: popular = share of units at least
+             POPULARITY_FACTOR / number of items; high margin = unit contribution margin at least the unit-weighted
+             average of the items with a known cost. star (popular, high margin), plowhorse (popular, low margin),
+             puzzle (unpopular, high margin), dog (unpopular, low margin). An unknown cost gives no class (unknown is
+             never zero). The class name "plowhorse" (the design also says "Workhorse") waits on Mohamed.
+  summary    active items (sold in the window), plate cost % (cost / net sales of the items with a known cost, with
+             the share of sales that covers), the highest margin % item, count per class, dogs ("underperforming")
+Numbers are AI working numbers from the POS lines (metric_source ai_working), not official KPIs. No price suggestion:
+that is the price elasticity engine's (C-049), only where the data supports it.
+"""
+
+from __future__ import annotations
+
+import os
+from typing import Any
+
+import pandas as pd
+
+from contracts.common import Period
+from contracts.data import money_currency
+from contracts.results import EngineRun, MenuEngineeringResult, MenuItem, MenuScope
+from data.marts import sum_or_unknown
+from engines.base import Engine, EngineOutput, RunContext
+from engines.product_performance.engine import POPULARITY_FACTOR, WINDOW_DAYS, menu_classes
+
+ENABLED = os.environ.get("BE_MENU_ENGINEERING", "1").strip() != "0"
+CLASSES = ("star", "plowhorse", "puzzle", "dog")
+
+
+def _r(v: Any, n: int = 2) -> float | None:
+    return None if v is None or pd.isna(v) else round(float(v), n)
+
+
+class MenuEngineeringEngine(Engine):
+    name = "menu_engineering"
+    version = "0.1.0"
+    depends_on = ("metrics",)
+    requires = ("sales",)
+    result_kind = "menu-engineering"
+
+    def run(self, ctx: RunContext) -> EngineOutput:
+        if not ENABLED:
+            return EngineOutput(status="skipped", warnings=["menu_engineering: off (BE_MENU_ENGINEERING=0)"])
+        m, snap = ctx.marts, ctx.snapshot
+        p = m.product_daily.assign(
+            branch_id=lambda d: d["branch_id"].astype(str), product_id=lambda d: d["product_id"].astype(str)
+        )
+        names, cats = self._catalog(snap)
+        windows: dict[str, tuple[pd.Timestamp, pd.Timestamp]] = {}
+        parts = []
+        for branch, until in m.complete_until.items():
+            end = pd.Timestamp(until)
+            w = (end - pd.Timedelta(days=WINDOW_DAYS - 1), end)
+            windows[str(branch)] = w
+            parts.append(p[(p["branch_id"] == str(branch)) & p["business_date"].between(*w)])
+        if not parts:
+            return EngineOutput(status="skipped", warnings=["menu_engineering: no branch with final days"])
+        rows = pd.concat(parts)
+        scopes = [self._scope(rows[rows["branch_id"] == b], b, "product_id", names, cats, windows[b])
+                  for b in sorted(windows) if (rows["branch_id"] == b).any()]  # fmt: skip
+        span = (min(w[0] for w in windows.values()), max(w[1] for w in windows.values()))
+        first = rows.dropna(subset=["master_product_id"]).groupby("master_product_id")["product_id"].first()
+        net_names = {**names, **{str(k): names[v] for k, v in first.items() if v in names}}  # a master item: one name
+        net_cats = {**cats, **{str(k): cats[v] for k, v in first.items() if v in cats}}
+        scopes.append(self._scope(rows, None, "master_product_id", net_names, net_cats, span))
+        result = MenuEngineeringResult(
+            run=EngineRun(run_id=ctx.run_id, tenant_id=snap.tenant_id, engine_name=self.name,
+                          engine_version=self.version, input_snapshot_id=snap.snapshot_id,
+                          period=Period(start=snap.window[0], end=snap.window[1])),
+            currency=money_currency(snap.capabilities),
+            window_days=WINDOW_DAYS,
+            popularity_factor=POPULARITY_FACTOR,
+            scopes=scopes,
+            data_origin=snap.capabilities.data_origin or "unknown",
+        )  # fmt: skip
+        return EngineOutput(data={"menu": scopes}, result=result.model_dump(mode="json"))
+
+    @staticmethod
+    def _catalog(snap: Any) -> tuple[dict[str, str], dict[str, str]]:
+        products = snap.tables.get("products")
+        if products is None:
+            return {}, {}
+        ids = products["product_id"].astype(str)
+        return dict(zip(ids, products["name"].astype(str), strict=True)), dict(
+            zip(ids, products["category"].astype(str), strict=True)
+        )
+
+    def _scope(self, rows: pd.DataFrame, branch: str | None, key: str, names: dict[str, str], cats: dict[str, str],
+               w: tuple[pd.Timestamp, pd.Timestamp]) -> MenuScope:  # fmt: skip
+        g = rows.groupby(key).agg(qty=("qty", "sum"), net_sales=("net_sales", "sum"))
+        g["cost"] = sum_or_unknown(rows, key, "cost")
+        g = g[g["qty"] > 0]
+        classes = menu_classes(g.reset_index().rename(columns={key: "product_id"}))
+        known = g["cost"].notna()
+        avg_cm = ((g.loc[known, "net_sales"] - g.loc[known, "cost"]).sum() / g.loc[known, "qty"].sum()
+                  if known.any() else None)  # fmt: skip
+        total_units = float(g["qty"].sum())
+        items = []
+        for pid, r in g.iterrows():
+            unit_cost = r["cost"] / r["qty"] if pd.notna(r["cost"]) else None
+            price = r["net_sales"] / r["qty"]
+            margin = None if unit_cost is None else price - unit_cost
+            items.append(MenuItem(
+                product_id=str(pid), name=names.get(str(pid)), category=cats.get(str(pid)), units=_r(r["qty"], 1) or 0.0,
+                net_sales=_r(r["net_sales"]) or 0.0, net_price=_r(price), unit_cost=_r(unit_cost),
+                unit_margin=_r(margin), margin_pct=None if margin is None or not price else _r(margin / price * 100, 1),
+                popularity_share=_r(r["qty"] / total_units * 100, 2) if total_units else None,
+                menu_class=classes.get(pid), cost_known=unit_cost is not None,
+            ))  # fmt: skip
+        items.sort(key=lambda i: (-i.net_sales, i.product_id))
+        cost_sales = float(g.loc[known, "net_sales"].sum())
+        all_sales = float(g["net_sales"].sum())
+        by_class = {c: sum(i.menu_class == c for i in items) for c in CLASSES}
+        best = max((i for i in items if i.margin_pct is not None), key=lambda i: i.margin_pct or 0, default=None)
+        return MenuScope(
+            scope="branch" if branch else "network", branch_id=branch, period=Period(start=w[0].date(), end=w[1].date()),
+            active_items=len(items), plate_cost_pct=_r(float(g.loc[known, "cost"].sum()) / cost_sales * 100, 1)
+            if cost_sales > 0 else None, cost_coverage_pct=_r(cost_sales / all_sales * 100, 1) if all_sales else None,
+            average_unit_margin=_r(avg_cm), popularity_threshold_pct=_r(POPULARITY_FACTOR / len(items) * 100, 2)
+            if items else None, highest_margin_item=best.product_id if best else None,
+            highest_margin_pct=best.margin_pct if best else None, by_class=by_class,
+            underperforming=by_class["dog"], unclassified=sum(i.menu_class is None for i in items), items=items,
+        )  # fmt: skip

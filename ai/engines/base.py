@@ -79,6 +79,7 @@ class RunContext:
     outputs: dict[str, EngineOutput]
     signal_store: SignalStore | None = None
     results_reader: ResultsReader | None = None  # earlier published results (the .NET client), or None
+    unpublished: set[str] = field(default_factory=set)  # engines whose result .NET did not receive this run
 
     @cached_property
     def marts(self) -> Marts:

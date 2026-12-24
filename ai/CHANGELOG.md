@@ -21,6 +21,27 @@ Review report: `docs/review/ENGINES_REPORT.md`; screen field map: `docs/handoff/
   quiet, weekend, payday, declared closed, suspected closure), Planning Notes as i18n keys, and the error card from
   the engine's live accuracy (WAPE 1-7 days; `collecting` below 28 scored days, `off` when live accuracy is off),
   never the design's placeholder. No Ramadan or Eid notes or tags (launch scope).
+- **Weekly summary (`engines/weekly_summary`, C-045, on: `BE_WEEKLY_SUMMARY=0` switches it off).** A few lines per
+  branch and for the tenant, built only from the result documents this run delivered to .NET (new
+  `RunContext.unpublished`, set by the orchestrator when a publish fails). No number of its own; a missing source
+  leaves its line out.
+- **Menu engineering (`engines/menu_engineering`, C-044, on: `BE_MENU_ENGINEERING=0` switches it off).** Per branch and
+  for the network over the last 28 final days: each item's units, price, unit cost, margin and Kasavana & Smith class
+  (star, plowhorse, puzzle, dog), plus the KPI-card figures. An unknown cost gives no class. The "plowhorse" name waits
+  on Mohamed (the design says Workhorse).
+- **Action plans (`engines/action_plans`, C-043, on: `BE_ACTION_PLANS=0` switches it off).** One draft plan per
+  current alert: an action per root-cause driver and one for the alert itself, each with a check (metric, target,
+  the day from which to judge). Deterministic texts, English and Arabic; nothing is executed or sent.
+- **Ramadan, Eid and Saudi events on the forecast screen (C-041 addendum).** `data/occasions.py` turns the calendar
+  tables into dated spans (Ramadan, the last ten nights, Eid al-Fitr and al-Adha, Arafah, Founding and National Day,
+  school holidays) for any year, `expected` until the start is announced and `confirmed` after (Saudi branches).
+  The screen tags those days and adds a planning note per span. No date is written in code.
+- **Root cause (`engines/root_cause`, C-042, on: `BE_ROOT_CAUSE=0` switches it off).** Publishes one
+  `RootCausesResult` per run: for each current alert the most likely drivers, always labelled a hypothesis to verify,
+  each with the numbers behind it (value, baseline, period, source), a share of the change where it splits additively
+  (orders vs order value; food cost mix vs rate) and a confidence. A level that did not change is said to be standing,
+  not given an invented cause; a period with Ramadan or Eid days says the season first. Data only up to the alert's
+  last day.
 - **Product performance:** `product_decline` details gain `ramadan_shift` (the two 28-day windows differ by 25% or
   more in Ramadan days: the decline may be the season), `net_sales_now`, `net_sales_before`, `qty_before`.
 - **Quality gate:** a tenant setting dataset (`alert-thresholds`) is read into its contract's types and checked, but

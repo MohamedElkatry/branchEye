@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 
 import pandas as pd
 import pytest
@@ -465,3 +465,17 @@ def test_old_sales_events_are_history_not_current_alerts() -> None:
     out = _run(snap, {"anomaly": anomaly})
     ends = sorted(a["period"]["end"] for a in out.result["items"] if a["type"] == "sales_drop")
     assert ends == [(end - pd.Timedelta(days=6)).date().isoformat(), end.date().isoformat()]
+
+
+@pytest.mark.parametrize("year", [2027, 2030])  # any year: the days come from the calendar tables, no date in code
+def test_ramadan_and_eid_days_of_any_year_are_normal_trade_not_anomalies(year: int) -> None:
+    from data import occasions as occ
+    from engines.anomaly.engine import calendar_info
+
+    as_of = date(year - 1, 12, 1)
+    frame = occ.occasion_frame(date(year, 1, 1), date(year, 12, 31), "SA", as_of)
+    spans = {s.key: s for s in occ.spans(frame)}
+    skip, ramadan = calendar_info(date(year, 1, 1), date(year, 12, 31), "SA", as_of)
+    assert pd.Timestamp(spans["eid_fitr"].start) in skip and pd.Timestamp(spans["eid_adha"].start) in skip
+    assert pd.Timestamp(spans["ramadan"].start) in ramadan and pd.Timestamp(spans["ramadan_last_10"].end) in ramadan
+    assert pd.Timestamp(spans["ramadan"].start + timedelta(days=5)) not in skip  # an ordinary Ramadan day is scored

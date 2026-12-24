@@ -459,10 +459,14 @@ ORDERS_STATUSES = ("available", "hidden")
 SCREEN_SCOPES = ("branch", "network")
 # what is known about a forecast day, for the screen's Occasion column (label keys forecast.tag.<code>). No Ramadan or
 # Eid tag on purpose (launch scope, 24 Dec 2026): the forecast's own calendar handling is unchanged.
-DAY_TAGS = ("peak", "quiet", "weekend", "payday", "declared_closed", "suspected_closure")
+DAY_TAGS = (
+    "peak", "quiet", "weekend", "payday", "declared_closed", "suspected_closure",
+    # the calendar's occasions (data/occasions.py), from the calendar tables for any year
+    "ramadan", "ramadan_last_10", "eid_fitr", "eid_adha", "arafah", "founding_day", "national_day", "school_holiday",
+)  # fmt: skip
 PLANNING_NOTE_KINDS = (
     "peak_day", "quiet_day", "week_up", "week_down", "declared_closure", "suspected_closure",
-    "payday",
+    "payday", "occasion",
 )  # fmt: skip
 FORECAST_SCREEN_CONTRACT_VERSION: Final = "forecast_screen.v1"
 
@@ -499,6 +503,9 @@ class ForecastScreenDay(Contract):
     orders: float | None = None  # null when the orders target is not published (orders_status hidden)
     day_status: DayStatus | None = None  # a branch's, as published (C-015)
     tags: list[DayTag] = []
+    # 'expected' (the calendar estimate; a moon sighting can move it a day) or 'confirmed' (announced): set only on
+    # a day with an occasion tag; for the network, confirmed only when every branch's day is
+    occasion_status: str | None = None
 
 
 class PlanningNote(Contract):
@@ -547,3 +554,221 @@ class ForecastScreenResult(Contract):
     data_origin: str = "unknown"
     production_validated: bool = False
     validation_label: str | None = None
+
+
+# ---------------------------------------------------------------- C-042: root causes per alert (Alert details)
+ROOT_CAUSE_CONTRACT_VERSIONS = ("root_causes.v1",)
+DRIVERS = (
+    "data_gap", "orders_change", "order_value_change", "product_contribution", "channel_shift", "price_change",
+    "branch_trend", "substitution", "unit_cost_up", "unit_price_down", "mix_shift", "discounts_up", "waste_item",
+    "waste_reason", "sales_down", "forecast_over", "forecast_under", "level_shift", "persistent_level",
+    "calendar_season",
+)  # fmt: skip
+CONFIDENCES = ("low", "medium", "high")
+EVIDENCE_UNITS = ("money", "count", "pct", "ratio")
+ROOT_CAUSE_CONTRACT_VERSION: Final = "root_causes.v1"
+
+RootCauseContractVersion = Annotated[str, *_open(ROOT_CAUSE_CONTRACT_VERSIONS, "root cause contract version")]
+DriverKind = Annotated[str, *_open(DRIVERS, "root cause driver")]
+Confidence = Annotated[str, *_open(CONFIDENCES, "confidence")]
+
+
+class Evidence(Contract):
+    """One number behind a driver: its value in the alert's period and the same measure in the comparison period."""
+
+    metric: str  # e.g. orders_per_day, aov, net_sales, unit_cost, waste_cost, discount_share
+    unit: Literal["money", "count", "pct", "ratio"]
+    value: float | None = None  # in `period`
+    baseline: float | None = None  # in `baseline_period`
+    period: Period
+    baseline_period: Period | None = None
+    source: str  # the dataset the number comes from: sales-lines, orders, waste, products, forecast-accuracy
+    product_id: str | None = None
+    item_id: str | None = None
+
+
+class Driver(Contract):
+    """A possible cause, ALWAYS a hypothesis to verify (never a proven cause). `share_pct`: the part of the change it
+    accounts for, when the change splits additively (sales = orders x order value on a log scale; cost % = mix +
+    rate), else null."""
+
+    driver: DriverKind
+    rank: int = Field(ge=1)
+    text_key: str  # root_cause.driver.<driver>, filled with params (connect/i18n.py)
+    params: dict[str, Any] = {}
+    share_pct: float | None = None
+    confidence: Confidence
+    evidence: list[Evidence] = []
+
+
+class AlertRootCause(Contract):
+    alert_id: str  # the alert (C-040) these drivers are for
+    alert_type: AlertType
+    branch_id: str
+    product_id: str | None = None
+    label: Literal["hypothesis"] = "hypothesis"  # the screen's "Hypothesis to Verify"
+    drivers: list[Driver] = []  # most likely first; empty when nothing in the data stands out
+    not_checked: list[str] = []  # what could not be checked from the data (e.g. stock_outs, supplier_prices)
+
+
+class RootCausesResult(Contract):
+    """POST /ai/results/root-causes (C-042). Possible causes of the run's alerts, from the snapshot only (never after
+    its last day): replace the previous document. Every driver is a hypothesis to verify."""
+
+    contract_version: RootCauseContractVersion = ROOT_CAUSE_CONTRACT_VERSION
+    run: EngineRun
+    alerts_run_id: str  # the alerts result these causes explain
+    currency: str
+    items: list[AlertRootCause]
+    label: Literal["hypothesis"] = "hypothesis"
+    metric_source: str = "ai_working"
+    data_origin: str = "unknown"
+
+
+# ---------------------------------------------------------------- C-043: action plans per alert (drafts)
+ACTION_PLAN_CONTRACT_VERSIONS = ("action_plans.v1",)
+ACTION_PLAN_CONTRACT_VERSION: Final = "action_plans.v1"
+ActionPlanContractVersion = Annotated[str, *_open(ACTION_PLAN_CONTRACT_VERSIONS, "action plan contract version")]
+
+
+class ActionCheck(Contract):
+    """How to tell the action worked: `metric` `comparison` `target` over `window_days` days from `check_after`. No
+    target (null comparison) = review the metric again then; .NET (or the next run) compares, the AI never claims it."""
+
+    metric: str
+    comparison: Literal["above", "below"] | None = None
+    target: float | None = None
+    unit: Literal["money", "count", "pct", "ratio"]
+    product_id: str | None = None
+    item_id: str | None = None
+    window_days: int = Field(ge=1)
+    check_after: date
+    text_key: str  # action.check.<target | review | alert>
+
+
+class PlanAction(Contract):
+    action_id: str  # deterministic per alert and action: keep a manager's checked state across runs
+    rank: int = Field(ge=1)
+    text_key: str  # action.<driver>[_keep] or action.alert.<type>
+    params: dict[str, Any] = {}
+    driver: DriverKind | None = None  # the root-cause driver it answers; null for the alert's own action
+    check: ActionCheck
+    status: Literal["draft"] = "draft"  # never executed by the AI
+
+
+class AlertActionPlan(Contract):
+    alert_id: str
+    alert_type: AlertType
+    branch_id: str
+    product_id: str | None = None
+    label: Literal["draft"] = "draft"
+    actions: list[PlanAction]
+
+
+class ActionPlansResult(Contract):
+    """POST /ai/results/action-plans (C-043). Draft actions per current alert, each with how to check it worked:
+    replace the previous document. Nothing is executed, sent or ordered."""
+
+    contract_version: ActionPlanContractVersion = ACTION_PLAN_CONTRACT_VERSION
+    run: EngineRun
+    alerts_run_id: str
+    root_causes_run_id: str | None = None
+    items: list[AlertActionPlan]
+    label: Literal["draft"] = "draft"
+    data_origin: str = "unknown"
+
+
+# ---------------------------------------------------------------- C-044: menu engineering
+MENU_CONTRACT_VERSIONS = ("menu_engineering.v1",)
+MENU_CLASSES = ("star", "plowhorse", "puzzle", "dog")  # "plowhorse": the design also says "Workhorse" (Mohamed)
+MENU_CONTRACT_VERSION: Final = "menu_engineering.v1"
+MenuContractVersion = Annotated[str, *_open(MENU_CONTRACT_VERSIONS, "menu engineering contract version")]
+MenuClass = Annotated[str, *_open(MENU_CLASSES, "menu class")]
+
+
+class MenuItem(Contract):
+    product_id: str  # the network scope: the master product id
+    name: str | None = None
+    category: str | None = None
+    units: float
+    net_sales: float
+    net_price: float | None = None  # net sales per unit
+    unit_cost: float | None = None  # null: cost unknown (never zero)
+    unit_margin: float | None = None  # contribution margin per unit
+    margin_pct: float | None = None
+    popularity_share: float | None = None  # % of the scope's units
+    menu_class: MenuClass | None = None  # null when the cost is unknown
+    cost_known: bool
+
+
+class MenuScope(Contract):
+    scope: ScreenScope
+    branch_id: str | None = None
+    period: Period
+    active_items: int = Field(ge=0)
+    plate_cost_pct: float | None = None  # cost / net sales of the items with a known cost
+    cost_coverage_pct: float | None = None  # share of net sales those items make
+    average_unit_margin: float | None = None  # the margin bar of the classes
+    popularity_threshold_pct: float | None = None  # the popularity bar of the classes, % of units
+    highest_margin_item: str | None = None
+    highest_margin_pct: float | None = None
+    by_class: dict[str, int] = {}
+    underperforming: int = Field(default=0, ge=0)  # dogs
+    unclassified: int = Field(default=0, ge=0)  # unknown cost
+    items: list[MenuItem] = []
+
+
+class MenuEngineeringResult(Contract):
+    """POST /ai/results/menu-engineering (C-044). Menu classes (Kasavana & Smith) per branch and for the network over
+    the last `window_days` final days: replace the previous document. AI working numbers from the POS lines."""
+
+    contract_version: MenuContractVersion = MENU_CONTRACT_VERSION
+    run: EngineRun
+    currency: str
+    window_days: int = Field(ge=1)
+    popularity_factor: float
+    scopes: list[MenuScope]
+    class_name_note: str = "plowhorse: the design also says Workhorse; the name waits on Mohamed"
+    metric_source: str = "ai_working"
+    data_origin: str = "unknown"
+
+
+# ---------------------------------------------------------------- C-045: weekly summary
+WEEKLY_CONTRACT_VERSIONS = ("weekly_summary.v1",)
+SUMMARY_LINE_KINDS = ("alerts", "top_alert", "top_cause", "actions", "forecast_week", "accuracy", "menu",
+                      "attention_branches", "no_alerts")  # fmt: skip
+WEEKLY_CONTRACT_VERSION: Final = "weekly_summary.v1"
+WeeklyContractVersion = Annotated[str, *_open(WEEKLY_CONTRACT_VERSIONS, "weekly summary contract version")]
+SummaryLineKind = Annotated[str, *_open(SUMMARY_LINE_KINDS, "summary line kind")]
+
+
+class SummarySource(Contract):
+    kind: str  # the result kind read, e.g. alerts
+    run_id: str  # its run (the same run as the summary)
+
+
+class SummaryLine(Contract):
+    kind: SummaryLineKind
+    text_key: str  # summary.<kind>, filled with params (connect/i18n.py)
+    params: dict[str, Any] = {}
+    refs: list[str] = []  # alert ids (or branch ids for attention_branches) the line is about
+    source_kind: str  # the result the numbers come from
+
+
+class SummaryScope(Contract):
+    scope: ScreenScope
+    branch_id: str | None = None
+    lines: list[SummaryLine] = []
+
+
+class WeeklySummaryResult(Contract):
+    """POST /ai/results/weekly-summaries (C-045). A short summary per branch and for the tenant, built ONLY from the
+    result documents this run published (alerts, root causes, action plans, forecast screen, menu engineering): no
+    number of its own. A result whose delivery failed is left out (`sources` lists what was used)."""
+
+    contract_version: WeeklyContractVersion = WEEKLY_CONTRACT_VERSION
+    run: EngineRun
+    period: Period  # the week ending on the snapshot's last day
+    sources: list[SummarySource]
+    scopes: list[SummaryScope]
+    data_origin: str = "unknown"
