@@ -41,6 +41,7 @@ class TurnTrace:
     snapshot_id: str = ""  # the snapshot the turn's branch facts came from
     calendar_version: str = ""  # the Calendar Context Service's version this turn read
     outcome: str = ""
+    refusal: str = ""  # why the turn refused (agent/policy.py REASONS); the audit line keeps it
     total_ms: int = 0
 
     def add_error(self, code: str) -> None:

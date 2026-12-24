@@ -168,6 +168,11 @@ def _branches(text: str, req: ChatRequest, facts: TenantFacts) -> _Branches:
     return _Branches(mine, outside_known, unresolved)
 
 
+def branches_named(req: ChatRequest, facts: TenantFacts) -> _Branches:
+    """The branches the message names: the user's own (`mine`) and numbered ones that are not (`outside`)."""
+    return _branches(normalize(req.message), req, facts)
+
+
 def _direct(
     text: str, req: ChatRequest, domain: str, metrics: list[str], branches: _Branches, tools: frozenset[str]
 ) -> tuple[str, dict[str, Any]] | None:

@@ -165,6 +165,7 @@ class TurnContext:
     dates: set[str] = field(default_factory=set)  # dates code gave it (today, data_until): not invented numbers
     names: set[str] = field(default_factory=set)  # branch names: their digits are part of a name
     stale: dict[str, str] = field(default_factory=dict)  # branch -> data_until, when the data is old
+    until: dict[str, str] = field(default_factory=dict)  # branch -> data_until, whatever its age
     snapshot_id: str | None = None
     facts: TenantFacts = field(default_factory=TenantFacts)  # for in-process tools (the calendar adapter)
 
@@ -226,6 +227,7 @@ def build_context(req: ChatRequest, source: FactsSource, now: datetime, *, stale
             ctx.dates.add(day)
         if f.data_until:
             row["data_until"] = f.data_until.isoformat()
+            ctx.until[f.branch_id] = row["data_until"]
             ctx.dates.add(row["data_until"])
             reference = date.fromisoformat(day) if day else now.date()
             if (reference - f.data_until).days > stale_data_days:

@@ -205,7 +205,7 @@ class AnthropicLLM:
         except anthropic.PermissionDeniedError as exc:
             raise LLMError("LLM credentials lack permission for this model", retryable=False) from exc
         except anthropic.BadRequestError as exc:
-            log.error("LLM rejected the request: %s", exc)
+            log.error("LLM rejected the request (%s)", type(exc).__name__)  # not its text: it can echo the prompt
             raise LLMError("the LLM rejected the request", retryable=False) from exc
         except anthropic.RateLimitError as exc:
             raise LLMError("the LLM is rate limited, try again shortly", retryable=True) from exc

@@ -17,6 +17,7 @@ import dataclasses
 import json
 import logging
 import threading
+import traceback
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -24,14 +25,14 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal
 
-from agent import awareness
+from agent import audit, awareness, policy
 from agent.actions import DraftPolicy
 from agent.budget import TurnBudget
 from agent.calendar_tool import run_calendar
 from agent.context import FactsSource, StaticFacts, TurnContext, build_context, safe_page
 from agent.errors import ErrorCode
 from agent.evidence import Evidence, EvidenceLedger
-from agent.router import Route, route
+from agent.router import Route, branches_named, route
 from agent.tool_gateway import TRANSIENT, ToolGateway, ToolOutcome
 from agent.tools.availability import enabled_tools, not_available
 from agent.tools.catalog import BY_NAME
@@ -97,6 +98,7 @@ FALLBACK_TEXT = {
         "ar": "دورك لا يملك صلاحية الوصول إلى هذه المعلومات.",
     },
 }
+FALLBACK_TEXT.update(policy.REFUSALS)  # the code's refusals: secrets, other_company, write, advice, off_topic
 DRAFT_STATE = {
     "made": {
         "en": "A purchase request draft was created ({id}). Confirm it in the app; don't ask for it again.",
@@ -320,7 +322,13 @@ class Agent:
         elif not isinstance(box["error"], Exception):
             raise box["error"]  # an interrupt or exit is never an answer
         else:  # failure isolation: an unexpected bug gives the fixed reply, never a 500
-            log.error("assistant turn failed", exc_info=box["error"])
+            # the exception's type and where it came from; its message can hold a row or a prompt, so it is not logged
+            error = box["error"]
+            log.error(
+                "assistant turn failed: %s at %s",
+                type(error).__name__,
+                "".join(traceback.format_tb(error.__traceback__)[-3:]),
+            )
             trace.add_error(ErrorCode.INTERNAL)
             trace.outcome = "fallback:unavailable"
             text = FALLBACK_TEXT["unavailable"][req.user.language]
@@ -329,6 +337,7 @@ class Agent:
             resp = self._respond(req, trace, text, drafts=drafts)
         trace.total_ms = budget.elapsed_ms()
         trace.emit()
+        audit.emit(req.user, trace)
         return resp
 
     def _too_late(self, req: ChatRequest, trace: TurnTrace, drafts: DraftPolicy, checked: Checked) -> ChatResponse:
@@ -373,7 +382,7 @@ class Agent:
         if not self.config.response_details:
             return base
         kind = trace.outcome.removeprefix("fallback:")
-        refused = kind in ("refused", "scope", "access", "too_long")
+        refused = kind in ("refused", "scope", "access", "too_long", *policy.REFUSALS)
         status: Status = (
             "partial" if partial else "ok" if kind == "answered" else "refused" if refused else "unavailable"
         )
@@ -429,6 +438,11 @@ class Agent:
         if checked is not None:
             turn.checked = checked
         turn.tell("reading")
+        reason = self.refusal_for(turn)  # the code's refusals come before any read, tool or model call
+        if reason:
+            trace.refusal = reason
+            trace.route, trace.tier, trace.route_reason = "policy", "R", f"refused before any model call: {reason}"
+            return self.fallback(turn, reason)
         if not cfg.multi_agent:
             self._aware(turn, reads=True)
             return self._single(turn, system_prompt(req, turn.context))
@@ -497,6 +511,15 @@ class Agent:
             drafts=turn.drafts,
         )
 
+    def refusal_for(self, turn: Turn) -> str | None:
+        """Why this message is refused before anything runs (agent/policy.py), or None."""
+        reason = policy.refusal_reason(turn.req.message)
+        if reason is None:
+            named = branches_named(turn.req, turn.context.facts)
+            if named.outside and not named.mine:  # every branch it names is somebody else's
+                reason = "scope"
+        return reason
+
     def fallback(self, turn: Turn, kind: str) -> ChatResponse:
         turn.trace.outcome = f"fallback:{kind}"
         text = FALLBACK_TEXT[kind][turn.req.user.language]
@@ -528,7 +551,9 @@ class Agent:
         trace.numbers_retyped += checked.retyped
         trace.numbers_removed += checked.untraced
         trace.segments_removed += checked.segments_removed
-        text = compose(checked, work.ledger, work.outcomes, lang=lang, stale_data=turn.context.stale)
+        text = compose(
+            checked, work.ledger, work.outcomes, lang=lang, stale_data=turn.context.stale, data_until=turn.context.until
+        )
         late = FALLBACK_TEXT["deadline_partial"][lang] if ErrorCode.TURN_DEADLINE in trace.error_codes else ""
         # the first answer of a conversation says what is on or near (agent/awareness.py); never in a follow-up
         line = "" if turn.history else awareness.proactive_line(turn.aware.events, lang, text)
@@ -706,6 +731,7 @@ class Agent:
         trace.tool_calls.append(
             {
                 "name": call.name,
+                "branch": str(call.arguments.get("branch_id") or "scope"),  # "scope": all of the user's own branches
                 "status": out.status if out.result.ok else str(out.code),
                 "ms": out.ms,
                 "bytes_out": out.bytes_out,

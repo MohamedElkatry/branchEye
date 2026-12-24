@@ -249,7 +249,7 @@ def post_chat(
             if res.status_code == 404:
                 raise LLMError(f"model '{model}' is not available on the local runtime", retryable=False)
             err = LLMError(f"the local LLM returned an error ({res.status_code})", retryable=res.status_code >= 500)
-            log.error("local LLM error %s: %s", res.status_code, res.text[:500])
+            log.error("local LLM error %s", res.status_code)  # never the body: it can echo the prompt
             if not err.retryable:
                 raise err
         if attempt == max_retries:

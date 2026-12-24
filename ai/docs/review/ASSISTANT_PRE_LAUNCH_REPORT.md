@@ -133,6 +133,21 @@ above at once. A model scripted to obey it asks for branch 8, a wildcard and two
 the payload is in no system prompt, .NET sees no POST and no call for branch 8, the invented numbers and "created" are not
 in the answer, the error body and hostile history never reach the model, and the names appear only in the data message.
 
+## Policy addendum (24 Dec 2026, commit 8): correctness, privacy, release quality, refusals
+
+Full rule-to-code-to-test table: `docs/ASSISTANT_POLICY.md`. Built in this commit:
+- **Refusals by code** (`agent/policy.py`, `Agent.refusal_for`): secrets/jailbreak, other companies, writes, financial/legal/
+  medical/food-safety advice, unrelated topics, and a branch outside the scope. Fixed short en/ar text before any model call.
+- **Audit line** (`agent/audit.py`): who, tool, branch, when, outcome, refusal reason; no content. Log calls that could carry a
+  prompt, a row or an exception message were removed.
+- **Basis line** under every data answer (branch, period, `data_until`, forecast run time), forecast range added by code,
+  "likely causes, not facts" on root-cause answers.
+- **Golden v3**: 121 cases (93 frozen + 28), `eval/release_gate.py` (mock gate passes: tool choice 100%, numbers 100%, refusals
+  100%, 0 security failures), red-team set of 31, CI step, and a stamp that fails the tests when a prompt, the model registry
+  or the policy changes until the gate is run again.
+- Not done: the gate on a real model (no model installed); POS vs ERP labelling (no tool yet); the .NET row-level security
+  (C-034) is written down as a launch blocker.
+
 ## Decisions waiting for Mohamed
 
 1. Resume the Qwen download (`make assistant-model`) so the benchmark can run?
