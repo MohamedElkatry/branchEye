@@ -14,13 +14,13 @@ evidence refs. A line about an event in the next 7 days is added by code to the 
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from agent.calendar_tool import run_calendar
-from agent.context import clean_name
 from agent.evidence import EvidenceLedger
 from contracts.tools import ToolCall
 
@@ -34,7 +34,7 @@ WINDOW_DAYS = 14  # events shown to the model
 NEAR_DAYS = 7  # events that get a line of their own at the start of a conversation
 MAX_EVENTS = 8
 MAX_ROWS = 5  # open insights / alerts shown
-MAX_TEXT = 80  # characters of any text in them
+SAFE_TOKEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:/@-]{0,63}")  # what a string in them may look like
 CONTEXT_CALL_CAP_S = 3.0  # the context reads never take more of the turn than this each
 # events worth a line unprompted (a payday is in the context, not in the greeting)
 LINE_TYPES = frozenset(
@@ -76,6 +76,7 @@ LINES = {
         "en": "Heads-up: {name} starts on {date}{caveat}, {when}.",
         "ar": "تنبيه: {name} يبدأ في {date}{caveat}، {when}.",
     },
+    "today": {"en": "today", "ar": "اليوم"},
     "tomorrow": {"en": "tomorrow", "ar": "غدًا"},
     "days": {"en": "in {d} days", "ar": "بعد {d} يومًا"},
     "expected": {
@@ -153,13 +154,14 @@ def read_calendar(
 # ---------------------------------------------------------------- open insights and alerts
 def _short(data: Any) -> Any:
     """The first rows of each list in the answer (the latest first is the service's order); empty lists are dropped.
-    Text is cut down and stripped of control characters: it goes into the prompt, so it is data of limited size."""
+    Only numbers and one-word tokens (keys, ids, dates) are kept: this goes into the system prompt, where a sentence
+    written by someone else (a product name, a note) would rank as an instruction."""
     if isinstance(data, str):
-        return clean_name("".join(c for c in data if c.isprintable()))[:MAX_TEXT]
+        return data if SAFE_TOKEN.fullmatch(data) else None  # an id, a key or a date: never a sentence
     if isinstance(data, list):
         return [_short(x) for x in data[:MAX_ROWS]]
     if isinstance(data, dict):
-        return {k: v for k, v in ((k, _short(v)) for k, v in data.items()) if v != []}
+        return {k: v for k, v in ((k, _short(v)) for k, v in data.items()) if v not in ([], None)}
     return data
 
 
@@ -194,7 +196,10 @@ def proactive_line(events: list[dict[str, Any]], lang: str, text: str) -> str:
         e
         for e in events
         if e.get("type") in LINE_TYPES
-        and (e.get("day_number") is not None or (e.get("days_until_start") or WINDOW_DAYS + 1) <= NEAR_DAYS)
+        and (
+            e.get("day_number") is not None
+            or (isinstance(e.get("days_until_start"), int) and 0 <= e["days_until_start"] <= NEAR_DAYS)
+        )
     ]
     if not candidates:
         return ""
@@ -206,7 +211,7 @@ def proactive_line(events: list[dict[str, Any]], lang: str, text: str) -> str:
     if event.get("day_number") is not None:
         return LINES["now"][lang].format(n=event["day_number"], name=name, caveat=caveat)
     days = int(event.get("days_until_start") or 0)
-    when = LINES["tomorrow" if days == 1 else "days"][lang].format(d=days)
+    when = LINES["today" if days == 0 else "tomorrow" if days == 1 else "days"][lang].format(d=days)
     return LINES["soon"][lang].format(name=name, date=event.get("start_date"), caveat=caveat, when=when)
 
 

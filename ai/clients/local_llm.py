@@ -236,8 +236,16 @@ def post_chat(
             err.__cause__ = exc
         else:
             if res.status_code == 200:
-                body: dict[str, Any] = res.json()
-                return body
+                try:
+                    body = res.json()
+                except ValueError:  # a proxy's HTML page, an empty body: not an answer, ask again
+                    body = None
+                if isinstance(body, dict):
+                    return body
+                err = LLMError("the local LLM returned an unreadable answer", retryable=True)
+                if attempt == max_retries:
+                    raise err
+                continue
             if res.status_code == 404:
                 raise LLMError(f"model '{model}' is not available on the local runtime", retryable=False)
             err = LLMError(f"the local LLM returned an error ({res.status_code})", retryable=res.status_code >= 500)

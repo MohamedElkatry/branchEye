@@ -158,3 +158,10 @@ def test_duplicate_rows_for_one_day_count_once():
     result["points"] += [dict(result["points"][0], point=1.0)]
     shaped = shape("get_forecast", {"target": "net_sales"}, {"items": [result]}, scope(1))
     assert [p["horizon_days"] for p in shaped.data["points"]] == [1, 2, 3]
+
+
+def test_points_without_a_matching_branch_summary_are_not_short_history():
+    result = synthetic_forecast(1, 3)
+    result["branches"] = []
+    shaped = shape("get_forecast", {"target": "net_sales"}, {"items": [result]}, scope(1))
+    assert shaped.status == "ok" and len(shaped.data["points"]) == 3

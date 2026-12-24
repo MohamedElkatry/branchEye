@@ -675,6 +675,8 @@ class Agent:
         if key in work.reused:
             earlier, content = work.reused[key]
             out = dataclasses.replace(earlier, result=earlier.result.model_copy(update={"call_id": call.id}), ms=0)
+        elif turn.checked.closed:  # the turn has answered (the hard wall): nothing new starts, a draft above all
+            out = gateway.refuse(call, ErrorCode.TURN_DEADLINE)
         elif index >= cfg.max_calls_per_round or work.executed >= max_calls:
             out = gateway.refuse(call, ErrorCode.TOO_MANY_TOOL_CALLS)
         else:
