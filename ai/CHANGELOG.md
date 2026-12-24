@@ -43,6 +43,11 @@ The rest of the launch fix list, one commit each; contract changes in `docs/dotn
   (`expected` / `confirmed`), for any year, Hijri-calendar countries only, as known when the run was issued. The
   numbers do not change (version bumped because the points carry new fields). The policy (what adjusts the number on
   those days and what only flags it) is written in `docs/CALENDAR.md`.
+- **Moon-sighting overrides from config (C-028):** `BE_CALENDAR_OVERRIDES` names a file the operator mounts (same columns
+  as `data/calendars/sa_overrides.csv`), read after the bundled table, so an announcement counts without a new image;
+  the latest announcement of a month wins, point in time as before. Every row is checked (`python -m data.calendar
+  check FILE`); a missing or invalid file makes `/internal/health` answer 503 and never feeds a forecast.
+  `calendar_version` hashes it. Runbook: `docs/runbooks/MOON_SIGHTING.md`.
 
 ## Engine 0.15.0, unreleased (branch `fix/pre-launch-hardening`, from `ai/main` b14d8d3; pull request for review, not merged)
 

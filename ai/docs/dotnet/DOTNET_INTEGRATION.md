@@ -448,7 +448,8 @@ Please:
 - Errors: standard HTTP status codes plus `{"detail": "..."}`.
 - Health: `GET /health` on your side and `GET /internal/health` on ours. Ours answers `200 {"status": "ok"}` when ready
   and `503 {"status": "not_ready", "missing": {...}, "errors": {...}}` when an engine's packages are missing or cannot
-  load (C-001): treat 503 as unhealthy.
+  load (C-001), or the moon-sighting overrides file is missing or invalid (`errors.calendar_overrides`, C-028):
+  treat 503 as unhealthy.
 
 ---
 

@@ -31,8 +31,12 @@ next day in Riyadh).
 
 Umm al-Qura dates count as known in advance but stay `expected`. A moon-sighting change (start of Ramadan, Shawwal or
 Dhu al-Hijjah) is a row in `data/calendars/sa_overrides.csv` (`event, hijri_year, month_start, announced_at,
-source`); it counts only from `announced_at`, so `build_calendar(..., as_of=day)` is what was known that day and an
-earlier view never changes. An unknown `event` is an error. `changed_dates(old, new)` lists the dates whose event
+source`), or, without a new image, in the config file the operator mounts (`BE_CALENDAR_OVERRIDES`, same columns, read
+after the bundled table; runbook `docs/runbooks/MOON_SIGHTING.md`). It counts only from `announced_at`, so
+`build_calendar(..., as_of=day)` is what was known that day and an earlier view never changes; the latest
+announcement of a month wins. Every row is checked (`python -m data.calendar check FILE`): an unknown event, a month
+start more than 2 days from Umm al-Qura, an announcement far from it or an empty source is refused, the run fails
+rather than use it, and `/internal/health` answers 503. `calendar_version` hashes the config file too. `changed_dates(old, new)` lists the dates whose event
 features moved, and `forecasts_to_rerun(changed, horizons)` the branches whose published horizon contains one;
 .NET triggers the re-run.
 

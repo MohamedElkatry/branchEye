@@ -22,7 +22,6 @@ come from the caller's session, never from the arguments.
 
 from __future__ import annotations
 
-import csv
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
@@ -141,28 +140,18 @@ class Announcement:
 
 
 def announcements(path: Path | None = None) -> list[Announcement]:
-    """Every row of the Saudi moon-sighting table. `announced_at` should carry its UTC offset; one without is read
-    as Riyadh time (the table holds Saudi announcements), so a row typed without an offset never stops a forecast."""
-    p = Path(path or cal.OVERRIDES)
-    if not p.exists():
-        return []
-    out = []
-    with open(p, newline="") as f:
-        for row in csv.DictReader(f):
-            announced = datetime.fromisoformat(row["announced_at"])
-            if announced.tzinfo is None:
-                announced = announced.replace(tzinfo=SAUDI_TIME)
-            month = cal.EVENT_MONTH[row["event"]]
-            out.append(
-                Announcement(
-                    int(row["hijri_year"]),
-                    month,
-                    date.fromisoformat(row["month_start"]),
-                    announced,
-                    row.get("source", ""),
-                )
-            )
-    return out
+    """Every row of the Saudi moon-sighting table and of the config file (BE_CALENDAR_OVERRIDES), each checked
+    (data.calendar.check_override_rows). An `announced_at` without its UTC offset is read as Riyadh time."""
+    return [
+        Announcement(
+            int(row["hijri_year"]),
+            cal.EVENT_MONTH[row["event"]],
+            date.fromisoformat(row["month_start"]),
+            cal.announced_at(row),
+            row.get("source", ""),
+        )
+        for row in cal.override_rows(Path(path or cal.OVERRIDES))
+    ]
 
 
 def known_overrides(as_of: datetime, path: Path | None = None) -> dict[tuple[int, int], Announcement]:

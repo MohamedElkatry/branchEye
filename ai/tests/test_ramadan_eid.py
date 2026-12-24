@@ -96,3 +96,92 @@ def test_the_forecast_points_carry_the_flags_and_the_numbers_do_not_move():
     assert all((p.calendar_status is None) == (p.calendar_events == []) for p in sa.points)
     # flags only: with BE_FORECAST_CALENDAR off the per-branch numbers ignore the country's Hijri days
     assert [p.point for p in sa.points] == [p.point for p in us.points]
+
+
+# ---------------------------------------------------------------- C-028: moon-sighting overrides from config
+def _config(tmp_path, monkeypatch, *rows: str):
+    path = tmp_path / "overrides.csv"
+    path.write_text(HEADER + "".join(r + "\n" for r in rows))
+    monkeypatch.setenv(cal.CONFIG_OVERRIDES_ENV, str(path))
+    return path
+
+
+def test_a_config_announcement_confirms_the_date_without_a_new_image(tmp_path, monkeypatch):
+    eid = _shawwal_one(1452)
+    later = eid + pd.Timedelta(days=1).to_pytimedelta()
+    span = pd.Timestamp(eid) - pd.Timedelta(days=1), pd.Timestamp(later)
+    before = cf.day_flags(BranchMeta(country="SA"), *span)
+    version = cal.calendar_version()
+    _config(tmp_path, monkeypatch, f"shawwal,1452,{later},{eid}T20:10:00+03:00,Supreme Court via SPA (test)")
+    after = cf.day_flags(BranchMeta(country="SA"), *span)
+    assert before[eid] == (["eid_al_fitr"], "expected")
+    assert after[eid] == (["ramadan", "last_10_nights", "eid_al_fitr_eve"], "confirmed")
+    assert after[later] == (["eid_al_fitr"], "confirmed")
+    assert cf.day_flags(BranchMeta(country="EG"), *span)[eid] == (["eid_al_fitr"], "expected")  # Saudi only
+    assert cal.calendar_version() != version  # forecasts say which calendar they used (C-020)
+
+
+def test_a_config_announcement_counts_only_from_its_time(tmp_path, monkeypatch):
+    """Leakage: a backtest origin before the announcement keeps Umm al-Qura."""
+    eid = _shawwal_one(1452)
+    later = eid + pd.Timedelta(days=1).to_pytimedelta()
+    _config(tmp_path, monkeypatch, f"shawwal,1452,{later},{eid}T20:10:00+03:00,test")
+    day_before = eid - pd.Timedelta(days=1).to_pytimedelta()
+    assert (1452, cal.SHAWWAL) not in cf.saudi_overrides("SA", day_before)
+    assert cf.saudi_overrides("SA", eid)[(1452, cal.SHAWWAL)] == later
+
+
+def test_the_latest_announcement_of_a_month_wins_across_the_bundled_table_and_config(tmp_path, monkeypatch):
+    eid = _shawwal_one(1452)
+    plus1, plus2 = (eid + pd.Timedelta(days=k).to_pytimedelta() for k in (1, 2))
+    bundled = tmp_path / "sa_overrides.csv"
+    bundled.write_text(HEADER + f"shawwal,1452,{plus2},{eid}T20:00:00+03:00,first report\n")
+    monkeypatch.setattr(cal, "OVERRIDES", bundled)
+    _config(tmp_path, monkeypatch, f"shawwal,1452,{plus1},{eid}T21:00:00+03:00,correction")  # an hour later
+    assert cal.announced_overrides(cal.OVERRIDES, None) == {(1452, cal.SHAWWAL): plus1}
+    assert cf.saudi_overrides("SA", None) == {(1452, cal.SHAWWAL): plus1}
+
+
+@pytest.mark.parametrize(
+    "row, reason",
+    [
+        ("eid,1452,2030-02-04,2030-02-03T20:00:00+03:00,x", "unknown event"),
+        ("shawwal,1453,{start},{start}T20:00:00+03:00,x", "days from Umm al-Qura"),  # wrong year
+        ("shawwal,1452,{start},2029-12-01T20:00:00+03:00,x", "not within 3 days"),
+        ("shawwal,1452,{start},{start}T20:00:00+03:00,", "source is empty"),
+        ("shawwal,1452,04/02/2030,{start}T20:00:00+03:00,x", "Invalid isoformat"),
+    ],
+)
+def test_an_invalid_config_row_is_refused_never_used(tmp_path, monkeypatch, row, reason):
+    start = _shawwal_one(1452)
+    path = _config(tmp_path, monkeypatch, row.format(start=start))
+    assert cal.main(["check", str(path)]) == 1
+    with pytest.raises(ValueError, match=reason):
+        cf.saudi_overrides("SA", None)
+
+
+def test_a_time_without_offset_is_riyadh_time_and_valid(tmp_path, monkeypatch):
+    start = _shawwal_one(1452)
+    path = _config(tmp_path, monkeypatch, f"shawwal,1452,{start},{start}T20:00:00,x")
+    assert cal.main(["check", str(path)]) == 0
+    assert cf.saudi_overrides("SA", None)[(1452, cal.SHAWWAL)] == start
+
+
+def test_the_container_is_unhealthy_with_a_missing_or_invalid_overrides_file(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    import app.main as service
+
+    monkeypatch.setattr(service, "import_errors", lambda engines: {})
+    client = TestClient(service.app)
+    assert client.get("/internal/health").status_code == 200
+    monkeypatch.setenv(cal.CONFIG_OVERRIDES_ENV, str(tmp_path / "absent.csv"))
+    r = client.get("/internal/health")
+    assert r.status_code == 503 and "no such file" in r.json()["errors"]["calendar_overrides"]
+    _config(tmp_path, monkeypatch, "eid,1452,2030-02-04,2030-02-03T20:00:00+03:00,x")
+    r = client.get("/internal/health")
+    assert r.status_code == 503 and "unknown event" in r.json()["errors"]["calendar_overrides"]
+
+
+def test_the_bundled_table_is_valid():
+    assert cal.main(["check", str(cal.OVERRIDES)]) == 0

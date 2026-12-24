@@ -69,13 +69,28 @@ def tenant_client(settings: Settings, tenant_id: str, token: str | None = None) 
 @app.get("/internal/health")
 def health() -> JSONResponse:
     """200 {"status": "ok"}, or 503 {"status": "not_ready", "missing": {engine: [packages]},
-    "errors": {package: "ErrorType: message"}} when a package cannot be imported (F-01, N-01)."""
+    "errors": {package: "ErrorType: message"}} when a package cannot be imported (F-01, N-01), or with
+    errors.calendar_overrides when the moon-sighting overrides file is missing or invalid (C-028)."""
     errors = import_errors(all_engines())
-    if errors:
-        missing = {engine: sorted(packages) for engine, packages in errors.items()}
-        detail = {pkg: why for packages in errors.values() for pkg, why in packages.items()}
+    missing = {engine: sorted(packages) for engine, packages in errors.items()}
+    detail = {pkg: why for packages in errors.values() for pkg, why in packages.items()}
+    if calendar := calendar_config_error():
+        detail["calendar_overrides"] = calendar
+    if detail:
         return JSONResponse(status_code=503, content={"status": "not_ready", "missing": missing, "errors": detail})
     return JSONResponse(content={"status": "ok"})
+
+
+def calendar_config_error() -> str | None:
+    """Why the moon-sighting overrides (bundled table and BE_CALENDAR_OVERRIDES) cannot be read, or None: a
+    container with a bad overrides file is unhealthy at once, not at the next night's run (C-028)."""
+    from data import calendar as cal
+
+    try:
+        list(cal.override_rows(cal.OVERRIDES))
+    except (OSError, ValueError, KeyError) as exc:
+        return f"{type(exc).__name__}: {exc}"[:300]
+    return None
 
 
 @app.post("/internal/runs", status_code=202, dependencies=[Depends(require_internal_key)])

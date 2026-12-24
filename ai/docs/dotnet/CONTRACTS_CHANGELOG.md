@@ -360,3 +360,17 @@ new fields).
 `calendar_status` is `expected`. Accept unknown event names. When a moon-sighting announcement moves a date, the AI
 lists the forecasts to re-run (`docs/runbooks/MOON_SIGHTING.md`).
 
+---
+
+## C-028: moon-sighting overrides from config; `/internal/health` 503 when they are invalid (24 Dec 2026, branch `fix/pre-launch-2`, not merged)
+
+**No field changes.** Saudi moon-sighting announcements can now be entered without a new image: the operator mounts
+a file and sets `BE_CALENDAR_OVERRIDES` (runbook `docs/runbooks/MOON_SIGHTING.md`). Every row is checked. When the
+file is missing or invalid, `GET /internal/health` answers `503` with
+`{"status": "not_ready", "missing": {}, "errors": {"calendar_overrides": "..."}}` (the C-001 shape, one more key in
+`errors`), and a forecast never uses a wrong calendar. The forecasts' `provenance.calendar_version` (C-020) changes
+when the file changes.
+
+**.NET:** nothing new to build. Treat the 503 as unhealthy, as for C-001. After an announcement that moves a date, run
+the forecasts the AI lists (`forecasts_to_rerun`). Points then show `calendar_status: "confirmed"` (C-027).
+

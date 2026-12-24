@@ -28,8 +28,13 @@ changed_dates + forecasts_to_rerun list the published forecasts it affects (.NET
 from __future__ import annotations
 
 import csv
-from datetime import date, timedelta
+import os
+import sys
+from collections.abc import Iterator
+from datetime import date, datetime, timedelta
+from functools import lru_cache
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 from hijridate import Gregorian, Hijri
@@ -37,6 +42,12 @@ from hijridate import Gregorian, Hijri
 TABLES = Path(__file__).resolve().parent / "calendars"
 MONTH_STARTS = TABLES / "sa_month_starts.csv"
 OVERRIDES = TABLES / "sa_overrides.csv"  # Saudi moon sightings: apply to Saudi branches only
+# Moon-sighting overrides from config: a file the operator mounts (same columns as OVERRIDES), read after the bundled
+# table, so an announcement counts without a new image (runbook: docs/runbooks/MOON_SIGHTING.md)
+CONFIG_OVERRIDES_ENV = "BE_CALENDAR_OVERRIDES"
+OVERRIDE_COLUMNS = ("event", "hijri_year", "month_start", "announced_at", "source")
+MAX_SIGHTING_SHIFT = 2  # days a month start may differ from Umm al-Qura; more is a typo (wrong year or month)
+SAUDI_TIME = ZoneInfo("Asia/Riyadh")  # an announcement written without a UTC offset is Saudi local time
 # Countries whose Islamic holidays follow the Hijri calendar closely enough to use Umm al-Qura dates here (their own
 # moon sightings are not in this module; only Saudi Arabia's are, in OVERRIDES)
 HIJRI_HOLIDAY_COUNTRIES = frozenset({"SA", "AE", "EG", "KW", "QA", "BH", "OM", "JO"})
@@ -69,14 +80,17 @@ COLUMNS = (
 
 def calendar_version(tables: Path | None = None) -> str:
     """Content hash of every calendar table (data/calendars/*.csv: month starts, moon-sighting overrides, school
-    holidays, Riyadh Season) and of the hijridate release that computes Umm al-Qura: changes whenever a row or the
-    library changes (F14), so a forecast or a calendar answer can say which calendar it used."""
+    holidays, Riyadh Season), of the config overrides file (BE_CALENDAR_OVERRIDES) and of the hijridate release that
+    computes Umm al-Qura: changes whenever a row or the library changes (F14), so a forecast or a calendar answer can
+    say which calendar it used."""
     import hashlib
     from importlib import metadata
 
     digest = hashlib.sha256()
     for path in sorted(Path(tables or TABLES).glob("*.csv")):
         digest.update(path.name.encode() + b"\0" + path.read_bytes() + b"\0")
+    if tables is None and (extra := config_overrides()) is not None:
+        digest.update(b"config\0" + extra.read_bytes() + b"\0")
     digest.update(f"hijridate=={metadata.version('hijridate')}".encode())
     return f"cal-{digest.hexdigest()[:12]}"
 
@@ -91,20 +105,88 @@ def local_date(ts: pd.Timestamp, timezone: str) -> date:
     return pd.Timestamp(ts).tz_convert(timezone).date()
 
 
-def announced_overrides(path: Path | None, as_of: date | None) -> dict[tuple[int, int], date]:
-    """(hijri_year, month) -> corrected month start, for overrides announced on or before as_of."""
+def config_overrides() -> Path | None:
+    """The operator's overrides file (BE_CALENDAR_OVERRIDES), or None when unset. Set but missing is an error: an
+    announcement the operator entered is never dropped silently."""
+    value = os.environ.get(CONFIG_OVERRIDES_ENV, "").strip()
+    if not value:
+        return None
+    path = Path(value)
+    if not path.is_file():
+        raise FileNotFoundError(f"{CONFIG_OVERRIDES_ENV}={value}: no such file (moon-sighting overrides from config)")
+    return path
+
+
+def override_files(path: Path | None) -> list[Path]:
+    """The override tables to read for `path`: the table itself, then the config file when `path` is the bundled
+    Saudi table (Saudi announcements; never added to a table given for another purpose)."""
     if path is None or not Path(path).exists():
-        return {}
-    out = {}
+        return []
+    extra = config_overrides() if Path(path) == Path(OVERRIDES) else None
+    return [Path(path)] + ([extra] if extra is not None else [])
+
+
+def override_rows(path: Path | None) -> Iterator[dict[str, str]]:
+    """Every row of the override tables for `path`, checked (check_override_rows): an invalid row stops the run."""
+    for file in override_files(path):
+        stat = file.stat()  # read again whenever the file changes (an operator adds an announcement)
+        yield from (dict(row) for row in _checked_rows(str(file), stat.st_mtime_ns, stat.st_size))
+
+
+@lru_cache(maxsize=32)
+def _checked_rows(file: str, mtime_ns: int, size: int) -> tuple[dict[str, str], ...]:
+    rows = _read_rows(Path(file))
+    if errors := check_override_rows(rows):
+        raise ValueError(f"{file}: invalid moon-sighting override: " + "; ".join(errors))
+    return tuple(rows)
+
+
+def _read_rows(path: Path) -> list[dict[str, str]]:
     with open(path, newline="") as f:
-        for row in csv.DictReader(f):
+        reader = csv.DictReader(f)
+        if tuple(reader.fieldnames or ()) != OVERRIDE_COLUMNS:
+            raise ValueError(f"{path}: columns must be {','.join(OVERRIDE_COLUMNS)}, found {reader.fieldnames}")
+        return list(reader)
+
+
+def check_override_rows(rows: list[dict[str, str]]) -> list[str]:
+    """What is wrong with override rows (empty: valid). A month start more than MAX_SIGHTING_SHIFT days from Umm
+    al-Qura, an announcement long before or after it, or a row without a source is refused."""
+    errors = []
+    for n, row in enumerate(rows, start=2):  # line numbers as in the file (line 1 is the header)
+        try:
             if row["event"] not in EVENT_MONTH:
-                raise ValueError(
-                    f"{path}: unknown override event {row['event']!r}; expected one of {sorted(EVENT_MONTH)}"
-                )
-            announced = date.fromisoformat(row["announced_at"][:10])
-            if as_of is None or announced <= as_of:
-                out[(int(row["hijri_year"]), EVENT_MONTH[row["event"]])] = date.fromisoformat(row["month_start"])
+                raise ValueError(f"unknown event {row['event']!r}; expected one of {sorted(EVENT_MONTH)}")
+            year, month = int(row["hijri_year"]), EVENT_MONTH[row["event"]]
+            start = date.fromisoformat(row["month_start"])
+            expected = umm_al_qura_month_start(year, month)
+            if abs(shift := (start - expected).days) > MAX_SIGHTING_SHIFT:
+                raise ValueError(f"month_start {start} is {shift:+d} days from Umm al-Qura {expected}")
+            announced = announced_at(row)
+            if not -3 <= (announced.date() - start).days <= 1:
+                raise ValueError(f"announced_at {announced.date()} is not within 3 days before to 1 day after {start}")
+            if not (row.get("source") or "").strip():
+                raise ValueError("source is empty: say who announced it and where")
+        except (ValueError, TypeError, OverflowError) as exc:
+            errors.append(f"line {n}: {exc}")
+    return errors
+
+
+def announced_at(row: dict[str, str]) -> datetime:
+    """The row's announcement time; one written without a UTC offset is read as Riyadh time (the table holds Saudi
+    announcements), so such a row never stops a forecast."""
+    moment = datetime.fromisoformat(row["announced_at"])
+    return moment if moment.tzinfo is not None else moment.replace(tzinfo=SAUDI_TIME)
+
+
+def announced_overrides(path: Path | None, as_of: date | None) -> dict[tuple[int, int], date]:
+    """(hijri_year, month) -> corrected month start, for overrides announced on or before as_of (the latest
+    announcement of a month wins; the bundled table and the config file together)."""
+    out = {}
+    for row in sorted(override_rows(path), key=announced_at):
+        announced = date.fromisoformat(row["announced_at"][:10])
+        if as_of is None or announced <= as_of:
+            out[(int(row["hijri_year"]), EVENT_MONTH[row["event"]])] = date.fromisoformat(row["month_start"])
     return out
 
 
@@ -255,5 +337,19 @@ def write_month_starts(path: Path = MONTH_STARTS, years: range = range(1444, 145
                 w.writerow([y, m, umm_al_qura_month_start(y, m).isoformat()])
 
 
-if __name__ == "__main__":
+def main(argv: list[str]) -> int:
+    """`python -m data.calendar`: regenerate the month starts; `python -m data.calendar check FILE`: check an
+    overrides file before it is mounted (exit 1 with the reasons when invalid)."""
+    if argv[:1] == ["check"] and len(argv) == 2:
+        try:
+            errors = check_override_rows(_read_rows(Path(argv[1])))
+        except (OSError, ValueError) as exc:
+            errors = [str(exc)]
+        print("\n".join(errors) if errors else f"{argv[1]}: valid")
+        return 1 if errors else 0
     write_month_starts()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
