@@ -416,6 +416,12 @@ Each finding was reproduced by a test in `tests/test_hardening_code_review.py` t
   already checked, "I ran out of time: this is only part of the answer", and what became of a draft. Progress stops after
   the answer. `POST /internal/chat/stream` has a second wall and always ends with an `answer` event (`app/stream.py`).
   Status `partial` with error code `turn_deadline` in the C-031 fields.
+- Relative claims are checked like numbers (`agent/words.py` `relative_claims`, `agent/verify.py`): "half the sales",
+  "a third of", "doubled", "tripled", "fell by half", "three times as high", and in Arabic "نص المبيعات", "ثلث", "اتضاعفت",
+  "الضعف", "نزلت للنص". A share holds only if a percent field is about that share or two values of the same measure are
+  in that ratio (a branch over the total); a change only if a change % field says so, or a value over its own earlier
+  value in the same row (`net_sales` over `net_sales_compare`) is in that ratio, never the other way round and never
+  two different measures. A sentence with an unsupported one is removed, like one with an invented number.
 
 ### Independent review fixes (24 Dec 2026)
 - Numbers written in words ("عشرين بالمئة", "two hundred thousand riyals") need a source like digits, and a value followed
