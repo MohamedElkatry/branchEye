@@ -133,3 +133,24 @@ def test_new_item_gets_no_class(run) -> None:
     assert not s.classes_withheld and s.unclassified == 1
     edge = _scope(_with_costs(ctx, "fdx:RUH-01", only_days={"fdx:P3": me.MIN_DAYS_SOLD}), "fdx:RUH-01")
     assert next(i for i in edge.items if i.product_id == "fdx:P3").menu_class  # exactly the minimum is enough
+
+
+def test_the_cost_basis_says_recipe_or_todays_master_cost(run) -> None:
+    """P2-7 (C-066): a product without a recipe is costed at the product list's current cost, applied to past days:
+    the item says so, and the scope says how much of its costed sales that is."""
+    from dataclasses import replace
+
+    snap, _, base = run
+    s0 = _scope(base, "fdx:RUH-01")
+    assert {i.cost_basis for i in s0.items} == {"current_master_cost"} and s0.master_cost_sales_pct == 100.0
+    bom = pd.DataFrame([{"product_id": "fdx:P1", "item_id": "milk", "qty_per_unit": 0.2}])
+    items = pd.DataFrame([{"item_id": "milk", "base_unit_cost": 3.0}])
+    caps = snap.capabilities.model_copy(update={"available": [*snap.capabilities.available, "bom", "inventory"]})
+    with_bom = replace(snap, tables={**snap.tables, "bom": bom, "items": items}, capabilities=caps)
+    out = me.MenuEngineeringEngine().run(RunContext(run_id="r", snapshot=with_bom, outputs={}))
+    s = _scope(out, "fdx:RUH-01")
+    basis = {i.product_id: i.cost_basis for i in s.items}
+    assert basis["fdx:P1"] == "recipe" and basis["fdx:P2"] == "current_master_cost"
+    assert 0 < s.master_cost_sales_pct < 100.0
+    latte = next(i for i in s.items if i.product_id == "fdx:P1")
+    assert latte.unit_cost == pytest.approx(0.6)  # 0.2 x 3.0: the recipe, not the master cost

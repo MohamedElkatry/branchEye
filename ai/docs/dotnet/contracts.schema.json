@@ -18927,6 +18927,24 @@
               "default": null,
               "title": "Menu Class"
             },
+            "cost_basis": {
+              "anyOf": [
+                {
+                  "description": "where a menu item's unit cost comes from. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+                  "type": "string",
+                  "x-known-values": [
+                    "recipe",
+                    "current_master_cost",
+                    "mixed"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Cost Basis"
+            },
             "class_reason": {
               "anyOf": [
                 {
@@ -19112,6 +19130,18 @@
               ],
               "default": null,
               "title": "Min Days Sold"
+            },
+            "master_cost_sales_pct": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Master Cost Sales Pct"
             },
             "classes_withheld": {
               "default": false,
@@ -19401,6 +19431,24 @@
               "default": null,
               "title": "Menu Class"
             },
+            "cost_basis": {
+              "anyOf": [
+                {
+                  "description": "where a menu item's unit cost comes from. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+                  "type": "string",
+                  "x-known-values": [
+                    "recipe",
+                    "current_master_cost",
+                    "mixed"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Cost Basis"
+            },
             "class_reason": {
               "anyOf": [
                 {
@@ -19608,6 +19656,18 @@
           "default": null,
           "title": "Min Days Sold"
         },
+        "master_cost_sales_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Master Cost Sales Pct"
+        },
         "classes_withheld": {
           "default": false,
           "title": "Classes Withheld",
@@ -19747,6 +19807,24 @@
           ],
           "default": null,
           "title": "Menu Class"
+        },
+        "cost_basis": {
+          "anyOf": [
+            {
+              "description": "where a menu item's unit cost comes from. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "type": "string",
+              "x-known-values": [
+                "recipe",
+                "current_master_cost",
+                "mixed"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cost Basis"
         },
         "class_reason": {
           "anyOf": [

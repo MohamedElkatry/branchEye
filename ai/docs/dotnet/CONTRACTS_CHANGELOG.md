@@ -659,3 +659,11 @@ alert's value and days, or the driver's evidence), separate from `target`. Null 
 `price-elasticity` (additive). Every product with an estimate is tested; the Benjamini-Hochberg adjusted p-value is `ElasticityItem.q_value`
 and an estimate is kept only when `q_value <= summary.fdr_q` (0.05). Otherwise `status = not_enough_data`, `reason = multiple_testing`.
 `summary.tests_run`. **.NET/UI:** treat `multiple_testing` like any other "no estimate".
+
+## C-066 (proposed): menu cost basis (26 Dec 2026, branch `fix/engines-blockers`, not merged)
+
+`menu-engineering` (additive). `MenuItem.cost_basis`: `recipe` (the ingredient prices in force each day), `current_master_cost` (the
+product list's `unit_cost`, which has no date, so today's cost is applied to past days) or `mixed`; null when the cost is unknown.
+`MenuScope.master_cost_sales_pct`: the share of the costed sales that rests on the current master cost. **.NET:** serve a dated
+product cost (a `product-costs` dataset with `effective_from`) so the AI can cost past days at the cost of that day; until then show
+"cost as of today" for `current_master_cost`.

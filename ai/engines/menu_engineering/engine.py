@@ -60,6 +60,7 @@ class MenuEngineeringEngine(Engine):
             branch_id=lambda d: d["branch_id"].astype(str), product_id=lambda d: d["product_id"].astype(str)
         )
         names, cats = self._catalog(snap)
+        recipe = m.recipe_products
         windows: dict[str, tuple[pd.Timestamp, pd.Timestamp]] = {}
         parts = []
         for branch, until in m.complete_until.items():
@@ -70,13 +71,13 @@ class MenuEngineeringEngine(Engine):
         if not parts:
             return EngineOutput(status="skipped", warnings=["menu_engineering: no branch with final days"])
         rows = pd.concat(parts)
-        scopes = [self._scope(rows[rows["branch_id"] == b], b, "product_id", names, cats, windows[b])
+        scopes = [self._scope(rows[rows["branch_id"] == b], b, "product_id", names, cats, windows[b], recipe)
                   for b in sorted(windows) if (rows["branch_id"] == b).any()]  # fmt: skip
         span = (min(w[0] for w in windows.values()), max(w[1] for w in windows.values()))
         first = rows.dropna(subset=["master_product_id"]).groupby("master_product_id")["product_id"].first()
         net_names = {**names, **{str(k): names[v] for k, v in first.items() if v in names}}  # a master item: one name
         net_cats = {**cats, **{str(k): cats[v] for k, v in first.items() if v in cats}}
-        scopes.append(self._scope(rows, None, "master_product_id", net_names, net_cats, span))
+        scopes.append(self._scope(rows, None, "master_product_id", net_names, net_cats, span, recipe))
         result = MenuEngineeringResult(
             run=EngineRun(run_id=ctx.run_id, tenant_id=snap.tenant_id, engine_name=self.name,
                           engine_version=self.version, input_snapshot_id=snap.snapshot_id,
@@ -100,12 +101,20 @@ class MenuEngineeringEngine(Engine):
         return names, cats  # tenant-written: plain text (C-059)
 
     def _scope(self, rows: pd.DataFrame, branch: str | None, key: str, names: dict[str, str], cats: dict[str, str],
-               w: tuple[pd.Timestamp, pd.Timestamp]) -> MenuScope:  # fmt: skip
+               w: tuple[pd.Timestamp, pd.Timestamp], recipe: frozenset[str] = frozenset()) -> MenuScope:  # fmt: skip
         g = rows.groupby(key).agg(qty=("qty", "sum"), net_sales=("net_sales", "sum"))
         g["cost"] = sum_or_unknown(rows, key, "cost")
         g = g[g["qty"] > 0]
         days = rows[rows["qty"] > 0].groupby(key)["business_date"].nunique()
         known = g["cost"].notna()
+        from_recipe = rows["product_id"].astype(str).isin(recipe)
+        share = from_recipe.groupby(rows[key]).mean()  # per item: 1 all recipe-costed, 0 none (the master cost)
+        costed = rows[rows["cost"].notna()]
+        costed_sales = float(costed["net_sales"].sum())
+        master_pct = (
+            float(costed.loc[~costed["product_id"].astype(str).isin(recipe), "net_sales"].sum()) / costed_sales * 100
+            if costed_sales > 0 else None
+        )  # fmt: skip
         all_sales = float(g["net_sales"].sum())
         coverage = float(g.loc[known, "net_sales"].sum()) / all_sales * 100 if all_sales else None
         withheld = coverage is None or coverage < MIN_COST_COVERAGE_PCT
@@ -127,7 +136,9 @@ class MenuEngineeringEngine(Engine):
                 net_sales=_r(r["net_sales"]) or 0.0, net_price=_r(price), unit_cost=_r(unit_cost),
                 unit_margin=_r(margin), margin_pct=None if margin is None or not price else _r(margin / price * 100, 1),
                 popularity_share=_r(r["qty"] / total_units * 100, 2) if total_units else None,
-                menu_class=klass, class_reason=reason, days_sold=sold_days, cost_known=unit_cost is not None,
+                menu_class=klass, class_reason=reason,
+                cost_basis=None if unit_cost is None else (
+                    "recipe" if share.get(pid, 0.0) >= 1 else "current_master_cost" if share.get(pid, 0.0) <= 0 else "mixed"), days_sold=sold_days, cost_known=unit_cost is not None,
             ))  # fmt: skip
         items.sort(key=lambda i: (-i.net_sales, i.product_id))
         cost_sales = float(g.loc[known, "net_sales"].sum())
@@ -141,5 +152,5 @@ class MenuEngineeringEngine(Engine):
             if items else None, highest_margin_item=best.product_id if best else None,
             highest_margin_pct=best.margin_pct if best else None, by_class=by_class,
             underperforming=by_class["dog"], unclassified=sum(i.menu_class is None for i in items), items=items,
-            min_cost_coverage_pct=MIN_COST_COVERAGE_PCT, min_days_sold=MIN_DAYS_SOLD, classes_withheld=withheld,
+            master_cost_sales_pct=_r(master_pct, 1), min_cost_coverage_pct=MIN_COST_COVERAGE_PCT, min_days_sold=MIN_DAYS_SOLD, classes_withheld=withheld,
         )  # fmt: skip

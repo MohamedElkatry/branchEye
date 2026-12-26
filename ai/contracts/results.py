@@ -819,6 +819,8 @@ MenuContractVersion = Annotated[str, *_open(MENU_CONTRACT_VERSIONS, "menu engine
 MenuClass = Annotated[str, *_open(MENU_CLASSES, "menu class")]
 
 
+MENU_COST_BASES = ("recipe", "current_master_cost", "mixed")
+MenuCostBasis = Annotated[str, *_open(MENU_COST_BASES, "where a menu item's unit cost comes from")]
 MENU_CLASS_REASONS = ("cost_unknown", "new_item", "low_cost_coverage")
 MenuClassReason = Annotated[str, *_open(MENU_CLASS_REASONS, "why a menu item has no class")]
 
@@ -835,6 +837,9 @@ class MenuItem(Contract):
     margin_pct: float | None = None
     popularity_share: float | None = None  # % of the scope's units
     menu_class: MenuClass | None = None  # null when the cost is unknown, the item is new, or the scope's costs are thin
+    cost_basis: MenuCostBasis | None = (
+        None  # recipe: dated ingredient prices; current_master_cost: today's cost, undated (C-066)
+    )
     class_reason: MenuClassReason | None = None  # why there is no class (C-060); null when there is one
     days_sold: int = Field(default=0, ge=0)  # days of the window the item sold on (C-060)
     cost_known: bool
@@ -856,9 +861,9 @@ class MenuScope(Contract):
     unclassified: int = Field(default=0, ge=0)  # unknown cost, new item, or thin cost coverage
     min_cost_coverage_pct: float | None = None  # classes need at least this cost coverage (C-060)
     min_days_sold: int | None = None  # an item needs at least this many selling days to get a class (C-060)
-    classes_withheld: bool = (
-        False  # true: the scope's cost coverage is below the minimum, so no item has a class (C-060)
-    )
+    master_cost_sales_pct: float | None = None  # % of costed sales costed at today's master cost, not a recipe (C-066)
+    # true: the scope's cost coverage is below the minimum, so no item has a class (C-060)
+    classes_withheld: bool = False
     items: list[MenuItem] = []
 
 
