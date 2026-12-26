@@ -158,3 +158,12 @@ Full rule-to-code-to-test table: `docs/ASSISTANT_POLICY.md`. Built in this commi
 
 The forecast session's tree, branches and files. `ai/docs/review/CAPABILITY_INVENTORY_2026-12-23.md` was already
 untracked before this work and was not committed.
+
+## Update 26 Dec 2026 (evening)
+- **Real-model evaluation is BLOCKED: Mohamed stopped the Qwen download on 26 Dec.** The pull had been resumed on his yes
+  and reached about 80% (a network drop, `max retries exceeded: EOF`, then a retry loop). Stopped on his word; the partial
+  blobs stay in `~/.ollama/models/blobs`. `make assistant-benchmark` and `python -m eval.release_gate --profile qwen-local`
+  were NOT run: no quality or p50/p95 exists. Never resume without a new yes from him.
+- Decision 3 is done: `data_until` and branch facts come from `snapshot.json` (commit `cb48c5c`), no Parquet in a turn.
+  Snapshots saved before it give unknown branch facts until the next refresh.
+- Decision 2 (Report and Document Analysis): after launch, not built.
