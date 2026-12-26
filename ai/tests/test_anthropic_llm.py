@@ -57,7 +57,7 @@ class FakeDotNet:
     def __init__(self):
         self.calls = []
 
-    def call_tool(self, method, endpoint, args, user_token, tenant_id=None):
+    def call_tool(self, method, endpoint, args, user_token, tenant_id=None, timeout=None):
         self.calls.append((endpoint, args, tenant_id))
         return {"net_sales": 1000.0, "unit": "SAR", "period": "this_month"}
 
@@ -148,11 +148,11 @@ def test_tool_loop_replays_thinking_blocks_unchanged():
         ]
     )
     r, fake = chat(llm)
-    assert r.text == "Net sales this month are 1,000 SAR." and len(fake.calls) == 1
+    assert r.text.startswith("Net sales this month are 1,000 SAR.\nBasis:") and len(fake.calls) == 1
     second = msgs.requests[1]["messages"]
     assert second[1] == {"role": "assistant", "content": [thinking, tool_use]}
     assert second[2]["content"][0]["tool_use_id"] == "tu1"
-    assert json.loads(second[2]["content"][0]["content"])["data"]["net_sales"] == 1000.0
+    assert json.loads(second[2]["content"][0]["content"])["data"]["net_sales"] == "1000.0 {{ev:1}}"  # G7 tag
 
 
 def test_gateway_denial_goes_back_as_tool_error():
@@ -166,7 +166,8 @@ def test_gateway_denial_goes_back_as_tool_error():
     r, fake = chat(llm)
     assert fake.calls == []
     result = msgs.requests[1]["messages"][2]["content"][0]
-    assert result["is_error"] is True and "outside" in json.loads(result["content"])["error"]
+    error = json.loads(result["content"])["error"]  # a fixed code + sentence, never upstream text (G4)
+    assert result["is_error"] is True and error["code"] == "out_of_scope" and "outside" in error["message"]
 
 
 def test_arabic_user_gets_arabic_fallback_text():

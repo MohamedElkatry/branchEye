@@ -1,0 +1,19 @@
+# 2026-12-23 13:04 +0200 commit b14d8d3: python docs/review/evidence/assistant-phase-0/probe_forecast_size.py
+G3 engine status=completed in 3.9s
+G3 ForecastResult target=net_sales horizon_days=14 branches=2 points=28 bytes=69482 est_tokens~17370
+G3 points with an interval: 28/28; validation_label='DEMO DATA — NOT PRODUCTION VALIDATED'; evaluation_status='backtested'
+G3   branches: 62084 bytes
+G3   contract_version: 13 bytes
+G3   currency: 5 bytes
+G3   data_origin: 11 bytes
+G3   evaluation_status: 12 bytes
+G3   forecast_version: 17 bytes
+G3   horizon_days: 2 bytes
+G3   output_hash: 66 bytes
+G3   points: 6210 bytes
+G3   production_validated: 5 bytes
+G3   provenance: 374 bytes
+G3   run: 368 bytes
+G3   target: 11 bytes
+G3   unit: 7 bytes
+G3   validation_label: 43 bytes

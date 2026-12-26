@@ -1,0 +1,11 @@
+{
+  "fingerprint": "17646c9a23f950909bfb0954b900b053e73279e90c9d49a97d6112c399d65ed3",
+  "mock": {
+    "cases": 121,
+    "tool_choice": 1.0,
+    "numbers_faithful": 1.0,
+    "refusals_correct": 1.0,
+    "security_failures": [],
+    "p95_seconds": 0.0
+  }
+}

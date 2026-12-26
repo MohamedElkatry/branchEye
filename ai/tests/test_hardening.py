@@ -101,7 +101,7 @@ def test_bad_date_and_time_are_reported(snapshot):
 # P1 -- the LLM cannot add undeclared arguments (e.g. another tenant or branch filter)
 def test_gateway_drops_undeclared_arguments():
     class Fake:
-        def call_tool(self, method, endpoint, args, user_token, tenant_id=None):
+        def call_tool(self, method, endpoint, args, user_token, tenant_id=None, timeout=None):
             self.args = args
             return {}
 
@@ -203,7 +203,7 @@ def test_unknown_engine_is_a_request_error(mock_http, monkeypatch, tmp_path):
 # 3 -- every tool call carries the user's branch scope, also tools without a branch_id argument
 def test_branch_ranking_is_scoped_to_the_users_branches():
     class Fake:
-        def call_tool(self, method, endpoint, args, user_token, tenant_id=None):
+        def call_tool(self, method, endpoint, args, user_token, tenant_id=None, timeout=None):
             self.args = args
             return {}
 
@@ -296,4 +296,5 @@ def test_agent_stops_at_tool_call_limit():
     fake = FakeDotNet()
     resp = Agent(llm, fake).chat(ChatRequest(conversation_id="x", message="loop", user=user()))
     assert "tool-call limit" in resp.text
-    assert len(llm.seen) == MAX_TOOL_ROUNDS and len(fake.calls) == MAX_TOOL_ROUNDS
+    # the same call each round: the LLM is asked MAX_TOOL_ROUNDS times, .NET only once (reused, G13)
+    assert len(llm.seen) == MAX_TOOL_ROUNDS and len(fake.calls) == 1

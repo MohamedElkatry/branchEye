@@ -869,3 +869,54 @@ product list's `unit_cost`, which has no date, so today's cost is applied to pas
 `MenuScope.master_cost_sales_pct`: the share of the costed sales that rests on the current master cost. **.NET:** serve a dated
 product cost (a `product-costs` dataset with `effective_from`) so the AI can cost past days at the cost of that day; until then show
 "cost as of today" for `current_master_cost`.
+
+## C-030 to C-034: assistant contracts, proposed (23 Dec 2026, branch `feat/assistant-agents`, not merged)
+
+**Proposed, pending .NET agreement. None is built and none is agreed.** Each one is reviewed with the .NET developer
+before its AI side is built; that side then ships behind a switch that stays off until the .NET developer confirms.
+IDs C-030 to C-039 are reserved for the assistant, so they cannot collide with the forecast branch's entries (C-015 to
+C-020, unmerged). Plan: `docs/plans/ASSISTANT_AGENTS.md` §6.3; decision record: `docs/adr/0003-...`.
+
+| Id | Change | Compatibility | Needed |
+|---|---|---|---|
+| **C-034** | **Results read with the user's token are trimmed to that user's scope.** `GET /ai/results/{kind}` called by the assistant (user JWT + `X-Tenant-Id`) returns only the caller's tenant and only rows of the caller's branches (`branch_id` or `branch_ids` filter applied to rows and points, not whole payloads); by default only the latest run per target. Today's C-006 read returns "whole payloads, not trimmed": a user of one branch would receive every branch's forecast points | behaviour change of a read; the engines' service-token reads (C-006) keep today's behaviour | **mandatory P0, release blocker.** Enforced by .NET; the AI side checks again in code, never through the LLM |
+| C-030 | `get_forecast` sends `horizon_days` ≤ 14 (the engine's horizon) and always `target` (`net_sales` default); `DOTNET_INTEGRATION.md` §5 still says ≤ 28 and has no `target` | the AI side sends a subset of what .NET accepts | before the assistant reads forecasts |
+| C-031 | `ChatResponse` gains optional fields: `status` (`ok`, `partial`, `refused`, `unavailable`), `error_code`, `evidence` (value, unit, source, as-of per item, matching `evidence_refs`), `proposed_actions` (draft id and `created`/`uncertain`), `model` (profile + model id). **Built on the AI side, off**: `BE_ASSISTANT_RESPONSE_DETAILS`; types in DATA_CONTRACTS.md §4 | additive; .NET must ignore unknown fields until it uses them | before the chat gateway (23 Apr 2027) |
+| C-032 | Branch context for chat (IANA timezone, country, business-day cutoff) | may be withdrawn: since assistant Phase 3 the AI side reads branch name, city, timezone and data freshness from the tenant's latest snapshot; still useful for a tenant with no engine run yet | with the Context Builder |
+| C-033 | `Idempotency-Key` header on `POST /purchase-requests/drafts` (conversation + request hash): a retried request returns the same draft, never a second one. **The AI side sends it since assistant Phase 5** (sha256; keep it at least 24 h); ignoring it is safe but a user who resends the same message can then get two drafts | optional header | before drafts go live (2 Apr 2027) |
+| C-036 | `POST /internal/chat/stream`: the same request as `/internal/chat`, answered as `text/event-stream`: `progress` events (`stage`, `part`, `tool`; never data), `: ping` comments every 10 s, then one `answer` event holding the exact JSON of `/internal/chat`. **Built on the AI side** (assistant Phase 7); .NET chooses which endpoint to call | additive; the JSON endpoint stays | with the chat gateway (23 Apr 2027) |
+
+Status on 23 Dec 2026 (assistant Phase 1): none of these is built on the .NET-facing side. Two AI-internal changes need
+no .NET change and are in place: the assistant's own forecast tool now asks for at most 14 days (a subset of what the
+endpoint accepts; the §5 text changes with C-030 once agreed), and the Tool Gateway checks every result against the
+user's tenant and branches in code (a second layer; it does not replace C-034). `ToolResult` and `ChatResponse` are
+unchanged.
+
+---
+
+## C-035: what `ChatResponse.text` and `evidence_refs` look like now (23 Dec 2026, assistant Phase 2, not merged)
+
+No schema change. **Pending .NET / frontend acknowledgement.**
+- `text`: the numbers are written by code from the tool results (grouped thousands, the data's currency, "دولار" /
+  "ريال" in Arabic); interpretations start with "Inferred:" / "استنتاج:"; missing data is stated on its own lines
+  ("Unknown: …" / "غير معروف: …", "Incomplete: …" / "غير مكتمل: …"); a note says when statements were left out; a
+  forecast answer ends with "Note: … estimates … (DEMO DATA …)". Display the text as it is.
+- `evidence_refs` (was always empty): one string per value used in the reply,
+  `ev<n>|<tool>|<path>=<value>|<currency or unit>|branch=…|period=…|as_of=…|source=…|metric_version=…` (empty parts
+  omitted). The structured form stays C-031.
+
+## C-035 addendum: live awareness and the time limit (24 Dec 2026, assistant pre-launch, not merged)
+
+No schema change. **Pending .NET / frontend acknowledgement.**
+- `text` of the first answer of a conversation may end with one line about an event on now or in the next 7 days:
+  "Heads-up: today is day 12 of Ramadan (confirmed)." / "Heads-up: Eid al-Fitr starts on 2027-02-04 (expected: not
+  officially announced yet), in 3 days." (Arabic: "تنبيه: …"). Written by code from the Calendar Context Service's own
+  fields; shown as it is. A follow-up (non-empty `history`) never gets it.
+- `evidence_refs` may hold one more string when the answer used the calendar:
+  `calendar|calendar_context.v1|calendar_version=<version>`. Values taken from the calendar or from the open insights the
+  assistant reads each turn carry `source=calendar_context.v1@<version>` / `source=/ai/results/insights`.
+- The assistant now reads `/ai/results/insights` (and `/ai/results/alerts` once it exists) at the start of each turn, with
+  the user's own token, like any tool call: **two extra reads per turn** for .NET, none when the user lacks `insights.read`.
+- A turn that runs out of time answers with what is already checked and ends with "I ran out of time: this is only part of
+  the answer…"; with the C-031 fields, `status` is `partial` and `error_code` is `turn_deadline`. `/internal/chat/stream`
+  always ends with an `answer` event.

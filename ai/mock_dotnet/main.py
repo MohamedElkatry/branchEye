@@ -19,6 +19,8 @@ Run:  uvicorn mock_dotnet.main:app --port 8001 --reload
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import threading
 from datetime import date
@@ -152,7 +154,8 @@ def _newest(stored: list[dict[str, Any]], target: str | None) -> dict[str, Any] 
     return max(scoped, key=lambda b: _order(b) or ("", 0), default=None)
 
 
-_RESULT_KEYS: dict[tuple[str, str], set[str]] = {}  # Idempotency-Key values seen per tenant and kind (C-022)
+# Idempotency-Key -> payload digest, per (tenant, result kind): the scope .NET must use (dotnet/IDEMPOTENCY_SCOPE.md)
+_RESULT_KEYS: dict[tuple[str, str], dict[str, str]] = {}
 _RESULTS_LOCK = threading.Lock()  # FastAPI runs sync endpoints in a thread pool: check and store as one step
 
 
@@ -168,16 +171,20 @@ def post_result(
         raise HTTPException(status_code=403, detail="result belongs to another tenant")
     with _RESULTS_LOCK:
         stored = _RESULTS.get((tenant, kind), [])
+        seen = _RESULT_KEYS.setdefault((tenant, kind), {})
+        digest = hashlib.sha256(json.dumps(body, sort_keys=True, default=str).encode()).hexdigest()
+        if idempotency_key and idempotency_key in seen:
+            if seen[idempotency_key] != digest:  # the same key for another payload in the same scope
+                raise HTTPException(status_code=409, detail="Idempotency-Key was used for a different payload")
+            # a repeat of a stored result: answered, never stored twice (checked before "older": a retry is no news)
+            return {"stored": False, "duplicate": True, "kind": kind, "count": len(_RESULTS.get((tenant, kind), []))}
         newer = _newest(stored, body.get("target"))
         new_order, stored_order = _order(body), None if newer is None else _order(newer)
         if new_order is not None and stored_order is not None and new_order < stored_order:
             # C-055: a result older than the stored one of the same scope is refused, never applied
             raise HTTPException(status_code=409, detail={"error": "older_result", "stored": stored_order})
-        seen = _RESULT_KEYS.setdefault((tenant, kind), set())
-        if idempotency_key and idempotency_key in seen:  # a repeat of a stored result: answered, never stored twice
-            return {"stored": False, "duplicate": True, "kind": kind, "count": len(_RESULTS.get((tenant, kind), []))}
         if idempotency_key:
-            seen.add(idempotency_key)
+            seen[idempotency_key] = digest
         _RESULTS.setdefault((tenant, kind), []).append(body)
     return {"stored": True, "kind": kind, "count": len(_RESULTS[(tenant, kind)])}
 

@@ -1,0 +1,7 @@
+# 2026-12-23 13:11 +0200 commit b14d8d3 + Phase 0 docs (no runtime code changed): BE_STRICT_SKIPS=1 pytest, Python 3.12.15, fresh worktree without git-ignored data
+=============================== skips by reason ================================
+ 102  coffee_chain demo dataset not in datasets/coffee_chain (git-ignored; README Datasets)
+  18  Rossmann files not in datasets/rossmann (Kaggle)
+   2  external benchmark data not present (data/external)
+   2  saved Stage 2 results not found (run the evaluation and `collect`)
+648 passed, 124 skipped in 309.36s (0:05:09)

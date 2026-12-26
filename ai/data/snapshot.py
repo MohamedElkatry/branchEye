@@ -122,6 +122,31 @@ def build_snapshot(
     )
 
 
+BRANCH_FACT_FIELDS = ("name", "country", "jurisdiction", "city", "timezone")
+
+
+def branch_facts_for_meta(tables: dict[str, pd.DataFrame]) -> dict[str, dict[str, str | None]]:
+    """What the assistant's Context Builder needs per branch, written into snapshot.json at save time so a chat turn
+    never reads Parquet: the descriptive fields and the last business date with a sale (ISO date, or None)."""
+    branches = tables.get("branches")
+    if branches is None or "branch_id" not in branches:
+        return {}
+    last: dict[str, str] = {}
+    sales = tables.get("sales-lines")
+    if sales is not None and {"branch_id", "business_date"} <= set(sales.columns):
+        days = pd.to_datetime(sales["business_date"], errors="coerce", format="mixed")
+        for bid, day in days.groupby(sales["branch_id"].astype(str)).max().items():
+            if not pd.isna(day):
+                last[str(bid)] = day.date().isoformat()
+    out: dict[str, dict[str, str | None]] = {}
+    for row in branches.to_dict("records"):
+        bid = str(row.get("branch_id"))
+        entry: dict[str, str | None] = {k: row[k] if isinstance(row.get(k), str) else None for k in BRANCH_FACT_FIELDS}
+        entry["observed_until"] = last.get(bid)
+        out[bid] = entry
+    return out
+
+
 def save_snapshot(snap: Snapshot, cache_dir: str | Path, keep: int = 7) -> Path:
     """Write the snapshot as Parquet under <cache_dir>/tenants/<tenant>/snapshots/<snapshot_id>/ and keep only
     the newest `keep` snapshots of that tenant. Parquet keeps types, is compact and, unlike pickle, is safe to load.
@@ -141,6 +166,7 @@ def save_snapshot(snap: Snapshot, cache_dir: str | Path, keep: int = 7) -> Path:
         "created_at": snap.created_at.isoformat(),
         "capabilities": snap.capabilities.model_dump(mode="json"),
         "quality": {"errors": snap.quality.errors, "warnings": snap.quality.warnings, "checks": snap.quality.checks},
+        "branch_facts": branch_facts_for_meta(snap.tables),
     }
     (path / "snapshot.json").write_text(json.dumps(meta, indent=1, default=str))
     old = sorted((d for d in root.iterdir() if d.is_dir() and d != path), key=lambda d: d.stat().st_mtime)

@@ -1,0 +1,34 @@
+# 2026-12-23 14:32 +0200 Phase 2 code (branch feat/assistant-agents): python docs/review/evidence/assistant-phase-2/verify_demo.py
+===== en: model wrote
+Astoria last month:
+- Net sales: {{ev:1}} SAR
+- AOV was 29.8.
+- Waste cost was 4,200 SAR.
+- Sales rose because delivery grew.
+- Margin: 99%
+----- the user sees
+Astoria last month:
+- Net sales: 182,450 USD
+- AOV was 29.81.
+- Inferred: Sales rose because delivery grew.
+Some statements were left out: their numbers couldn't be traced to the data.
+Unknown: no data for insights.
+----- numbers: rendered=1 retyped=1 untraced=2
+      ev1|get_kpis|branches/0/net_sales=182450.0|USD|branch=3|period=last_month|source=dotnet:/ai/tools/kpis
+      ev3|get_kpis|branches/0/aov=29.81|USD|branch=3|period=last_month|source=dotnet:/ai/tools/kpis
+===== ar: model wrote
+فرع Astoria:
+- المبيعات: {{ev:1}} ريال
+- الطلبات {{ev:2}} طلب.
+- تكلفة الهدر ٤٬٢٠٠ ريال.
+- المبيعات زادت بسبب التوصيل.
+----- the user sees
+فرع Astoria:
+- المبيعات: 182,450 دولار
+- الطلبات 6,120 طلب.
+- استنتاج: المبيعات زادت بسبب التوصيل.
+تم حذف بعض الجمل لأن أرقامها لا يمكن التحقق منها من البيانات.
+غير معروف: لا توجد بيانات عن الملاحظات.
+----- numbers: rendered=2 retyped=0 untraced=1
+      ev1|get_kpis|branches/0/net_sales=182450.0|USD|branch=3|period=last_month|source=dotnet:/ai/tools/kpis
+      ev2|get_kpis|branches/0/orders=6120.0|USD|branch=3|period=last_month|source=dotnet:/ai/tools/kpis

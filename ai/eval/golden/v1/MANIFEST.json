@@ -1,0 +1,8 @@
+{
+  "version": "v1",
+  "frozen_on": "2026-12-23",
+  "cases": 77,
+  "cases_sha256": "e02a29b3584c5179417af3aa6defb4f8d33adbaa35892f89fef77768c02c4d06",
+  "fixtures_sha256": "d774c17f36d40da91a13feb2c97e1a49a57fd0d73fc1dc28698aca725fccadd9",
+  "now": "2023-07-01T13:00:00+00:00"
+}

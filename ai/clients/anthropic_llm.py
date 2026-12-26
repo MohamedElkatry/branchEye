@@ -173,7 +173,13 @@ class AnthropicLLM:
         self.effort = effort
         self.fallbacks = fallbacks
 
-    def complete(self, system: str, messages: list[dict[str, Any]], tools: list[ToolSpec]) -> LLMReply:
+    def complete(
+        self,
+        system: str,
+        messages: list[dict[str, Any]],
+        tools: list[ToolSpec],
+        time_limit: float | None = None,
+    ) -> LLMReply:
         params: dict[str, Any] = {
             "model": self.model,
             "max_tokens": self.max_tokens,
@@ -188,14 +194,18 @@ class AnthropicLLM:
         if self.fallbacks:
             params["betas"] = [FALLBACK_BETA]
             params["fallbacks"] = "default"  # on a safety decline, the API retries on a suitable model
+        client = self.client
+        if time_limit is not None and hasattr(client, "with_options"):
+            # The SDK's own retries would multiply the wait: within a turn's budget, one attempt of at most time_limit.
+            client = client.with_options(timeout=time_limit, max_retries=0)
         try:
-            response = self.client.beta.messages.create(**params)
+            response = client.beta.messages.create(**params)
         except anthropic.AuthenticationError as exc:
             raise LLMError("LLM credentials were rejected", retryable=False) from exc
         except anthropic.PermissionDeniedError as exc:
             raise LLMError("LLM credentials lack permission for this model", retryable=False) from exc
         except anthropic.BadRequestError as exc:
-            log.error("LLM rejected the request: %s", exc)
+            log.error("LLM rejected the request (%s)", type(exc).__name__)  # not its text: it can echo the prompt
             raise LLMError("the LLM rejected the request", retryable=False) from exc
         except anthropic.RateLimitError as exc:
             raise LLMError("the LLM is rate limited, try again shortly", retryable=True) from exc

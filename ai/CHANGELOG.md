@@ -454,6 +454,158 @@ Each finding was reproduced by a test in `tests/test_hardening_code_review.py` t
 - **Known limit:** a branch that kills its process every time (a native crash on its data) also kills the parent when
   redone there: the run then fails, visibly, as before.
 
+## Assistant, unreleased (branch `feat/assistant-agents`, from `ai/main` b14d8d3; not merged, not pushed)
+
+### Pre-launch finish (24 Dec 2026, `docs/review/ASSISTANT_PRE_LAUNCH_REPORT.md`)
+- Independent re-review fixes: insight text from .NET no longer reaches the system prompt (only numbers and one-word
+  tokens); the heads-up line covers an event that starts today; a draft's item must be named by the user; a forecast
+  without a branch summary is not "short history"; an unreadable 200 from the model is retried; no tool call starts after
+  the turn has answered; `make assistant-model` is separate from `make assistant-benchmark`.
+- Prompt-injection pass (`tests/test_prompt_injection.py`, en/ar): branch names and cities (written by the tenant) left
+  the system prompt; they reach the model as a data message before the conversation (`TurnContext.reference_message()`),
+  and the system prompt keeps only ids, dates, the role and the checked page. Every other text from .NET (names, reasons,
+  root-cause and action-plan texts, notes, error bodies) was already tool-result data or reduced to fixed codes.
+- Policy addendum (`docs/ASSISTANT_POLICY.md`): refusals by code before any model call (`agent/policy.py`), audit line
+  (`agent/audit.py`), basis/range/cause lines under answers, golden v3 (121 cases), red-team set, `eval/release_gate.py`
+  and its CI step; content is no longer logged on error paths.
+- Review confirmations (`tests/test_review_confirmations.py`): a .NET error body never reaches the model, the page
+  context is scope-checked and passed as JSON data, `get_forecast` allows at most 14 days. All three were already fixed here.
+- Tools with no producer stay hidden (now also in `AgentConfig()`'s default; `BE_ASSISTANT_TOOLS=all` shows them), and a
+  question about their topic (stock, waste by reason or item, staffing, product classes, the calendar) gets a fixed
+  "Not available yet" line from code, in Arabic or English (`agent/tools/availability.py` `not_available`).
+- `get_forecast`: at most 14 days (the schema already refused more; now no row past the horizon reaches the model either,
+  even if the result holds 28) and at most 70 rows: more branches get fewer days each, the first branches keep one day
+  when there are more than 70, and a note and status `partial` say so (`agent/tools/shaping.py` `MAX_FORECAST_ROWS`).
+- One hard deadline per turn: the Master and every specialist share one budget, and a wall at `deadline + hard_grace_s`
+  (real time, `agent/loop.py` `Agent.chat`) answers even when a model or .NET call ignores its own time limit: the findings
+  already checked, "I ran out of time: this is only part of the answer", and what became of a draft. Progress stops after
+  the answer. `POST /internal/chat/stream` has a second wall and always ends with an `answer` event (`app/stream.py`).
+  Status `partial` with error code `turn_deadline` in the C-031 fields.
+- Relative claims are checked like numbers (`agent/words.py` `relative_claims`, `agent/verify.py`): "half the sales",
+  "a third of", "doubled", "tripled", "fell by half", "three times as high", and in Arabic "نص المبيعات", "ثلث", "اتضاعفت",
+  "الضعف", "نزلت للنص". A share holds only if a percent field is about that share or two values of the same measure are
+  in that ratio (a branch over the total); a change only if a change % field says so, or a value over its own earlier
+  value in the same row (`net_sales` over `net_sales_compare`) is in that ratio, never the other way round and never
+  two different measures. A sentence with an unsupported one is removed, like one with an invented number.
+- Live awareness (`agent/awareness.py`): every turn the Context Builder reads the calendar (today's Gregorian and Hijri
+  date, the events of the next 14 days with expected or confirmed status, authority, source and time; through the same
+  adapter as `get_calendar_context`) and the latest open insights and alerts (through the Tool Gateway, scope-checked, with
+  the user's token, at most 3 s each) and gives them to the model as data with evidence tags. The prompts tell the model to
+  mention an event that affects the question, to say "expected" when it is, and never to guess an effect. The first answer of
+  a conversation gets one line, written by code, about an event on now or in the next 7 days. Nothing is cached: a confirmed
+  moon sighting is used on the next turn, and the `calendar_version` is in the trace and in `evidence_refs`. Until the
+  forecast branch merges the calendar is the stub, which has no events, so nothing is added.
+  `AgentConfig.context_reads` (default on) switches the reads off; the eval keeps them off so the frozen golden set still scores
+  what the model itself asks .NET for.
+
+### Independent review fixes (24 Dec 2026)
+- Numbers written in words ("عشرين بالمئة", "two hundred thousand riyals") need a source like digits, and a value followed
+  by "million" is removed (`agent/words.py`). Draft quantities may be written in words.
+- Asking about, cancelling or not wanting a purchase request is no longer read as asking for one.
+
+### Review fixes (23 Dec 2026, `docs/review/ASSISTANT_REVIEW_2026-12-23.md`)
+- Drafts: a short id is always reported; a draft .NET rejected (4xx) is "not created", not "may have been"; a crash after
+  sending still reports it; ordinary requests such as "5 لاتيه", "لـ20" and "show sales, then create ..." are recognised.
+- A user without forecast access is refused a forecast even when the calendar tool is on.
+- `make assistant-benchmark`: resumes the model download and an interrupted benchmark.
+- `docs/plans/merge/`: tested steps and patch for merging with the forecast branch.
+
+### Phases 6, 7 and 9: files (design), streaming, handoff (23 Dec 2026)
+- `POST /internal/chat/stream` (C-036, proposed): progress events, then the checked answer; the same JSON as `/internal/chat`.
+- `BE_ASSISTANT_RESPONSE_DETAILS` (off): the C-031 fields. Off, `/internal/chat` answers exactly as before.
+- Files and reports are designed only: `docs/plans/ASSISTANT_FILES.md`.
+
+### Phase 5: action policy (23 Dec 2026; on for every path)
+- A purchase request draft is sent only when the user's current message asks for one, with quantities that message
+  states in digits, at most once per turn (`agent/actions.py`, enforced in the Tool Gateway). Refusals tell the user how to ask.
+- `Idempotency-Key` on draft creation (C-033, proposed; .NET may ignore it).
+- Code always says whether a draft was created, was not, or may have been, also when the model fails afterwards (G12).
+
+### Phase 4: router, orchestrator, specialists (23 Dec 2026; off: `BE_ASSISTANT_MULTI_AGENT`)
+- Code routes each question to an effort tier; questions that span domains go to 2-3 bounded specialists whose findings
+  are checked before one merging call. Off, nothing changes. `docs/review/ASSISTANT_PHASE_4.md`.
+- Golden set v2 (v1 + 16 multi-domain cases) and `python -m eval.benchmark`, which applies the plan's §6.2 rule.
+
+### Calendar tool (23 Dec 2026, D5 decided by Mohamed; hidden until the forecast branch merges)
+- `get_calendar_context`: a thin adapter from the user's branch scope to the Calendar Context Service's branch
+  profiles; nothing renamed. Same output as the service on the real code of `b303152` (trial merge tree).
+- Long answers are cut to the tool limit in two stated steps (no daily rows, then branches grouped). Unannounced dates get a note unless the answer already says "expected".
+- **Verifier fix (since Phase 2):** a comma after a number was read as part of it, so an answer opening with a date
+  ("On 2023-06-30, net sales were ...") was deleted. It failed closed: no wrong number was ever shown.
+  Also kept now: branch lists ("branches 3 and 5"), date ranges ("1-30 June 2023") and table cells under a "Branch" or
+  "Rank" header, only for the user's branches, known dates and the row's own place.
+
+### Models: registry and native Ollama (23 Dec 2026, Phase 8 brought forward; approved by Mohamed)
+- **Any Ollama model by name** and other runtimes as profiles (`config/models.yaml`, a choice per role);
+  `python -m tools.models list|show|test|use`; `python -m eval.compare` writes a leaderboard; `eval.agent_eval
+  --profile`; traces carry profile and model.
+- **G8 fixed in code:** Ollama's native `/api/chat` applies `num_ctx`; the context check defeats the prompt cache.
+- **External models** also blocked for public URLs and Ollama cloud models (the Phase 1 block checked only the
+  provider name). `.env.example` no longer overrides the registry. `pyyaml` declared. Report:
+  `docs/review/ASSISTANT_MODELS.md`.
+
+### Phase 3: context and golden set v1 (23 Dec 2026; approved by Mohamed; report `docs/review/ASSISTANT_PHASE_3.md`)
+- **Context Builder** (`agent/context.py`): per branch in scope its name, city, timezone, local business date and how
+  far its data goes, from the tenant's latest snapshot; unknown is left out; names are cut down and are data.
+- **Stale data, forecasts and insights** are flagged by code; history is bounded and never evidence; very long messages
+  get a fixed reply.
+- **Calendar:** a stub with the forecast service's interface (coverage none). The `get_calendar_context` tool is not
+  wired: blocked on D5.
+- **Golden set v1 frozen:** 77 cases with a manifest hashing cases, fake data, branch facts and clock; calendar cases
+  go in v2.
+- Full suite 814 passed / 124 skipped, coverage 93.06%. The baseline on v1 waits for the local model.
+
+### Phase 2: evidence-first answers (23 Dec 2026; approved by Mohamed; report `docs/review/ASSISTANT_PHASE_2.md`)
+- **Evidence ledger:** every number in a tool result of the turn is tagged (`{{ev:N}}`); the model writes tags, code
+  writes the digits and units; free-text numbers (notes, names) are never evidence.
+- **Verifier:** every digit in the reply is checked (any script, glued or not); a number that isn't a field or narrow
+  context removes its sentence; wrong currencies and "%" are corrected from the data.
+- **Observed / Inferred / Unknown:** interpretations labelled "Inferred:" / "استنتاج:"; gaps written by code; forecast
+  answers carry the estimate note and demo label.
+- `ChatResponse.evidence_refs` is now filled (no schema change; C-035 logged for .NET); traces count written, retyped
+  and removed numbers.
+- **Eval:** new `grounded` and `values` checks, `traceable_rate` / `tag_rate` / `golden_exact_rate`; the scorer now
+  catches digits glued to Arabic letters or "SAR" (a Phase 1 miss).
+- Full suite 761 passed / 124 skipped, coverage 92.94%. The local Qwen eval is pending.
+
+### Phase 1: P0 fixes and request traces (23 Dec 2026; approved by Mohamed; report `docs/review/ASSISTANT_PHASE_1.md`)
+- **Turn budget (G1):** 45 s per turn (`BE_ASSISTANT_DEADLINE_S`); every LLM and .NET call gets only the time left; a
+  turn out of time answers a fixed reply.
+- **Safe failures (G4):** .NET failures become fixed error codes (`agent/errors.py`); the LLM never sees upstream text;
+  reads retry once on a transient failure, drafts never; a failing tool, turn or chat request answers the fixed reply,
+  never a 500.
+- **Result scope and size (G2, G3, G5):** tool results are checked in code against the user's tenant and branches;
+  generic results with another branch's rows are refused, forecasts are trimmed to the user's branches, the latest run,
+  the asked horizon (≤ 14, the engine's) and < 12 KB; each result has a status (`ok`, `partial`, `insufficient`,
+  `no_data`). Prompts: missing is never zero; forecasts show their validation label and are never added up.
+- **Runtime context (G8):** the ignored `options.num_ctx` is gone; `python -m scripts.check_llm_context` and the eval
+  refuse a runtime that cuts long prompts; LOCAL_MODELS explains `OLLAMA_CONTEXT_LENGTH=16384`.
+- **Guards:** tools with no published data hidden (`BE_ASSISTANT_TOOLS`), including `get_alerts` and
+  `get_product_matrix`: their engines publish signals only, never an `alerts` / `products` result (corrects the Phase 0
+  table); insights keep the latest run and the user's branches; a draft is sent at most once per turn; page context
+  checked against scope, 4 tool calls per
+  round and 8 per turn, a repeated call reaches .NET once, external LLM providers blocked unless
+  `BE_LLM_ALLOW_EXTERNAL=true`.
+- **Traces:** one redacted JSON line per turn (`brancheye.assistant.trace`): model, tokens, latency, tool calls, codes.
+- **Eval:** stricter scorer (no free small numbers, rounding by written decimals, other branches' numbers fail
+  security), contract-shaped fake forecast, context pre-check, golden set v1 started (`eval/golden/v1/`, 21 cases).
+- Tests: 8 new test files, 45 new tests; full suite 693 passed / 124 skipped, coverage 92.60%. No contract changed. The local Qwen eval is pending.
+
+### Phase 0: plan, decision record and baseline (23 Dec 2026, docs only; approved by Mohamed with conditions)
+- **Plan** `docs/plans/ASSISTANT_AGENTS.md` and **Phase 0 plan** `docs/plans/ASSISTANT_PHASE_0.md`: the approved
+  architecture (code router with effort tiers R/S/M/L, code orchestrator, three bounded specialists, a direct
+  single-agent path), Mohamed's conditions, gates, readiness labels (Mock Integration Ready is the most this track can
+  reach), the golden set and the single- vs multi-agent benchmark rule.
+- **ADR-0003**: why the router and orchestrator are code, why no agent framework, why multi-agent stays off until it
+  beats the single agent.
+- **Baseline** `docs/review/ASSISTANT_BASELINE.md`: 772 tests (648 passed, 124 skipped for absent data), lint and types
+  clean; the eight P0 gaps G1–G8 reproduced, with scripts and outputs in `docs/review/evidence/assistant-phase-0/`.
+  The local Qwen eval is pending (model not downloaded yet).
+- **Contracts** C-030..C-034 logged as proposed, pending .NET agreement, none built (CONTRACTS_CHANGELOG); C-034
+  (results trimmed to the user's scope) is a mandatory P0.
+- `CLAUDE.md` rule 4 and assistant rules, `ARCHITECTURE.md` §1, §7 (today vs approved; the LLM provider line now names
+  the local default), §8, §9. No runtime code changed.
+
 ## Unreleased (branch `ai/main`)
 
 ### CI: temporary pip-audit exception for CVE-2026-92786 (lightgbm 4.7.0), approved by Mohamed, 22 Dec 2026

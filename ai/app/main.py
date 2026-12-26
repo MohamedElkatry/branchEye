@@ -4,6 +4,7 @@
   POST /internal/runs            queue a run of ONE tenant (snapshot from .NET, engines, publish): 202 + run_id
   GET  /internal/runs/{run_id}   the run's state, and its report once finished (app/runs.py, C-024)
   POST /internal/chat            one assistant turn (text only in version 1)
+  POST /internal/chat/stream     the same turn with progress events (C-036, proposed)
 
 Multi-tenant: every run names its tenant and brings that tenant's service token; the data .NET returns
 must belong to that tenant, each tenant has its own cache and Signal Store, and one run per tenant at a time.
@@ -14,30 +15,37 @@ Run:  uvicorn app.main:app --port 8000 --reload
 from __future__ import annotations
 
 import hmac
-
-from functools import lru_cache
+import logging
 from typing import Any
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
-from agent.loop import Agent
+from agent.context import SnapshotFacts
+from agent.loop import FALLBACK_TEXT, Agent, AgentConfig
+from agent.router import DOMAIN_TOOLS
+from agent.tools.availability import enabled_tools
 from app.readiness import import_errors, missing_packages
 from app.runs import QueueFull, RunFailure, RunQueue
 from app.settings import DEV_INTERNAL_KEY, Settings, get_settings
+from app.stream import Progress, events
 from app.tenancy import TenantBusy, TenantError, check_tenant_id, tenant_dir, tenant_run_lock
 from clients.dotnet_client import DotNetClient, DotNetError
-from clients.llm_client import LLMClient, get_llm
+from clients.llm_client import BlockedLLM, LLMClient
+from clients.registry import build_llm, load_registry, models_path, resolve
 from connect.orchestrator import Orchestrator, UnknownEngine, new_run_id
 from connect.signal_store import SignalStore
 from contracts import failures
-from contracts.tools import ChatRequest, ChatResponse
+from contracts.tools import ChatRequest, ChatResponse, ChatResponseDetails
 from data.snapshot import TenantMismatch, build_snapshot, save_snapshot
 from engines.registry import all_engines
 
 app = FastAPI(title="Branch Eye AI service", version="0.1.0")
 RUNS = RunQueue()  # this process's runs, one at a time (app/runs.py)
+log = logging.getLogger(__name__)
+# The stream's own wall, after the turn's deadline (which already answers with what is checked): a second guard only
+STREAM_GRACE_S = 5.0
 
 
 def require_internal_key(
@@ -167,57 +175,83 @@ def _run(settings: Settings, tenant: str, body: RunRequest, run_id: str) -> dict
     }
 
 
-@app.post("/internal/chat", response_model=ChatResponse, dependencies=[Depends(require_internal_key)])
-def chat(req: ChatRequest, settings: Settings = Depends(get_settings)) -> ChatResponse:
+def _chat_tenant(req: ChatRequest) -> str:
     try:
-        tenant = check_tenant_id(req.user.tenant_id)
+        return check_tenant_id(req.user.tenant_id)
     except TenantError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+def _answer(req: ChatRequest, tenant: str, settings: Settings, progress: Progress | None = None) -> ChatResponse:
     # Tool calls use the user's own token (+ X-Tenant-Id); the service token is never used for chat.
-    with tenant_client(settings, tenant, token="unused-for-chat") as client:
-        return Agent(llm_for(settings), client).chat(req)
+    try:
+        with tenant_client(settings, tenant, token="unused-for-chat") as client:
+            facts = SnapshotFacts(settings.cache_dir)  # branch timezones and freshness from the tenant's last run
+            config = agent_config(settings)
+            roles = {r: llm_for(settings, r) for r in DOMAIN_TOOLS} if config.multi_agent else {}
+            main_model = llm_for(settings, "master" if config.multi_agent else "default")
+            return Agent(main_model, client, config, facts=facts, specialists=roles).chat(req, progress)
+    except Exception:  # failure isolation: whatever breaks, .NET gets the fixed reply, never a 500
+        log.exception("chat turn failed")
+        return ChatResponse(conversation_id=req.conversation_id, text=FALLBACK_TEXT["unavailable"][req.user.language])
 
 
-def llm_for(settings: Settings) -> LLMClient:
-    """One LLM client per configuration, reused across requests (keeps its HTTP connection pool)."""
-    return _cached_llm(
-        settings.llm_provider,
-        settings.llm_model,
-        settings.llm_api_key,
-        settings.llm_timeout_s,
-        settings.llm_max_retries,
-        settings.llm_max_tokens,
-        settings.llm_effort,
-        settings.llm_fallbacks,
-        settings.llm_base_url,
-        settings.llm_think,
+# With the C-031 fields only when BE_ASSISTANT_RESPONSE_DETAILS is on; otherwise exactly the agreed ChatResponse
+@app.post(
+    "/internal/chat",
+    response_model=ChatResponseDetails | ChatResponse,
+    dependencies=[Depends(require_internal_key)],
+)
+def chat(req: ChatRequest, settings: Settings = Depends(get_settings)) -> ChatResponse:
+    return _answer(req, _chat_tenant(req), settings)
+
+
+@app.post("/internal/chat/stream", dependencies=[Depends(require_internal_key)])
+def chat_stream(req: ChatRequest, settings: Settings = Depends(get_settings)) -> StreamingResponse:
+    """The same turn as text/event-stream (C-036, proposed): `progress` events, then one `answer` event with the JSON
+    /internal/chat would return. The text is never streamed as it is written: no number leaves before it is checked."""
+    tenant = _chat_tenant(req)
+    return StreamingResponse(
+        events(
+            lambda progress: _answer(req, tenant, settings, progress),
+            give_up_s=settings.assistant_deadline_s + STREAM_GRACE_S,
+            late=lambda: ChatResponse(
+                conversation_id=req.conversation_id, text=FALLBACK_TEXT["deadline"][req.user.language]
+            ),
+        ),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
 
 
-@lru_cache(maxsize=4)
-def _cached_llm(
-    provider: str,
-    model: str,
-    api_key: str,
-    timeout: float,
-    max_retries: int,
-    max_tokens: int,
-    effort: str,
-    fallbacks: bool,
-    base_url: str = "",
-    think: bool = False,
-) -> LLMClient:
-    if not provider:
-        return get_llm("")
-    return get_llm(
-        provider,
-        model,
-        api_key,
-        timeout=timeout,
-        max_retries=max_retries,
-        max_tokens=max_tokens,
-        effort=effort,
-        fallbacks=fallbacks,
-        base_url=base_url,
-        think=think,
+def agent_config(settings: Settings) -> AgentConfig:
+    return AgentConfig(
+        deadline_s=settings.assistant_deadline_s,
+        llm_call_cap_s=settings.llm_timeout_s,
+        max_calls_per_round=settings.assistant_max_calls_per_round,
+        max_calls_per_turn=settings.assistant_max_calls_per_turn,
+        max_result_bytes=settings.assistant_max_result_bytes,
+        tools=enabled_tools(settings.assistant_tools),
+        message_max_chars=settings.assistant_message_max_chars,
+        history_max_chars=settings.assistant_history_max_chars,
+        stale_after_hours=settings.assistant_stale_after_hours,
+        multi_agent=settings.assistant_multi_agent,
+        response_details=settings.assistant_response_details,
+        specialist_workers=settings.assistant_specialist_workers,
     )
+
+
+_CLIENTS: dict[tuple[object, ...], LLMClient] = {}  # one per profile and credentials (keeps its connections)
+
+
+def llm_for(settings: Settings, role: str = "default") -> LLMClient:
+    """The model for a role (config/models.yaml, BE_LLM_PROFILE[_<ROLE>]), reused across requests. External models are
+    blocked unless BE_LLM_ALLOW_EXTERNAL is set."""
+    profile = resolve(role, settings, load_registry(models_path(settings)))
+    key = (profile, settings.llm_allow_external, settings.llm_api_key, settings.llm_effort, settings.llm_fallbacks)
+    llm = _CLIENTS.get(key)
+    if llm is None:
+        llm = _CLIENTS[key] = build_llm(profile, settings)
+        if isinstance(llm, BlockedLLM):
+            log.error("%s", llm.reason)
+    return llm

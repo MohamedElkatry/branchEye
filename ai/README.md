@@ -12,7 +12,7 @@
 | Phase 0: Contracts + Mock .NET server | ✅ شغّال |
 | Phase 1: Data client + Quality gate + Snapshot + **Metrics Engine** | ✅ شغّال ومتطابق مع `consistency_check.csv` (18 فرع-شهر) |
 | Connecting layer: Orchestrator + Signal Store + Insight Builder | ✅ شغّال (فيه rule مثال للـ bakery waste story) |
-| Agent: Tool Gateway + tool loop + tool catalog | ✅ الـ Gateway بيتحقق من كل argument (JSON schema) والـ tenant/branch من الـ session بس. Claude (`claude-sonnet-5-5`) متوصّل عبر `clients/anthropic_llm.py` ومتختبر بـ fake SDK. لسه: smoke test حي بـ API key (`python -m scripts.llm_smoke`) |
+| Assistant (chat) | ✅ الـ Gateway بيتحقق من كل argument والـ tenant/branch من الـ session بس، والأرقام بيكتبها الـ code من نتايج الـ tools (Mock Integration Ready على الأكتر). الموديل self-hosted على Ollama، وبيتغير بإعداد واحد (`python -m tools.models list`، `docs/LOCAL_MODELS.md`)؛ Claude اختياري ومقفول. لسه: قياس Qwen. |
 | باقي الـ Engines (forecast, anomaly, root cause, ...) | 🟡 Skeletons جاهزة وجوّه كل واحد خطة التنفيذ خطوة بخطوة |
 | Voice | ⏸️ مؤجل. النسخة الأولى text-only chat |
 
