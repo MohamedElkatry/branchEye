@@ -83,26 +83,26 @@ def _day(value: Any) -> date | None:
 
 @lru_cache(maxsize=32)
 def _read_snapshot(path: str, mtime_ns: int) -> tuple[str, TenantFacts]:
-    """(tenant id, facts for every branch) of one stored snapshot; cached per snapshot file version."""
+    """(tenant id, facts for every branch) of one stored snapshot; cached per snapshot file version.
+
+    Reads snapshot.json only: save_snapshot wrote the per-branch facts and last sale date there, so a chat turn
+    never opens Parquet (no unbounded read on a large tenant). A snapshot saved before that key existed gives no branch
+    facts (unknown stays unknown) until the next refresh."""
     folder = Path(path)
     meta = json.loads((folder / "snapshot.json").read_text(encoding="utf-8"))
     caps = Capabilities.model_validate(meta["capabilities"])
-    branches = pd.read_parquet(folder / "branches.parquet").to_dict("records")
-    observed: dict[str, date] = {}
-    sales = folder / "sales-lines.parquet"
-    if sales.exists():
-        lines = pd.read_parquet(sales, columns=["branch_id", "business_date"])
-        lines["business_date"] = pd.to_datetime(lines["business_date"], errors="coerce")
-        for branch, last in lines.groupby(lines["branch_id"].astype(str))["business_date"].max().items():
-            if not pd.isna(last):
-                observed[str(branch)] = last.date()
+    stored = meta.get("branch_facts")
+    rows = stored if isinstance(stored, dict) else {}
     facts = {}
-    for row in branches:
-        bid = str(row.get("branch_id"))
+    for bid, row in rows.items():
+        if not isinstance(row, dict):
+            continue
+        bid = str(bid)
         declared = [
             s.data_until for s in caps.sources if s.kind == "pos" and bid in s.branch_ids and s.data_until is not None
         ]
-        until = min(declared) if declared else observed.get(bid)
+        observed = _day(row.get("observed_until")) if row.get("observed_until") else None
+        until = min(declared) if declared else observed
         basis = "source_data_until" if declared else "observed" if until else "unknown"
         facts[bid] = BranchFacts(
             branch_id=bid,
