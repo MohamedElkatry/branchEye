@@ -76,12 +76,46 @@ All proposed, additive, in `docs/dotnet/CONTRACTS_CHANGELOG.md` (C-040 to C-051;
 - `agent/` is not edited: `docs/handoff/ASSISTANT_ENGINES.md` lists what the assistant session should do (severity enum,
   new result kinds).
 
-## 7. Trial merge
+## 7. Trial merge (26 Dec 2026, scratch clone, nothing touched in the other worktrees)
 
-Scratch clone, `git merge --no-commit --no-ff 9ddaa44` on `feat/engines-launch`: **Already up to date** (the branch is
-based on it). The diff from 9ddaa44 touches only `ai/` and no file under `engines/forecast/` or `agent/`. A merge with
-the assistant branch was not tried (its head moves; it would conflict only in shared files such as `contracts/results.py`,
-`connect/i18n.py`, `docs/dotnet/CONTRACTS_CHANGELOG.md`: take both sides).
+Heads merged: `feat/engines-launch` (73d361a, now plus a resume note), `fix/pre-launch-2` (7db2440, forecast) and
+`feat/assistant-agents` (201db28). All three start from 9ddaa44 or an ancestor of it, so the order is: engines, then
+forecast, then assistant.
+
+**Contract numbers: no clash.** Forecast C-020..C-028, assistant C-030..C-036, engines C-040..C-051 (each addendum
+keeps its parent's number). No renumbering is needed.
+
+**Step 1, engines + forecast:** 2 conflicts, both additive (keep both sides, in this order):
+`ai/CHANGELOG.md` and `ai/docs/dotnet/CONTRACTS_CHANGELOG.md`. Everything else (contracts, i18n, anomaly engine,
+export script, schema) auto-merged.
+
+**Step 2, + assistant:** 8 conflicts.
+- Additive docs, keep both: `CHANGELOG.md`, `CONTRACTS_CHANGELOG.md`, `.env.example`, `CLAUDE.md` (forecast's CI/skip
+  sentence, then the assistant-track paragraph), `ARCHITECTURE.md` (forecast's publication bullet, then the assistant's
+  "7. Assistant" heading).
+- `scripts/export_contracts.py`: union of the imports (`InsightsResult` from forecast; `ChatProgress`,
+  `ChatResponseDetails`, `EvidenceItem`, `ProposedAction` from assistant).
+- `clients/dotnet_client.py` (forecast and assistant both rewrote the HTTP layer): one `_request` that does the
+  forecast's error handling and the assistant's `kind`. `DotNetError(message, status=None, sent=True, kind="http")`
+  keeps `retryable` (forecast) and `kind` (assistant); `_get` and `_post` take the assistant's `timeout`, and `_post`
+  takes one `key` (the Idempotency-Key, C-022 for results, C-033 for actions); `call_tool` passes `key=idempotency_key`.
+- `app/main.py`: forecast's async `/internal/runs` queue (`RUNS`, `run_status`, `Query`) plus the assistant's streaming
+  chat and `llm_for`; `_answer` uses `with tenant_client(...)` inside the assistant's failure-isolating `try`.
+- After the merge: `eval/agent_eval.py` builds `Insight` without `tenant_id`, which forecast C-023 made required: pass
+  `tenant_id=TENANT`. Then `python -m scripts.export_contracts`, ruff, format and mypy (164 files) are clean.
+
+**Full suite on the merged tree:** coverage 96.71%; **3 failures, all in the assistant's frozen golden set**
+(`test_golden_set.py::test_the_frozen_cases_and_data_are_unchanged`, `::test_v2_is_v1_plus_frozen_multi_domain_cases`,
+`test_release_gate.py::test_golden_v3_is_frozen_and_has_at_least_100_cases_in_both_languages`). Cause: the fixtures
+fingerprint hashes the fake .NET's answers for `/ai/results/forecasts` and `/ai/results/insights`, and the forecast
+branch added fields to both (C-020 `calendar_version`, C-023 tenant and run envelope), so the hash changed (checked per
+endpoint; alerts, waste and kpis are identical). This is not caused by the engines branch. Fix belongs on the assistant
+branch: its rule is never to edit `eval/golden/v1..v3`, so add a golden v4 with the new fingerprint (or make the
+fingerprint ignore fields the assistant does not read) when it rebases on the forecast branch. Nothing was changed on
+the other two branches.
+
+**Engines branch needs no code change for any of this.** Merge order for the real thing: forecast PR #2 first, then
+rebase engines (2 additive doc conflicts), then rebase assistant (the 8 above; the code recipe is in this section).
 
 ## 8. Recommended next task
 
