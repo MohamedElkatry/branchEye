@@ -116,7 +116,8 @@ def test_an_input_from_another_snapshot_is_rejected_and_named() -> None:
 def test_an_input_for_another_data_day_is_rejected_in_best_available_mode_and_listed() -> None:
     snap = planted_snapshot(DROP)
     outputs = _outputs(snap)
-    menu = EngineOutput(result={"run": {"run_id": "m", "input_snapshot_id": snap.snapshot_id, "data_as_of": "2024-01-01",
+    menu = EngineOutput(result={"run": {"run_id": "m", "input_snapshot_id": snap.snapshot_id,
+                                        "data_as_of": "2024-01-01",
                                         "engine_version": "9"}, "scopes": []})  # fmt: skip
     ctx = RunContext(run_id="r", snapshot=snap, outputs={**outputs, "menu_engineering": menu})
     res = ws.WeeklySummaryEngine().run(ctx).result
