@@ -647,3 +647,9 @@ differs or is missing is `pending`: no hypotheses, not an open discrepancy, not 
 occasions and anomaly read it, so the occasion plans, the anomaly calendar days and the alerts built on them agree on Ramadan and Eid.
 After the forecast branch's configurable overrides (C-028) merge, change which overrides apply in that one function. The forecast
 package's own `calendar_features` is forecast-owned and is not changed here.
+
+## C-064 (proposed): action plan baseline value and period (26 Dec 2026, branch `fix/engines-blockers`, not merged)
+
+`action-plans` (additive). `ActionCheck.baseline_value` and `baseline_period`: where the measure stands when the plan starts (the
+alert's value and days, or the driver's evidence), separate from `target`. Null when nothing was measured. **.NET/UI:** show
+"from <baseline> to <target>" and compare the later value with both.

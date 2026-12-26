@@ -769,6 +769,8 @@ class ActionCheck(Contract):
     metric: str
     comparison: Literal["above", "below"] | None = None
     target: float | None = None
+    baseline_value: float | None = None  # the measure's level the plan starts from (C-064); null: none was measured
+    baseline_period: Period | None = None  # the days that level is from (C-064)
     unit: Literal["money", "count", "pct", "ratio"]
     product_id: str | None = None
     item_id: str | None = None

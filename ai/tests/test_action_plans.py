@@ -131,3 +131,21 @@ def test_review_fixes_spike_target_review_only_and_unpublished(planted) -> None:
     params = {"metric": act.check.metric, "comparison": act.check.comparison, "target": act.check.target,
               "window_days": 7, "check_after": act.check.check_after}  # fmt: skip
     assert "None" not in i18n.render(act.check.text_key, params, "ar")
+
+
+def test_the_baseline_value_and_period_are_their_own_fields(costs) -> None:
+    """P2-3 (C-064): where the measure stands when the plan starts (value, days), apart from the target."""
+    _, alerts, causes, out = costs
+    by_alert = {c.alert_id: c for c in causes.data["root_causes"]}
+    seen = 0
+    for plan in out.data["action_plans"]:
+        alert = next(a for a in alerts.data["alerts"] if a.alert_id == plan.alert_id)
+        own = plan.actions[-1].check
+        assert own.baseline_value == alert.value and own.baseline_period == alert.period
+        for act, driver in zip(plan.actions[:-1], by_alert[plan.alert_id].drivers, strict=False):
+            ev = driver.evidence[0] if driver.evidence else None
+            if ev is not None:
+                assert act.check.baseline_value == ev.value and act.check.baseline_period == ev.period
+                seen += 1
+            assert act.check.baseline_value != act.check.target or act.check.target is None  # start is not the target
+    assert seen

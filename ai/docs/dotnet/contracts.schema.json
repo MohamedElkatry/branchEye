@@ -9945,6 +9945,29 @@
               "default": null,
               "title": "Target"
             },
+            "baseline_value": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Baseline Value"
+            },
+            "baseline_period": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Period"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
             "unit": {
               "enum": [
                 "money",
@@ -10520,6 +10543,29 @@
               "default": null,
               "title": "Target"
             },
+            "baseline_value": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Baseline Value"
+            },
+            "baseline_period": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Period"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
             "unit": {
               "enum": [
                 "money",
@@ -10577,6 +10623,27 @@
             "text_key"
           ],
           "title": "ActionCheck",
+          "type": "object"
+        },
+        "Period": {
+          "additionalProperties": false,
+          "properties": {
+            "start": {
+              "format": "date",
+              "title": "Start",
+              "type": "string"
+            },
+            "end": {
+              "format": "date",
+              "title": "End",
+              "type": "string"
+            }
+          },
+          "required": [
+            "start",
+            "end"
+          ],
+          "title": "Period",
           "type": "object"
         },
         "PlanAction": {
@@ -10752,6 +10819,29 @@
               "default": null,
               "title": "Target"
             },
+            "baseline_value": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Baseline Value"
+            },
+            "baseline_period": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Period"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
             "unit": {
               "enum": [
                 "money",
@@ -10809,6 +10899,27 @@
             "text_key"
           ],
           "title": "ActionCheck",
+          "type": "object"
+        },
+        "Period": {
+          "additionalProperties": false,
+          "properties": {
+            "start": {
+              "format": "date",
+              "title": "Start",
+              "type": "string"
+            },
+            "end": {
+              "format": "date",
+              "title": "End",
+              "type": "string"
+            }
+          },
+          "required": [
+            "start",
+            "end"
+          ],
+          "title": "Period",
           "type": "object"
         }
       },
@@ -19614,6 +19725,29 @@
       "type": "object"
     },
     "ActionCheck": {
+      "$defs": {
+        "Period": {
+          "additionalProperties": false,
+          "properties": {
+            "start": {
+              "format": "date",
+              "title": "Start",
+              "type": "string"
+            },
+            "end": {
+              "format": "date",
+              "title": "End",
+              "type": "string"
+            }
+          },
+          "required": [
+            "start",
+            "end"
+          ],
+          "title": "Period",
+          "type": "object"
+        }
+      },
       "additionalProperties": false,
       "description": "How to tell the action worked: `metric` `comparison` `target` over `window_days` days from `check_after`. No\ntarget (null comparison) = review the metric again then; .NET (or the next run) compares, the AI never claims it.",
       "properties": {
@@ -19648,6 +19782,29 @@
           ],
           "default": null,
           "title": "Target"
+        },
+        "baseline_value": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Baseline Value"
+        },
+        "baseline_period": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Period"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "unit": {
           "enum": [

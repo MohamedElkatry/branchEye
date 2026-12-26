@@ -114,6 +114,8 @@ class ActionPlanEngine(Engine):
             metric=ev.metric if ev else a.metric,
             comparison=back,
             target=target,
+            baseline_value=(ev.value if ev else a.value),  # where the measure stands now: the plan's starting level
+            baseline_period=(ev.period if ev else None),
             unit=ev.unit if ev else a.unit,
             product_id=ev.product_id if ev else None,
             item_id=ev.item_id if ev else None,
@@ -127,7 +129,7 @@ class ActionPlanEngine(Engine):
 
     def _alert_action(self, a: Alert, after: date) -> PlanAction:
         back: Literal["above", "below"] = "above" if a.comparison == "below" else "below"
-        check = ActionCheck(metric=a.metric, comparison=back, target=a.threshold, unit=a.unit, product_id=a.product_id,
+        check = ActionCheck(metric=a.metric, comparison=back, target=a.threshold, baseline_value=a.value, baseline_period=a.period, unit=a.unit, product_id=a.product_id,
                             window_days=CHECK_DAYS, check_after=after, text_key="action.check.alert")  # fmt: skip
         return PlanAction(action_id=self._id(a, "alert"), rank=1, text_key=f"action.alert.{a.type}",
                           params={"value": a.value, "threshold": a.threshold, **({"product_id": a.product_id}
