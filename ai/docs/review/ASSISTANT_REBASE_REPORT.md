@@ -225,7 +225,7 @@ Not copied to git: `ai/datasets/coffee_chain` (ignored) was copied from the engi
 |---|---|
 | Commit | `bb23029c70c09cea523165ef5f4960cdfb81fbc0` (`feat/assistant-agents-rebased`; clean tree, 0 changed files). Commits after it only add this report and the resume note (docs) |
 | Command (from `ai/`, `PYTHONPATH=.`) | `python -m pytest -o addopts="" -rs -p no:cacheprovider --cov=app --cov=contracts --cov=clients --cov=data --cov=engines --cov=connect --cov=agent --cov-report=term:skip-covered --cov-fail-under=90` (the CI command without the xml report and the timeout plugin) |
-| Environment | Python 3.12.15, Darwin 27.2.0 arm64, venv `/Users/mohamedfouda/Desktop/brancheye-ai/ai/.venv` (the forecast worktree's; the code under test is the new worktree's), no `DYLD_LIBRARY_PATH` needed |
+| Environment | Python 3.12.15, Darwin 27.2.0 arm64, venv `ai/.venv` of the forecast worktree ( the code under test is the new worktree's), no `DYLD_LIBRARY_PATH` needed |
 | Result | **1,781 passed, 0 failed, 22 skipped** (18 Rossmann files, 2 external benchmark data, 2 saved Stage 2 results; all absent data, none new), 7,345 warnings |
 | Coverage | **96.40%** (gate 90%, reached) |
 | Exit code | **0** |
