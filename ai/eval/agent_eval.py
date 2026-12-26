@@ -413,13 +413,23 @@ class FakeDotNet:
         return data
 
 
+# Fields the result contracts gained after the sets were frozen, with the empty value each is dropped at. A field that
+# holds anything else keeps its place in the hash, so a real change still changes the fingerprint.
+#   calendar_version, day_status (forecast C-020, C-015) and the run envelope of the engines (C-055: data_as_of,
+#   contract_version, result_version, input_result_ids, inputs, coverage): the assistant reads none of them
+NEW_EMPTY_FIELDS: dict[str, Any] = {
+    "calendar_version": None, "day_status": None, "data_as_of": None, "contract_version": None,
+    "result_version": None, "input_result_ids": [], "inputs": [], "coverage": None,
+}  # fmt: skip
+
+
 def _without_new_empty_fields(data: Any) -> Any:
-    """Drops fields the forecast contract gained after the sets were frozen, while empty: no answer depends on them."""
+    """Drops fields the contracts gained after the sets were frozen, while empty: no answer depends on them."""
     if isinstance(data, dict):
         return {
             k: _without_new_empty_fields(v)
             for k, v in data.items()
-            if not (v is None and k in ("calendar_version", "day_status"))
+            if not (k in NEW_EMPTY_FIELDS and v == NEW_EMPTY_FIELDS[k] and type(v) is type(NEW_EMPTY_FIELDS[k]))
         }
     return [_without_new_empty_fields(v) for v in data] if isinstance(data, list) else data
 

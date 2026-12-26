@@ -147,3 +147,19 @@ def test_a_missing_tenant_id_fails_the_fingerprint_instead_of_passing(monkeypatc
         data["items"][0]["points"][0].pop(field)
         with pytest.raises(FixtureError, match=field):
             frozen_view("/ai/results/forecasts", data)
+
+
+def test_the_engines_envelope_fields_drop_out_of_the_hash_only_while_empty():
+    """C-055: the run envelope of the engines gained data_as_of, contract_version, result_version, input_result_ids,
+    inputs and coverage after the sets were frozen. Empty, they change nothing the assistant reads; holding a value,
+    they stay in the hash."""
+    from eval.agent_eval import NEW_EMPTY_FIELDS, _without_new_empty_fields
+
+    empty = {"run_id": "r", "data_as_of": None, "contract_version": None, "result_version": None,
+             "input_result_ids": [], "inputs": [], "coverage": None}  # fmt: skip
+    assert _without_new_empty_fields({"run": empty}) == {"run": {"run_id": "r"}}
+    assert set(NEW_EMPTY_FIELDS) >= {k for k in empty if k != "run_id"}
+    for key, value in (("data_as_of", "2023-06-30"), ("contract_version", "forecast.v1"), ("result_version", 1),
+                       ("input_result_ids", ["metrics:r1"]), ("inputs", [{"engine": "metrics"}]),
+                       ("coverage", {"status": "complete"})):  # fmt: skip
+        assert _without_new_empty_fields({"run": {**empty, key: value}})["run"][key] == value
