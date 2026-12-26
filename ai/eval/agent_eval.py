@@ -440,10 +440,23 @@ POST_FREEZE_FIELDS: dict[str, dict[str, Any]] = {
 }
 
 
+# The keys that mark a row of each endpoint (a forecast point, an insight). Every row must carry the fields above: a row
+# that lacks one is an error, never a silent pass, so a missing tenant_id cannot hide behind the projection.
+ROW_MARKERS = {"/ai/results/forecasts": {"date", "point", "horizon_days"}, "/ai/results/insights": {"insight_id"}}
+
+
+class FixtureError(ValueError):
+    """The fake .NET's answer lacks a field the contract requires; the frozen fingerprint cannot vouch for it."""
+
+
 def frozen_view(endpoint: str, data: Any) -> Any:
-    """`data` without this endpoint's POST_FREEZE_FIELDS, wherever they hold the listed (empty or own) value."""
+    """`data` without this endpoint's POST_FREEZE_FIELDS, wherever they hold the listed (empty or own) value. A row
+    that lacks one of them raises FixtureError; a row holding another value (another tenant) keeps it, so the hash
+    changes."""
     dropped = POST_FREEZE_FIELDS.get(endpoint, {})
     if isinstance(data, dict):
+        if dropped and ROW_MARKERS[endpoint] <= set(data) and (absent := sorted(set(dropped) - set(data))):
+            raise FixtureError(f"{endpoint}: a row lacks {absent}")
         return {k: frozen_view(endpoint, v) for k, v in data.items() if not (k in dropped and v == dropped[k])}
     return [frozen_view(endpoint, v) for v in data] if isinstance(data, list) else data
 

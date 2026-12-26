@@ -19,6 +19,8 @@ Run:  uvicorn mock_dotnet.main:app --port 8001 --reload
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import threading
 from datetime import date
@@ -138,7 +140,8 @@ def get_data(
     }
 
 
-_RESULT_KEYS: dict[tuple[str, str], set[str]] = {}  # Idempotency-Key values seen per tenant and kind (C-022)
+# Idempotency-Key -> payload digest, per (tenant, result kind): the scope .NET must use (dotnet/IDEMPOTENCY_SCOPE.md)
+_RESULT_KEYS: dict[tuple[str, str], dict[str, str]] = {}
 _RESULTS_LOCK = threading.Lock()  # FastAPI runs sync endpoints in a thread pool: check and store as one step
 
 
@@ -153,11 +156,15 @@ def post_result(
     if run.get("tenant_id") not in (None, tenant):
         raise HTTPException(status_code=403, detail="result belongs to another tenant")
     with _RESULTS_LOCK:
-        seen = _RESULT_KEYS.setdefault((tenant, kind), set())
-        if idempotency_key and idempotency_key in seen:  # a repeat of a stored result: answered, never stored twice
+        seen = _RESULT_KEYS.setdefault((tenant, kind), {})
+        digest = hashlib.sha256(json.dumps(body, sort_keys=True, default=str).encode()).hexdigest()
+        if idempotency_key and idempotency_key in seen:
+            if seen[idempotency_key] != digest:  # the same key for another payload in the same scope
+                raise HTTPException(status_code=409, detail="Idempotency-Key was used for a different payload")
+            # a repeat of a stored result: answered, never stored twice
             return {"stored": False, "duplicate": True, "kind": kind, "count": len(_RESULTS.get((tenant, kind), []))}
         if idempotency_key:
-            seen.add(idempotency_key)
+            seen[idempotency_key] = digest
         _RESULTS.setdefault((tenant, kind), []).append(body)
     return {"stored": True, "kind": kind, "count": len(_RESULTS[(tenant, kind)])}
 
