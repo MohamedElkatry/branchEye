@@ -155,3 +155,99 @@ def test_the_stub_has_the_service_signature_and_claims_no_coverage():
 def test_the_stub_rejects_what_the_service_rejects(start, end, as_of):
     with pytest.raises(ValueError):
         calendar_context([], start, end, as_of)
+
+
+# ---- data_until comes from snapshot.json, never from Parquet during a turn -------------------------------------------
+
+
+def _saved(tmp_path):
+    from tests.synthetic_tenant import snapshot
+
+    snap = snapshot()
+    folder = save_snapshot(snap, tmp_path)
+    return snap, folder
+
+
+def test_snapshot_json_carries_each_branchs_facts_and_last_sale(tmp_path):
+    import json
+
+    import pandas as pd
+
+    snap, folder = _saved(tmp_path)
+    stored = json.loads((folder / "snapshot.json").read_text())["branch_facts"]
+    sales = snap.tables["sales-lines"]
+    last = pd.to_datetime(sales[sales["branch_id"].astype(str) == "B1"]["business_date"]).max()
+    expected = str(last.date())
+    assert stored["B1"]["observed_until"] == expected and stored["B1"]["timezone"] == "Asia/Riyadh"
+    assert set(stored["B1"]) == {"name", "country", "jurisdiction", "city", "timezone", "observed_until"}
+
+
+def test_a_turn_reads_no_parquet(tmp_path, monkeypatch):
+    import pandas as pd
+
+    from agent import context
+
+    snap, _ = _saved(tmp_path)
+    context._read_snapshot.cache_clear()
+
+    def boom(*a, **k):
+        raise AssertionError("a chat turn opened a Parquet file")
+
+    monkeypatch.setattr(pd, "read_parquet", boom)
+    facts = SnapshotFacts(tmp_path).facts(snap.capabilities.tenant_id, ["B1", "B2"])
+    assert facts.branches["B1"].data_until == snap.window[1] and facts.branches["B1"].name
+    ctx = build_context(
+        request(u={"branch_ids": ["B1"], "tenant_id": snap.capabilities.tenant_id}), SnapshotFacts(tmp_path), LATE
+    )
+    assert shown(ctx)["B1"]["data_until"] == snap.window[1].isoformat()
+
+
+def test_a_source_declared_data_until_wins_over_the_last_sale(tmp_path):
+    import json
+
+    from agent import context
+
+    snap, folder = _saved(tmp_path)
+    meta_path = folder / "snapshot.json"
+    meta = json.loads(meta_path.read_text())
+    meta["capabilities"]["sources"] = [
+        {"source_id": "pos1", "kind": "pos", "branch_ids": ["B1"], "capabilities": [], "data_until": "2026-01-05"}
+    ]
+    meta_path.write_text(json.dumps(meta))
+    context._read_snapshot.cache_clear()
+    b1 = SnapshotFacts(tmp_path).facts(snap.capabilities.tenant_id, ["B1"]).branches["B1"]
+    assert b1.data_until == date(2026, 1, 5) and b1.data_basis == "source_data_until"
+
+
+def test_an_older_snapshot_without_branch_facts_gives_unknown_not_a_parquet_read(tmp_path, monkeypatch):
+    import json
+
+    import pandas as pd
+
+    from agent import context
+
+    snap, folder = _saved(tmp_path)
+    meta_path = folder / "snapshot.json"
+    meta = json.loads(meta_path.read_text())
+    del meta["branch_facts"]
+    meta_path.write_text(json.dumps(meta))
+    context._read_snapshot.cache_clear()
+    monkeypatch.setattr(pd, "read_parquet", lambda *a, **k: (_ for _ in ()).throw(AssertionError("parquet read")))
+    assert SnapshotFacts(tmp_path).facts(snap.capabilities.tenant_id, ["B1"]).branches == {}
+
+
+def test_garbled_branch_facts_in_the_json_never_break_a_turn(tmp_path):
+    import json
+
+    from agent import context
+
+    snap, folder = _saved(tmp_path)
+    meta_path = folder / "snapshot.json"
+    meta = json.loads(meta_path.read_text())
+    meta["branch_facts"] = {"B1": "not a dict", "B2": {"name": 5, "observed_until": "not a date", "timezone": ""}}
+    meta_path.write_text(json.dumps(meta))
+    context._read_snapshot.cache_clear()
+    facts = SnapshotFacts(tmp_path).facts(snap.capabilities.tenant_id, ["B1", "B2"])
+    assert "B1" not in facts.branches
+    assert facts.branches["B2"].data_until is None and facts.branches["B2"].name is None
+    assert facts.branches["B2"].data_basis == "unknown"
