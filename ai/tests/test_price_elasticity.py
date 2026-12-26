@@ -110,3 +110,35 @@ def test_a_positive_slope_is_not_demand_and_the_switch(run, monkeypatch) -> None
     assert item.status == "not_enough_data" and item.reason == "unreliable_estimate" and item.elasticity is None
     monkeypatch.setattr(pe, "ENABLED", False)
     assert pe.PriceElasticityEngine().run(ctx).status == "skipped"
+
+
+def test_benjamini_hochberg_adjusted_p_values_match_the_textbook_values() -> None:
+    """P2-5 (C-065): the adjustment is the standard one (monotone, capped at 1, order independent)."""
+    p = {"a": 0.001, "b": 0.008, "c": 0.039, "d": 0.041, "e": 0.042, "f": 0.60}
+    q = pe.bh_q_values(p)
+    # q_k = min over j >= k of p_j * m / j, with m = 6
+    assert q["f"] == pytest.approx(0.60) and q["e"] == pytest.approx(0.042 * 6 / 5)
+    assert q["d"] == pytest.approx(min(0.041 * 6 / 4, q["e"])) and q["c"] == pytest.approx(min(0.039 * 6 / 3, q["d"]))
+    assert q["b"] == pytest.approx(0.008 * 6 / 2) and q["a"] == pytest.approx(0.001 * 6 / 1)
+    assert all(0 <= v <= 1 for v in q.values()) and pe.bh_q_values({}) == {}
+    assert pe.bh_q_values({"x": 0.03}) == {"x": pytest.approx(0.03)}  # one test: no adjustment
+    assert pe.p_value(0.0) == pytest.approx(1.0) and pe.p_value(-2.5) == pytest.approx(pe.p_value(2.5), abs=1e-12)
+
+
+def test_an_estimate_that_does_not_survive_the_multiple_testing_control_is_not_published(run) -> None:
+    """With hundreds of products one clears |t| >= 2.5 by chance: kept only when its q-value is within FDR_Q."""
+    _, _, res = run
+    kept = [i for i in res.items if i.status == "estimated"]
+    assert res.summary.fdr_q == pe.FDR_Q and res.summary.tests_run >= len(kept)
+    assert all(i.q_value is not None and i.q_value <= pe.FDR_Q for i in kept)
+
+
+def test_a_strict_false_discovery_rate_demotes_the_estimate_with_its_reason(run, monkeypatch) -> None:
+    _, ctx, res = run
+    assert any(i.status == "estimated" for i in res.items)  # control: it is kept at the default rate
+    monkeypatch.setattr(pe, "FDR_Q", -1.0)  # nothing can pass
+    out = PriceElasticityResult.model_validate(pe.PriceElasticityEngine().run(ctx).result)
+    assert not any(i.status == "estimated" for i in out.items)
+    demoted = [i for i in out.items if i.reason == "multiple_testing"]
+    assert demoted and all(i.elasticity is None and i.suggestion is None and i.q_value is not None for i in demoted)
+    assert out.summary.estimated == 0 and out.summary.suggestions == 0

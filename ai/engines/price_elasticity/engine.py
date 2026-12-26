@@ -61,6 +61,7 @@ MAX_HIGH_WIDTH = 1.0  # the 95% range of the elasticity, wide
 STEP_PCT = 5.0
 IMPACT_DAYS = 28
 Z95 = 1.96
+FDR_Q = 0.05  # Benjamini-Hochberg across every product tested in the run (P2-5, C-065)
 MIN_T = 2.5  # daily data is autocorrelated, so the plain standard error is optimistic: stricter than 2
 
 
@@ -97,6 +98,23 @@ def estimate(df: pd.DataFrame) -> tuple[float, float, float, int] | str:
     if se <= 0:
         return "unreliable_estimate"
     return float(beta[1]), se, float(beta[1]) / se, len(d)
+
+
+def p_value(t: float) -> float:
+    """Two-sided p-value of a t statistic, normal approximation (a window holds over 50 days)."""
+    return math.erfc(abs(t) / math.sqrt(2))
+
+
+def bh_q_values(p: dict[Any, float]) -> dict[Any, float]:
+    """Benjamini-Hochberg adjusted p-values: with hundreds of products tested, a few clear a plain |t| gate by chance,
+    so an estimate is kept only when its adjusted p-value is at most FDR_Q (the expected share of false findings)."""
+    order = sorted(p, key=lambda k: (p[k], str(k)))
+    m, out, running = len(order), {}, 1.0
+    for rank in range(m, 0, -1):  # from the largest p down: q_k = min(q_{k+1}, p_k * m / k)
+        k = order[rank - 1]
+        running = min(running, p[k] * m / rank)
+        out[k] = running
+    return out
 
 
 def impact_checks(d: pd.DataFrame, lo: float, hi: float) -> list[str]:
@@ -143,6 +161,7 @@ class PriceElasticityEngine(Engine):
         if (prod := snap.tables.get("products")) is not None:
             names = {str(i): clean_text(n) for i, n in zip(prod["product_id"], prod["name"], strict=True)}
         items: list[ElasticityItem] = []
+        tests: dict[tuple[str, str], float] = {}  # every product with an estimate: its p-value
         for branch, until in m.complete_until.items():
             end = pd.Timestamp(until)
             g = p[
@@ -150,7 +169,19 @@ class PriceElasticityEngine(Engine):
                 & p["business_date"].between(end - pd.Timedelta(days=WINDOW_DAYS - 1), end)
             ]
             for product, rows in g.groupby("product_id"):
-                items.append(self._item(str(branch), str(product), names.get(str(product)), rows, end))
+                items.append(self._item(str(branch), str(product), names.get(str(product)), rows, end, tests))
+        qs = bh_q_values(tests)
+        for i, it in enumerate(items):
+            q = qs.get((it.branch_id, it.product_id))
+            if q is None or it.status != "estimated":
+                continue
+            if q > FDR_Q:  # significant alone, not after testing this many products
+                items[i] = ElasticityItem(
+                    status="not_enough_data", reason="multiple_testing", q_value=_r(q, 4), branch_id=it.branch_id,
+                    product_id=it.product_id, name=it.name, days_used=it.days_used, price_min=it.price_min,
+                    price_max=it.price_max, current_price=it.current_price, unit_cost=it.unit_cost)  # fmt: skip
+            else:
+                it.q_value = _r(q, 4)
         items.sort(
             key=lambda i: (-(i.suggestion.expected_impact if i.suggestion else -1e18), i.branch_id, i.product_id)
         )
@@ -162,7 +193,7 @@ class PriceElasticityEngine(Engine):
                           engine_version=self.version, input_snapshot_id=snap.snapshot_id,
                           period=Period(start=snap.window[0], end=snap.window[1])),
             currency=money_currency(snap.capabilities), window_days=WINDOW_DAYS, step_pct=STEP_PCT,
-            summary=ElasticitySummary(items=len(items), estimated=sum(i.status == "estimated" for i in items),
+            summary=ElasticitySummary(items=len(items), tests_run=len(tests), fdr_q=FDR_Q, estimated=sum(i.status == "estimated" for i in items),
                                       suggestions=len(sugg), impact_days=IMPACT_DAYS,
                                       expected_impact=_basis_sum(sugg, "margin"),
                                       expected_impact_revenue_only=_basis_sum(sugg, "revenue")),  # fmt: skip
@@ -176,7 +207,13 @@ class PriceElasticityEngine(Engine):
         return EngineOutput(data={"price_elasticity": items}, result=result.model_dump(mode="json"))
 
     def _item(
-        self, branch: str, product: str, name: str | None, rows: pd.DataFrame, end: pd.Timestamp
+        self,
+        branch: str,
+        product: str,
+        name: str | None,
+        rows: pd.DataFrame,
+        end: pd.Timestamp,
+        tests: dict[tuple[str, str], float] | None = None,
     ) -> ElasticityItem:
         d = rows[rows["qty"] > 0].assign(date=lambda x: x["business_date"], price=lambda x: x["net_sales"] / x["qty"])
         base: dict[str, Any] = dict(branch_id=branch, product_id=product, name=name, days_used=len(d))
@@ -193,6 +230,8 @@ class PriceElasticityEngine(Engine):
         if isinstance(est, str):
             return ElasticityItem(status="not_enough_data", reason=est, **base, **spread)
         e, se, t, n = est
+        if tests is not None and e < 0:
+            tests[(branch, product)] = p_value(t)  # tested: counted whether or not it clears the gates below
         if e >= 0 or abs(t) < MIN_T:  # a positive slope is a promotion or a season, not demand
             return ElasticityItem(status="not_enough_data", reason="unreliable_estimate", **base, **spread)
         lo, hi = e - Z95 * se, e + Z95 * se

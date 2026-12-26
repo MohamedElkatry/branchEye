@@ -653,3 +653,9 @@ package's own `calendar_features` is forecast-owned and is not changed here.
 `action-plans` (additive). `ActionCheck.baseline_value` and `baseline_period`: where the measure stands when the plan starts (the
 alert's value and days, or the driver's evidence), separate from `target`. Null when nothing was measured. **.NET/UI:** show
 "from <baseline> to <target>" and compare the later value with both.
+
+## C-065 (proposed): price elasticity keeps only estimates that survive multiple testing (26 Dec 2026, branch `fix/engines-blockers`, not merged)
+
+`price-elasticity` (additive). Every product with an estimate is tested; the Benjamini-Hochberg adjusted p-value is `ElasticityItem.q_value`
+and an estimate is kept only when `q_value <= summary.fdr_q` (0.05). Otherwise `status = not_enough_data`, `reason = multiple_testing`.
+`summary.tests_run`. **.NET/UI:** treat `multiple_testing` like any other "no estimate".

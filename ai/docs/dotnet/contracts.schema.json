@@ -15712,7 +15712,8 @@
                     "few_days",
                     "no_price_change",
                     "unreliable_estimate",
-                    "no_sales"
+                    "no_sales",
+                    "multiple_testing"
                   ]
                 },
                 {
@@ -15757,6 +15758,18 @@
               ],
               "default": null,
               "title": "Ci High"
+            },
+            "q_value": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Q Value"
             },
             "confidence": {
               "anyOf": [
@@ -15877,6 +15890,24 @@
               "minimum": 0,
               "title": "Items",
               "type": "integer"
+            },
+            "tests_run": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Tests Run",
+              "type": "integer"
+            },
+            "fdr_q": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Fdr Q"
             },
             "estimated": {
               "minimum": 0,
@@ -16452,6 +16483,24 @@
           "title": "Items",
           "type": "integer"
         },
+        "tests_run": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Tests Run",
+          "type": "integer"
+        },
+        "fdr_q": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Fdr Q"
+        },
         "estimated": {
           "minimum": 0,
           "title": "Estimated",
@@ -16666,7 +16715,8 @@
                 "few_days",
                 "no_price_change",
                 "unreliable_estimate",
-                "no_sales"
+                "no_sales",
+                "multiple_testing"
               ]
             },
             {
@@ -16711,6 +16761,18 @@
           ],
           "default": null,
           "title": "Ci High"
+        },
+        "q_value": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Q Value"
         },
         "confidence": {
           "anyOf": [

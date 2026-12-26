@@ -1211,7 +1211,7 @@ class ReconciliationResult(Contract):
 # ---------------------------------------------------------------- C-050: price elasticity and expected impact
 ELASTICITY_CONTRACT_VERSIONS = ("price_elasticity.v1",)
 ELASTICITY_STATUSES = ("estimated", "not_enough_data")
-ELASTICITY_REASONS = ("few_days", "no_price_change", "unreliable_estimate", "no_sales")
+ELASTICITY_REASONS = ("few_days", "no_price_change", "unreliable_estimate", "no_sales", "multiple_testing")
 ELASTICITY_CONTRACT_VERSION: Final = "price_elasticity.v1"
 ElasticityContractVersion = Annotated[str, *_open(ELASTICITY_CONTRACT_VERSIONS, "price elasticity version")]
 ElasticityStatus = Annotated[str, *_open(ELASTICITY_STATUSES, "elasticity status")]
@@ -1276,6 +1276,7 @@ class ElasticityItem(Contract):
     elasticity: float | None = None  # % change in units per 1% change in the net price (log-log, weekday-adjusted)
     ci_low: float | None = None
     ci_high: float | None = None
+    q_value: float | None = None  # false-discovery-rate adjusted p-value across every product tested (C-065)
     confidence: Confidence | None = None
     days_used: int = Field(ge=0)
     price_min: float | None = None
@@ -1289,6 +1290,8 @@ class ElasticityItem(Contract):
 
 class ElasticitySummary(Contract):
     items: int = Field(ge=0)
+    tests_run: int = Field(default=0, ge=0)  # products with an estimate to test (C-065)
+    fdr_q: float | None = None  # an estimate is kept only when its q-value is at most this (C-065)
     estimated: int = Field(ge=0)
     suggestions: int = Field(ge=0)
     # sums of the suggestions' point impacts per impact_days, never mixed across bases: margin (the unit cost is
