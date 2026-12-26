@@ -33,7 +33,7 @@ def snapshots():
 @pytest.fixture
 def faults(monkeypatch):
     """Clean fault switches, the test process marked as the parent, and the real 8-branch parallel threshold."""
-    for k in ("BE_TEST_FAIL_BRANCHES", "BE_TEST_KILL_BRANCH", "BE_TEST_BREAK_WORKERS"):
+    for k in ("BE_TEST_FAIL_BRANCHES", "BE_TEST_KILL_BRANCH", "BE_TEST_BREAK_WORKERS", "BE_TEST_FAIL_CHECKS"):
         monkeypatch.delenv(k, raising=False)
     monkeypatch.setenv("BE_TEST_PARENT_PID", str(os.getpid()))
     monkeypatch.setattr(parallel, "MIN_BRANCHES", 8)
@@ -160,3 +160,36 @@ def test_a_failed_pooled_prefit_is_left_to_the_branch_that_needs_it(faults) -> N
     assert pool.fitted() == {}
     with pytest.raises(RuntimeError, match="injected pooled fit failure"):
         pool.fit_origin(origins[0], parallel._objectives(pool))
+
+
+# ---------------------------------------------------------------- A1 (launch audit, 26 Dec): the data check itself
+@pytest.mark.parametrize("n, workers", [(7, 1), (9, 2)])  # the serial loop, and the parallel path's pre-check
+def test_a_data_check_that_crashes_on_one_branch_excludes_only_that_branch(snapshots, faults, n, workers) -> None:
+    """At 9ddaa44 the crash escaped: the parallel path checks every branch before any isolation (parallel.py:315),
+    and safe_forecast_branch's own handler ran the same check again (engine.py:455), so one branch failed the tenant."""
+    snap = snapshots[n]
+    ids = _ids(snap)
+    bad = ids[n // 2]
+    faults.setenv("BE_TEST_FAIL_CHECKS", bad)
+    out = _run(snap, workers, faults)
+    rows = {b["branch_id"]: b for b in out.result["branches"]}
+    assert out.status == "completed" and sorted(rows) == ids
+    assert rows[bad]["status"] == "excluded"
+    assert any("data check failed: ValueError: injected data-check failure" in r for r in rows[bad]["reasons"])
+    assert {b for b, r in rows.items() if r["status"] == "excluded"} == {bad}
+    assert {p["branch_id"] for p in out.result["points"]} == set(ids) - {bad}
+    assert any(bad in w and "data check failed" in w for w in out.warnings)
+    faults.delenv("BE_TEST_FAIL_CHECKS")
+    clean = _run(snap, workers, faults)  # the other branches are forecast exactly as without the fault
+    assert [p for p in out.result["points"]] == [p for p in clean.result["points"] if p["branch_id"] != bad]
+
+
+def test_a_data_check_crashing_on_every_branch_fails_the_run_visibly(snapshots, faults) -> None:
+    from engines.forecast.data_checks import CHECK_FAILED
+    from engines.forecast.engine import FAILED
+
+    assert CHECK_FAILED.startswith(FAILED)  # so a crashed check counts as a failed branch, never a silent skip
+    snap = snapshots[9]
+    faults.setenv("BE_TEST_FAIL_CHECKS", ",".join(_ids(snap)))
+    with pytest.raises(RuntimeError, match="every branch failed.*data check failed"):
+        _run(snap, 2, faults)

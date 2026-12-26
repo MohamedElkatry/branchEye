@@ -18,10 +18,12 @@ How the work splits, so every branch gets exactly the serial run's forecasts, in
    a model the run reports as not used (engine._forecast_branches).
 4. Failures stay where they happen, as in the serial run. Every branch, in a worker or here, goes through
    engine.safe_forecast_branch: an unexpected error excludes that branch with its reason, and the others go on (every
-   branch failing still fails the engine). A pooled origin whose prefit fails is not preloaded: the branch that needs
-   it fits it on demand, as the serial run does. A worker that dies (BrokenProcessPool: killed, out of memory) loses
-   no branch: the branches it had not returned are forecast here, each with a warning. A failure shared by every
-   branch (a broken install) then fails every branch here too, so it still fails the run, visibly.
+   branch failing still fails the engine). The data checks run here first go through data_checks.safe_check_branch,
+   so a check that crashes on one branch excludes only that branch too. A pooled origin whose prefit fails is not
+   preloaded: the branch that needs it fits it on demand, as the serial run does. A worker that dies
+   (BrokenProcessPool: killed, out of memory) loses no branch: the branches it had not returned are forecast here,
+   each with a warning. A failure shared by every branch (a broken install) then fails every branch here too, so it
+   still fails the run, visibly.
 Spawned processes, not forked: torch and OpenMP are not fork-safe, and macOS does not allow it. Not part of the
 config hash: the output does not depend on it (tests/test_forecast_parallel.py).
 """
@@ -307,12 +309,12 @@ def forecast_branches(
 ) -> list[tuple[Any, list[Any], list[str]]]:
     """forecast_branch for every branch in `ids` order, in `workers` processes (module doc)."""
     from engines.forecast.closures import BranchMeta
-    from engines.forecast.data_checks import check_branch, trained_cutoff
+    from engines.forecast.data_checks import safe_check_branch, trained_cutoff
 
     window_end = ctx.snapshot.window[1]
     cutoffs, firsts = [], []
     for b in ids:
-        check = check_branch(frames[b], window_end, metas.get(b, BranchMeta()))
+        check = safe_check_branch(frames[b], window_end, metas.get(b, BranchMeta()))  # a crash excludes only b
         if check.status != "excluded" and not check.day_class.empty:
             cutoffs.append(pd.Timestamp(trained_cutoff(check.day_class, window_end)))
             firsts.append(check.day_class.index.min())

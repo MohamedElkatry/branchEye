@@ -59,7 +59,7 @@ from engines.forecast.closures import (
     completeness_notes,
     sales_sources,
 )
-from engines.forecast.data_checks import branch_frame, check_branch, history_hash, tenant_until, trained_cutoff
+from engines.forecast.data_checks import branch_frame, history_hash, safe_check_branch, tenant_until, trained_cutoff
 from engines.forecast.baselines import InsufficientHistory, ModelError
 from engines.forecast.models import CANDIDATES, SERVED_MODEL, ForecastModel
 from engines.forecast import (
@@ -334,7 +334,7 @@ class ForecastEngine(Engine):
         window_end = ctx.snapshot.window[1]
         if frame is None:  # the run passes the frame it already built for the pools
             frame = branch_frame(m.branch_daily, m.sales, branch_id, target, meta)
-        check = check_branch(frame, window_end, meta)
+        check = safe_check_branch(frame, window_end, meta)
         # the last day the model learns from; a branch whose data lags the snapshot is forecast from there,
         # so horizon 1 is the first day it has not seen (never trailing days filled in from earlier weeks)
         trained = trained_cutoff(check.day_class, window_end)
@@ -452,7 +452,7 @@ class ForecastEngine(Engine):
         except Exception as exc:  # noqa: BLE001 (reported on the branch; every branch failing fails the engine)
             why = f"{FAILED}: {type(exc).__name__}: {exc}"
             window_end = ctx.snapshot.window[1]
-            check = check_branch(frame, window_end, meta)
+            check = safe_check_branch(frame, window_end, meta)
             branch = ForecastBranch(
                 status="excluded",
                 branch_id=branch_id,

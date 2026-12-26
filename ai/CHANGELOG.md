@@ -52,6 +52,11 @@ The rest of the launch fix list, one commit each; contract changes in `docs/dotn
   benchmarks, not client accuracy): relative MASE Sandwich −0.31%, Recruit +0.35%; holiday weeks worse on both
   (+0.44%, +0.62%; paired 95% intervals include 0). Fails §11.2 as in 0.8.0; neither dataset has Ramadan or Eid.
   Proposal: decide per tenant on its own backtest once it has a Ramadan and both Eids. `docs/review/CALENDAR_DEFAULT.md`.
+- **A crashing data check excludes only its branch (launch audit A1, 26 Dec):** the parallel path checked every branch
+  before any isolation, and `safe_forecast_branch`'s handler ran the same check again, so one branch whose
+  `check_branch` raised failed the whole tenant. All three calls now go through `data_checks.safe_check_branch`: the
+  branch is excluded with `forecast failed: data check failed: <error>`, the others are forecast unchanged, and a check
+  crashing on every branch still fails the run visibly. No change to any forecast number.
 
 ## Engine 0.15.0, unreleased (branch `fix/pre-launch-hardening`, from `ai/main` b14d8d3; pull request for review, not merged)
 

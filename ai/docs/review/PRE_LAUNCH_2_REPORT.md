@@ -39,7 +39,9 @@ c8) and by the final data-free run of the head.
 | 9 | `12f40c0` | **C-027, forecast 0.15.1.** Every point carries `calendar_events` (`ramadan`, `last_10_nights`, `eid_al_fitr_eve`, `eid_al_fitr` days 1-7, `eid_al_adha_eve` = Arafah, `eid_al_adha` days 1-7) and `calendar_status` (`expected` = Umm al-Qura, `confirmed` = announced). Computed as known when the run is issued, for any year, Hijri countries only; a Saudi sighting moves Saudi branches only. The policy (what adjusts the number on those days, what only flags it) is in `docs/CALENDAR.md`. Numbers unchanged: the version is bumped only because the points carry new fields. | 7 (years 1448, 1455, 1470; end to end SA vs US: flags differ, points identical) | 957 / 4 / 0, 96% |
 | 10 | `96f9f7d` | **C-028.** Moon-sighting overrides from config: `BE_CALENDAR_OVERRIDES` names a mounted file, read after the bundled table; the latest announcement of a month wins; point in time. Every row is checked (`python -m data.calendar check FILE`); a missing or invalid file never feeds a forecast and makes `/internal/health` answer 503. `calendar_version` hashes it. Checked rows are cached per file identity. Runbook: `docs/runbooks/MOON_SIGHTING.md`. | 11 | 968 / 4 / 0, 96% |
 | 11 | `4402674` | `BE_FORECAST_CALENDAR`: **recommend keeping it off**, with dev-window evidence (`docs/review/CALENDAR_DEFAULT.md`). Not flipped. | none | docs only |
-| 12 | this report | `PRE_LAUNCH_2_REPORT.md` | none | docs only |
+| 12 | `7db2440` | `PRE_LAUNCH_2_REPORT.md` | none | docs only |
+| **26 Dec** | | **After the 24 Dec stop was lifted** | | |
+| 13 | this commit | **A1 fixed:** a data check (`check_branch`) that crashes on one branch now excludes only that branch, in the serial loop, the parallel path's pre-check and `safe_forecast_branch`'s handler alike (`data_checks.safe_check_branch`). The reason is `forecast failed: data check failed: <error>`. The other branches' points are identical to a run without the fault, and a crash on every branch still fails the run visibly. No forecast number changes. This report is updated in the same commit. | 3, all failing before the fix (serial 7 branches; parallel 9 branches, 2 workers; every branch) | 971 / 4 / 0, 96% |
 
 Data-free run of the final head (no datasets, `BE_STRICT_SKIPS=1`, as CI): **934 passed, 38 skipped, 0 failed, coverage 96%** (9ddaa44:
 802 passed, 124 skipped). The 38: 18 Rossmann (Kaggle files), 10 coffee reference-metrics comparisons, 6 coffee
@@ -59,6 +61,10 @@ The new `test-foundation` CI job could not be run here: it runs on GitHub once t
   `engine.py`): the parity script again gives 126/126 and 42/42 identical points. Sandwich dev at 0.15.1 with the
   calendar off has `rows.parquet` and `quality.json` byte-identical to 0.15.0's. Only the new point fields, the
   version and the engine key differ (`0.15.1-a99a0923-b31a2813`).
+- Commit 13 (A1): parity script again 126/126 and 42/42 points identical; no forecast number changes (only a branch
+  whose check crashes is affected, and none does on this data). One existing test (`test_forecast_cold_start.py`)
+  patched `engine.check_branch`, a name the engine no longer imports; it now patches `data_checks.check_branch`,
+  which `safe_check_branch` calls, with the same assertion.
 - Leakage (Part 2): the flags are not model inputs. A config announcement counts only from its `announced_at`
   (test: an origin the day before keeps Umm al-Qura), as the bundled table always did.
 - Outputs that change on purpose:
@@ -114,7 +120,7 @@ No security finding remained:
 | Live accuracy on a real tenant: none yet; demo labels stay on | Mohamed (a real tenant's data) |
 
 Not blockers, open for scheduling:
-- A1: a `check_branch` error fails the whole tenant (audit §2).
+- ~~A1: a `check_branch` error fails the whole tenant (audit §2).~~ Fixed in commit 13 (26 Dec).
 - The assistant issues found while auditing, all on `feat/assistant-agents`:
   - a .NET error body reaches the model;
   - page context goes to the prompt unchecked;

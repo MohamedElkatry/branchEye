@@ -130,7 +130,7 @@ def test_engine_serves_the_cold_start_when_the_gate_passes(snapshot, monkeypatch
         c = real(frame, window_end, meta)
         return data_checks.BranchCheck("short_history", c.checks, c.day_class, ["young"], c.warnings)
 
-    monkeypatch.setattr("engines.forecast.engine.check_branch", young)
+    monkeypatch.setattr(data_checks, "check_branch", young)  # safe_check_branch (A1) calls it from there
     result = ForecastEngine().run(RunContext(run_id="run_cs2", snapshot=snapshot, outputs={})).result
     assert result is not None
     served = {b["branch_id"]: b["model"] for b in result["branches"]}

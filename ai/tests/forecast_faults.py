@@ -8,6 +8,8 @@ spawned worker inherits:
     BE_TEST_KILL_BRANCH     a branch id whose worker process dies (os._exit) while forecasting it; in the test
                             process itself (BE_TEST_PARENT_PID) the branch forecasts normally
     BE_TEST_BREAK_WORKERS   "1": a worker's start-up fails (the engine cannot be built), in workers only
+    BE_TEST_FAIL_CHECKS     comma-separated branch ids whose data check (data_checks.check_branch) raises, in any
+                            process: each branch's frame carries its id (frame.attrs), since the check is not told it
 """
 
 from __future__ import annotations
@@ -15,8 +17,32 @@ from __future__ import annotations
 import os
 from typing import Any
 
+import pandas as pd
+
+from engines.forecast import data_checks
+from engines.forecast import engine as forecast_engine
 from engines.forecast.engine import ForecastEngine
 from engines.forecast.pooled import PooledLightGBM
+
+_branch_frame, _check_branch = data_checks.branch_frame, data_checks.check_branch
+
+
+def _stamped_frame(daily: Any, sales: Any, branch_id: str, *args: Any, **kwargs: Any) -> pd.DataFrame:
+    frame = _branch_frame(daily, sales, branch_id, *args, **kwargs)
+    frame.attrs["branch_id"] = branch_id
+    return frame
+
+
+def _faulty_check(frame: pd.DataFrame, *args: Any, **kwargs: Any) -> Any:
+    if frame.attrs.get("branch_id") in os.environ.get("BE_TEST_FAIL_CHECKS", "").split(","):
+        raise ValueError(f"injected data-check failure in {frame.attrs['branch_id']}")
+    return _check_branch(frame, *args, **kwargs)
+
+
+# installed on import, here and in every spawned worker (they import this module to rebuild FaultEngine); a no-op
+# unless BE_TEST_FAIL_CHECKS names a branch. The engine builds frames through its own reference to branch_frame.
+setattr(forecast_engine, "branch_frame", _stamped_frame)  # noqa: B010 (the module's own name, replaced)
+setattr(data_checks, "check_branch", _faulty_check)  # noqa: B010
 
 
 def _in_worker() -> bool:

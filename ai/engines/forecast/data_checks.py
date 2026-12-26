@@ -456,6 +456,24 @@ def open_days_after(day: date, until: date, meta: BranchMeta, as_of: date | None
     return sum(1 for d in span if not meta.is_declared_closed(d.date(), as_of))
 
 
+CHECK_FAILED = "forecast failed: data check failed"  # starts with engine.FAILED: counted as a failed branch
+
+
+def safe_check_branch(frame: pd.DataFrame, cutoff: date, meta: BranchMeta | None = None) -> BranchCheck:
+    """check_branch, where an unexpected error in one branch's own check excludes that branch with the reason, and
+    the run goes on with the others (launch audit A1: the check ran before safe_forecast_branch's isolation, and
+    again inside its handler, so one malformed branch failed the tenant). Serial and parallel alike."""
+    try:
+        return check_branch(frame, cutoff, meta)
+    except Exception as exc:  # noqa: BLE001 (reported on the branch; every branch failing still fails the engine)
+        return BranchCheck(
+            status="excluded",
+            checks=ForecastDataChecks(quality_status="excluded"),
+            day_class=pd.Series(dtype=object),
+            reasons=[f"{CHECK_FAILED}: {type(exc).__name__}: {exc}"],
+        )
+
+
 def trained_cutoff(day_class: pd.Series, fallback: date) -> date:
     """The last day a model learns from: the last usable or declared-closed day. Days after it (not arrived yet,
     partial, unusable) are forecast, never filled in from earlier weeks. `fallback` when no day is known."""
