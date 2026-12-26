@@ -43,7 +43,11 @@ def _builder_result(tenant: str, signals: list[Signal]) -> dict:
     snapshot = SimpleNamespace(
         tenant_id=tenant, snapshot_id=f"snap-{tenant}", window=(date(2026, 3, 1), date(2026, 3, 31)), tables={}
     )
-    ctx = SimpleNamespace(run_id=f"run-{tenant}", snapshot=snapshot, signal_store=_Store(signals))
+    # C-055: the builder uses only signals of THIS snapshot written by an engine that completed in this run
+    here = [s.model_copy(update={"input_snapshot_id": snapshot.snapshot_id}) for s in signals]
+    ctx = SimpleNamespace(
+        run_id=f"run-{tenant}", snapshot=snapshot, signal_store=_Store(here), upstream=lambda engine: object()
+    )
     out = InsightBuilder().run(ctx)  # type: ignore[arg-type]
     assert out.result is not None
     return out.result
