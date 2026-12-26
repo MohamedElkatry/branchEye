@@ -24,7 +24,7 @@ BRANCHES = ["fdx:JED-02", "fdx:RUH-01", "sq:DXB-07"]
 
 @pytest.fixture(scope="module")
 def snap() -> Snapshot:
-    tables = multi_pos.load_tables(16 * 7)
+    tables = dict(multi_pos.load_tables(16 * 7))  # a copy: load_tables is cached and shared by other test modules
     tables.pop("alert-thresholds")
     caps = Capabilities(**multi_pos.capabilities(16 * 7))
     return Snapshot(snapshot_id="s", capabilities=caps, tables=tables, quality=run_quality(tables, caps))
