@@ -640,3 +640,10 @@ With fewer labour days the status is `no_labour_data` and there is no staff numb
 `reconciliation` (additive). A day within `grace_days` (2, setting `BE_RECON_GRACE_DAYS`) of the snapshot's last day whose ERP figure
 differs or is missing is `pending`: no hypotheses, not an open discrepancy, not counted in `days_compared`. `ReconScope.pending_days`.
 **.NET/UI:** show "not posted yet" for `pending`; do not alert on it.
+
+## C-063 (no contract change): one calendar function for the engines (26 Dec 2026, branch `fix/engines-blockers`, not merged)
+
+`data/occasions.calendar_for` is the only place the engines build the calendar (Saudi moon-sighting overrides for Saudi Arabia only);
+occasions and anomaly read it, so the occasion plans, the anomaly calendar days and the alerts built on them agree on Ramadan and Eid.
+After the forecast branch's configurable overrides (C-028) merge, change which overrides apply in that one function. The forecast
+package's own `calendar_features` is forecast-owned and is not changed here.

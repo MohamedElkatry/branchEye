@@ -38,6 +38,7 @@ import pandas as pd
 from contracts.common import Period, Scope
 from contracts.signals import Signal
 from data import calendar as cal
+from data.occasions import calendar_for
 from engines.base import Engine, EngineOutput, RunContext
 from engines.forecast.calendar_features import EID_GROUPS
 from engines.forecast.closures import branch_meta
@@ -87,7 +88,7 @@ def calendar_info(
     Saudi Arabia and Hijri countries; Saudi moon-sighting overrides apply to Saudi branches only."""
     if country not in HIJRI:  # Saudi Arabia is one of them
         return set(), set()
-    c = cal.build_calendar(start, end, country, as_of=as_of, overrides=cal.OVERRIDES if country == "SA" else None)
+    c = calendar_for(start, end, country, as_of)
     skip = pd.Series(False, index=c.index)
     if country == "SA":
         skip |= c["founding_day"].astype(bool) | c["national_day"].astype(bool)

@@ -50,6 +50,18 @@ class Span:
         return (self.end - self.start).days + 1
 
 
+def calendar_for(
+    start: date, end: date, country: str | None, as_of: date, payday_day: int | None = None
+) -> pd.DataFrame:
+    """THE calendar the engines read (C-063): the Calendar Context Service's table for `country` from `start` to
+    `end`, as known at `as_of`, with the Saudi moon-sighting overrides for Saudi Arabia only. Occasions and anomaly
+    read it here, so no two screens can disagree on the day of Eid; a change to which overrides apply is made once,
+    here. `payday_day` only when the caller knows it (the service's default otherwise)."""
+    overrides = cal.OVERRIDES if country == "SA" else None
+    extra = {} if payday_day is None else {"payday_day": payday_day}
+    return cal.build_calendar(start, end, country, as_of=as_of, overrides=overrides, **extra)
+
+
 def occasion_frame(
     start: date, end: date, country: str | None, as_of: date, payday_day: int | None = None
 ) -> pd.DataFrame:
@@ -58,8 +70,7 @@ def occasion_frame(
     National Day, school holiday) is always confirmed. A country the calendar has no occasions for keeps the weekend
     and payday flags with every occasion column False."""
     hijri = country in cal.HIJRI_HOLIDAY_COUNTRIES
-    overrides = cal.OVERRIDES if country == "SA" else None
-    c = cal.build_calendar(start, end, country, as_of=as_of, overrides=overrides, payday_day=payday_day or 1)
+    c = calendar_for(start, end, country, as_of, payday_day or 1)
     eid = {k: c[f"{k}_day"].isin(list(EID_DAYS)).fillna(False).astype(bool) for k in ("eid_fitr", "eid_adha")}
     saudi = country == "SA"
     out = pd.DataFrame(index=c.index)
