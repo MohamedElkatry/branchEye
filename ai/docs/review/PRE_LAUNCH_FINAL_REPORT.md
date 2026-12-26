@@ -34,7 +34,7 @@ publishing, Insights use only this run's signals; a row for every branch on the 
 class below 80% cost coverage or for an item with fewer than 14 selling days; no staffing suggestion on fewer than 14 labour days;
 POS vs ERP grace days (`pending`); one calendar function for occasions and anomaly; no sales signal for a branch under 10 orders
 a day; action-plan baseline value and period; one rounding function; false-discovery control on price elasticity;
-`plan(only=)` includes optional inputs; menu cost basis labelled (recipe or today's master cost). 21 commits, one per item.
+`plan(only=)` includes optional inputs; menu cost basis labelled (recipe or today's master cost). 25 commits since `2e68019`, one per item plus formatting, type and test follow-ups.
 
 **Assistant (`feat/assistant-agents-rebased-2`).** The 26 commits of the earlier rebase replayed on `a447d19` (one real conflict,
 `app/main.py` imports; the changelog files conflicted by appending, both sides kept), the resume note of 26 Dec, and two follow-ups:
