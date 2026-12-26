@@ -20,7 +20,7 @@ snapshot's end, for Saudi branches only. A calendar that cannot be built is a wa
 forecast's calendar features are a separate switch and stay off.
 Consecutive flagged days in the same direction are one event, so one signal: its period is the run of days, observed
 and expected are their totals. Only events ending in the last LOOKBACK_DAYS of the snapshot are reported.
-Signals only: the `alerts` result shape is not in the .NET contract yet, so nothing is published from here.
+Signals only: the alerts engine (engines/alerts) turns them into published alerts (C-040).
 """
 
 from __future__ import annotations
@@ -39,6 +39,7 @@ from contracts import failures
 from contracts.common import Period, Scope
 from contracts.signals import Signal
 from data import calendar as cal
+from data.occasions import calendar_for
 from engines.base import Engine, EngineOutput, RunContext
 from engines.forecast.calendar_features import EID_GROUPS
 from engines.forecast.closures import branch_meta
@@ -48,6 +49,7 @@ SAME_WEEKDAYS = 8
 MIN_SAME_WEEKDAYS = 4
 SCALE_DAYS = 56
 MIN_HISTORY_DAYS = 28
+MIN_DAILY_ORDERS = 10  # a branch below this many orders on a median trading day is too small for a sales alert (P2-1)
 Z_FLAG = 3.5
 Z_HIGH = 5.0
 LOOKBACK_DAYS = 91
@@ -108,7 +110,7 @@ def calendar_info(
     Saudi Arabia and Hijri countries; Saudi moon-sighting overrides apply to Saudi branches only."""
     if country not in HIJRI:  # Saudi Arabia is one of them
         return set(), set()
-    c = cal.build_calendar(start, end, country, as_of=as_of, overrides=cal.OVERRIDES if country == "SA" else None)
+    c = calendar_for(start, end, country, as_of)
     skip = pd.Series(False, index=c.index)
     if country == "SA":
         skip |= c["founding_day"].astype(bool) | c["national_day"].astype(bool)
@@ -117,6 +119,24 @@ def calendar_info(
     skip |= (c["ramadan_day"] == 1).fillna(False).astype(bool)
     ramadan = c["ramadan_day"].notna()
     return set(c.index[skip.to_numpy()]), set(c.index[ramadan.to_numpy()])
+
+
+def country_calendar(
+    cache: dict[str | None, tuple[set[pd.Timestamp], set[pd.Timestamp]]],
+    warnings: list[str],
+    who: str,
+    span: tuple[date, date],
+    country: str | None,
+) -> tuple[set[pd.Timestamp], set[pd.Timestamp]]:
+    """calendar_info over `span` (as known at its end), once per country per run; a broken calendar table is a
+    warning and an empty calendar, never a stopped engine."""
+    if country not in cache:
+        try:
+            cache[country] = calendar_info(span[0], span[1], country, span[1])
+        except Exception as exc:  # noqa: BLE001
+            warnings.append(f"{who}: no calendar for {country} ({type(exc).__name__})")
+            cache[country] = (set(), set())
+    return cache[country]
 
 
 def with_holidays(days: set[pd.Timestamp], holidays: Iterable[date]) -> set[pd.Timestamp]:
@@ -191,6 +211,15 @@ def score_branch(
     )
 
 
+def low_volume(daily: pd.DataFrame) -> bool:
+    """True when the branch's median trading day has fewer than MIN_DAILY_ORDERS orders: a day of 3 orders against 5 is
+    noise, not news, so the branch gets no sales signal (the alerts say `insufficient_data`, never "all clear")."""
+    if "orders" not in daily:
+        return False  # no order counts to judge by: the other gates apply
+    trading = daily[~daily["is_missing_day"].fillna(True).astype(bool)]
+    return bool(len(trading)) and float(trading["orders"].median()) < MIN_DAILY_ORDERS
+
+
 def events(scored: pd.DataFrame, since: pd.Timestamp) -> list[pd.DataFrame]:
     """Runs of consecutive flagged days with the same direction, ending on or after `since`."""
     flag = scored[(scored["z"].abs() >= Z_FLAG) & scored["final"]]
@@ -204,10 +233,10 @@ def events(scored: pd.DataFrame, since: pd.Timestamp) -> list[pd.DataFrame]:
 class AnomalyEngine(Engine):
     name = "anomaly"
     version = "0.1.1"  # 0.1.1: the served forecast is chosen by training cutoff, not by read order
-    depends_on = ("metrics",)
-    optional_deps = ("forecast",)
+    depends_on = ()  # C-055: no engine reads the metrics output (every engine reads the shared marts), so a failed
+    # metrics run must not skip it; `metrics` stays an ordering dependency
+    optional_deps = ("metrics", "forecast")
     requires = ("sales",)
-    result_kind = "alerts"
 
     def run(self, ctx: RunContext) -> EngineOutput:
         if not ENABLED:
@@ -251,6 +280,11 @@ class AnomalyEngine(Engine):
                     warnings.append(f"anomaly: no calendar for {country} ({text}); calendar "
                                     "days are scored like other days")  # fmt: skip
                     by_country[country] = (set(), set())
+            if low_volume(g):
+                warnings.append(
+                    f"anomaly: {branch} has under {MIN_DAILY_ORDERS} orders on a median day; no sales signal"
+                )
+                continue
             skip, ramadan = by_country[country]
             calendar = with_holidays(skip, meta.holidays if meta is not None else ())
             scored = score_branch(g, closed, served.get(branch, {}), calendar=calendar, ramadan=ramadan)

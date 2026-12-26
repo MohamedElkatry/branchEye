@@ -22,6 +22,8 @@ Rules for every dataset: IDs are **strings**; dates `YYYY-MM-DD` in the branch's
 | `stock-counts` | StockCount | `inventory` |
 | `waste` | WasteRecord | `waste` |
 | `bom` | BomLine | `bom` |
+| `erp-daily-sales` | ErpDailySales | `erp_sales` |
+| `alert-thresholds` | AlertThreshold | `alert_thresholds` |
 
 ### `branches` → Branch
 
@@ -189,6 +191,28 @@ An inventory item: an ingredient for F&B, a SKU for retail, a consumable for a s
 | `qty_per_unit` | decimal | yes |  |
 | `unit` | string | yes |  |
 
+### `erp-daily-sales` → ErpDailySales
+C-049 (proposed): GET /ai/data/erp-daily-sales, one row per branch and business day: the ERP ledger's net sales
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `branch_id` | string | yes |  |
+| `business_date` | date (YYYY-MM-DD) | yes |  |
+| `net_sales` | decimal | yes |  |
+| `orders` | int \| null | no | default `null` |
+| `source` | string \| null | no | default `null` |
+
+### `alert-thresholds` → AlertThreshold
+C-040 (proposed): GET /ai/data/alert-thresholds, one row per alert type, tenant-wide (branch_id null) or for
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `alert_type` | string | yes |  |
+| `branch_id` | string \| null | no | default `null` |
+| `threshold` | decimal | yes |  |
+| `enabled` | bool | no | default `true` |
+| `updated_at` | datetime (ISO 8601, UTC) \| null | no | default `null` |
+
 ## 2. Capabilities `GET /ai/data/capabilities`
 
 | Field | Type | Required | Notes |
@@ -198,7 +222,7 @@ An inventory item: an ingredient for F&B, a SKU for retail, a consumable for a s
 | `currency` | string | no | default `"USD"` |
 | `reporting_currency` | string \| null | no | default `null` |
 | `timezone` | string | no | default `"UTC"` |
-| `available` | list[`sales` \| `orders` \| `expenses` \| `labour_hours` \| `inventory` \| `suppliers` \| `purchases` \| `waste` \| `bom` \| `budgets` \| `returns` \| `batches` \| `appointments`] | yes |  |
+| `available` | list[`sales` \| `orders` \| `expenses` \| `labour_hours` \| `inventory` \| `suppliers` \| `purchases` \| `waste` \| `bom` \| `budgets` \| `returns` \| `batches` \| `appointments` \| `erp_sales` \| `alert_thresholds`] | yes |  |
 | `sources` | list[DataSource] | no | default `[]` |
 | `labour_account_codes` | list[string] | no | default `[]` |
 | `vocabulary` | object | no | default `{}` |
@@ -213,7 +237,7 @@ An inventory item: an ingredient for F&B, a SKU for retail, a consumable for a s
 | `vendor` | string \| null | no | default `null` |
 | `name` | string \| null | no | default `null` |
 | `branch_ids` | list[string] | yes |  |
-| `capabilities` | list[`sales` \| `orders` \| `expenses` \| `labour_hours` \| `inventory` \| `suppliers` \| `purchases` \| `waste` \| `bom` \| `budgets` \| `returns` \| `batches` \| `appointments`] | yes |  |
+| `capabilities` | list[`sales` \| `orders` \| `expenses` \| `labour_hours` \| `inventory` \| `suppliers` \| `purchases` \| `waste` \| `bom` \| `budgets` \| `returns` \| `batches` \| `appointments` \| `erp_sales` \| `alert_thresholds`] | yes |  |
 | `last_synced_at` | datetime (ISO 8601, UTC) \| null | no | default `null` |
 | `data_until` | date (YYYY-MM-DD) \| null | no | default `null` |
 
@@ -234,6 +258,12 @@ Every result carries an `EngineRun` so any number can be traced to its data and 
 | `status` | string, open set: `completed` \| `skipped` \| `failed` | no | default `"completed"` |
 | `warnings` | list[string] | no | default `[]` |
 | `created_at` | datetime (ISO 8601, UTC) | no |  |
+| `data_as_of` | date (YYYY-MM-DD) \| null | no | default `null` |
+| `contract_version` | string \| null | no | default `null` |
+| `result_version` | int \| null | no | default `null` |
+| `input_result_ids` | list[string] | no | default `[]` |
+| `inputs` | list[InputRef] | no | default `[]` |
+| `coverage` | RunCoverage \| null | no | default `null` |
 
 ### MetricsResult
 

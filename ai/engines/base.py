@@ -81,6 +81,8 @@ class RunContext:
     outputs: dict[str, EngineOutput]
     signal_store: SignalStore | None = None
     results_reader: ResultsReader | None = None  # earlier published results (the .NET client), or None
+    unpublished: set[str] = field(default_factory=set)  # engines whose result .NET did not receive this run
+    rejected: dict[str, str] = field(default_factory=dict)  # engine -> why its output was refused (C-055)
 
     @cached_property
     def marts(self) -> Marts:
@@ -90,8 +92,27 @@ class RunContext:
         return Marts(self.snapshot)
 
     def upstream(self, engine_name: str) -> EngineOutput | None:
+        """A completed engine's output, or None. An output built from another snapshot or another data day than this
+        run's is refused too (`rejected` says why): results of different snapshots or periods are never combined."""
         out = self.outputs.get(engine_name)
-        return out if out and out.status == "completed" else None
+        if not out or out.status != "completed":
+            return None
+        why = self._foreign(out)
+        if why is not None:
+            self.rejected[engine_name] = why
+            return None
+        return out
+
+    def _foreign(self, out: EngineOutput) -> str | None:
+        run = out.result.get("run") if isinstance(out.result, dict) else None
+        if not isinstance(run, dict):
+            return None
+        if run.get("input_snapshot_id") not in (None, self.snapshot.snapshot_id):
+            return "other_snapshot"
+        as_of = run.get("data_as_of")
+        if as_of is not None and str(as_of) != str(self.snapshot.window[1]):
+            return "other_period"
+        return None
 
 
 class Engine(ABC):

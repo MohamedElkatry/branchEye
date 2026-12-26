@@ -175,6 +175,8 @@ Capability = Literal[
     "returns",
     "batches",
     "appointments",  # future modules
+    "erp_sales",  # C-049: the ERP's daily sales per branch, for the POS vs ERP comparison
+    "alert_thresholds",  # C-040: the tenant's alert thresholds (a setting, not a POS source)
 ]
 
 
@@ -215,6 +217,30 @@ class Capabilities(Contract):
     data_origin: str | None = None  # "production" | "demo" | "synthetic" (contract request); None = unknown
 
 
+class ErpDailySales(Contract):
+    """C-049 (proposed): GET /ai/data/erp-daily-sales, one row per branch and business day: the ERP ledger's net sales
+    (the same definition as the POS's net sales: after discounts, before tax). Read only when capabilities list
+    `erp_sales`; without it the POS vs ERP comparison does not run."""
+
+    branch_id: str
+    business_date: date
+    net_sales: float
+    orders: int | None = None
+    source: str | None = None  # the ERP's name, for the screen's label
+
+
+class AlertThreshold(Contract):
+    """C-040 (proposed): GET /ai/data/alert-thresholds, one row per alert type, tenant-wide (branch_id null) or for
+    one branch (overrides the tenant row). Read only when capabilities list `alert_thresholds`; else the AI uses its
+    documented defaults and every alert says `threshold_source: default`."""
+
+    alert_type: str  # open set: sales_drop, sales_spike, product_decline, food_cost_pct_high, waste_pct_high
+    branch_id: str | None = None  # None = every branch of the tenant
+    threshold: float  # in the alert's unit: % vs expected for sales and products (signed), % of net sales for costs
+    enabled: bool = True  # False switches the alert type off (for the branch, or the tenant)
+    updated_at: datetime | None = None
+
+
 # Which endpoint serves which contract. Used by the client and the mock, so they never drift.
 DATASETS: dict[str, type[Contract]] = {
     "branches": Branch,
@@ -230,6 +256,8 @@ DATASETS: dict[str, type[Contract]] = {
     "stock-counts": StockCount,
     "waste": WasteRecord,
     "bom": BomLine,
+    "erp-daily-sales": ErpDailySales,  # C-049, proposed
+    "alert-thresholds": AlertThreshold,  # C-040, proposed
 }
 
 

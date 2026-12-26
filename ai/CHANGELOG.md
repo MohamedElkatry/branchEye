@@ -87,6 +87,59 @@ The rest of the launch fix list, one commit each; contract changes in `docs/dotn
   "All three failed before the fix": true, but only the parallel test failed for the defect; the serial and
   every-branch tests failed for test-side reasons. See `PRE_LAUNCH_2_REPORT.md`, row 13 correction.)*
 
+## Engines for launch, unreleased (branch `feat/engines-launch`, from `fix/pre-launch-hardening` 9ddaa44; not merged)
+
+Review report: `docs/review/ENGINES_REPORT.md`; screen field map: `docs/handoff/ENGINES_SCREENS.md`. Forecast numbers are unchanged by this branch.
+
+- **Alerts engine (`engines/alerts`, C-040, on: `BE_ALERTS=0` switches it off).** Publishes one `AlertsResult` per run
+  to `POST /ai/results/alerts`: sales drop / spike (from the anomaly engine's unusual days), product decline (product
+  performance), food cost % and waste % over the last 7 final days, forecast drift (live accuracy, when on). Each
+  alert has type, severity, notify (bell), branch, value, threshold, period, a one-line reason key, an estimated
+  impact in the reporting currency only where it can be counted (`impact_basis`, labelled estimate) and provenance.
+  Thresholds come from the tenant (`GET /ai/data/alert-thresholds`, proposed, read only when capabilities list
+  `alert_thresholds`), else documented defaults (`threshold_source: default`). The anomaly engine no longer claims
+  the `alerts` result kind (it never published one). Each alert also carries `category`, `title_key`,
+  `calendar_context` (`ramadan` / `holiday`) and `provenance.data_sources`; the result lists `types_evaluated`.
+- **Forecast screen (`engines/forecast_screen`, C-041, on: `BE_FORECAST_SCREEN=0` switches it off).** Publishes one
+  `ForecastScreenResult` per run from the served forecast only: per branch and for the network, the first forecast
+  day's sales and orders, vs weekly average, next 7 days vs prior 7, the 14-day table with day status and tags (peak,
+  quiet, weekend, payday, declared closed, suspected closure), Planning Notes as i18n keys, and the error card from
+  the engine's live accuracy (WAPE 1-7 days; `collecting` below 28 scored days, `off` when live accuracy is off),
+  never the design's placeholder. No Ramadan or Eid notes or tags (launch scope).
+- **Engines 7 to 12 (C-046 to C-051), each on unless its `BE_*=0` switch is set.** Occasion plans (Ramadan, Eid and the
+  Saudi calendar, expected vs confirmed, from the calendar for any year), peak hours with a staffing suggestion,
+  supplier price comparison (replaces the planned stub), POS vs ERP daily differences with hypotheses (needs the new
+  `erp-daily-sales` data contract and `erp_sales` capability), price elasticity with Expected Impact only where the
+  data supports it, and the strategic assessment built from delivered results. Details and the .NET list:
+  docs/dotnet/CONTRACTS_CHANGELOG.md.
+- **Weekly summary (`engines/weekly_summary`, C-045, on: `BE_WEEKLY_SUMMARY=0` switches it off).** A few lines per
+  branch and for the tenant, built only from the result documents this run delivered to .NET (new
+  `RunContext.unpublished`, set by the orchestrator when a publish fails). No number of its own; a missing source
+  leaves its line out.
+- **Menu engineering (`engines/menu_engineering`, C-044, on: `BE_MENU_ENGINEERING=0` switches it off).** Per branch and
+  for the network over the last 28 final days: each item's units, price, unit cost, margin and Kasavana & Smith class
+  (star, plowhorse, puzzle, dog), plus the KPI-card figures. An unknown cost gives no class. The "plowhorse" name waits
+  on Mohamed (the design says Workhorse).
+- **Action plans (`engines/action_plans`, C-043, on: `BE_ACTION_PLANS=0` switches it off).** One draft plan per
+  current alert: an action per root-cause driver and one for the alert itself, each with a check (metric, target,
+  the day from which to judge). Deterministic texts, English and Arabic; nothing is executed or sent.
+- **Ramadan, Eid and Saudi events on the forecast screen (C-041 addendum).** `data/occasions.py` turns the calendar
+  tables into dated spans (Ramadan, the last ten nights, Eid al-Fitr and al-Adha, Arafah, Founding and National Day,
+  school holidays) for any year, `expected` until the start is announced and `confirmed` after (Saudi branches).
+  The screen tags those days and adds a planning note per span. No date is written in code.
+- **Root cause (`engines/root_cause`, C-042, on: `BE_ROOT_CAUSE=0` switches it off).** Publishes one
+  `RootCausesResult` per run: for each current alert the most likely drivers, always labelled a hypothesis to verify,
+  each with the numbers behind it (value, baseline, period, source), a share of the change where it splits additively
+  (orders vs order value; food cost mix vs rate) and a confidence. A level that did not change is said to be standing,
+  not given an invented cause; a period with Ramadan or Eid days says the season first. Data only up to the alert's
+  last day.
+- **Product performance:** `product_decline` details gain `ramadan_shift` (the two 28-day windows differ by 25% or
+  more in Ramadan days: the decline may be the season), `net_sales_now`, `net_sales_before`, `qty_before`.
+- **Quality gate:** a tenant setting dataset (`alert-thresholds`) is read into its contract's types and checked, but
+  never blocks the engines. Sales drops / spikes are current alerts only when they end in the branch's last 7 final
+  days (code review: the first run would otherwise ring the bell for 13 weeks of history).
+- `agent/` is untouched: the `get_alerts` tool's severity enum change is a handoff (`docs/handoff/ASSISTANT_ENGINES.md`).
+
 ## Engine 0.15.0, unreleased (branch `fix/pre-launch-hardening`, from `ai/main` b14d8d3; pull request for review, not merged)
 
 **What changes in the output, against 0.14.0** (defaults unchanged: foundation + bias on, weekday intervals on,

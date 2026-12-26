@@ -275,8 +275,18 @@ and the assistant, service token for internal use).
 | `metrics` | Metrics engine | **Not shown on dashboards.** Engine working numbers only (baselines, deltas, mixes). Official KPIs come from you (§3.5). Open question: remove it, or rename to `engine-features` (`METRIC_OWNERSHIP.md` §7). |
 | `forecasts` | Forecast engine | Forecast screen, labour and inventory screens (one result per `target`, C-002) |
 | `forecast-accuracy` | Forecast engine (C-005) | Forecast screen: accuracy to date, drift alerts |
-| `alerts` | Anomaly engine | Alerts list |
-| `root-causes` | Root cause engine | "Why" panels |
+| `forecast-screen` | Forecast screen engine (`ForecastScreenResult`, C-041) | Forecast screen: cards, 14-day table, Planning Notes, error card |
+| `alerts` | Alerts engine (`AlertsResult`, C-040) | Overview, Alerts list, Alert details, notification bell |
+| `root-causes` | Root cause engine (`RootCausesResult`, C-042) | Alert details: AI Root-Cause Analysis (hypotheses with evidence) |
+| `action-plans` | Action plan engine (`ActionPlansResult`, C-043) | Alert details: Recommended Action Plan (drafts with checks) |
+| `menu-engineering` | Menu engineering engine (`MenuEngineeringResult`, C-044) | Menu Engineering: KPI cards, matrix, item table |
+| `weekly-summaries` | Weekly summary engine (`WeeklySummaryResult`, C-045) | Weekly digest per branch and tenant (email, push, Overview) |
+| `occasion-plans` | Occasion plan engine (C-046) | Ramadan, Eid and Saudi occasion planning notes per branch |
+| `peak-hours` | Peak hours engine (C-047) | Peak Hours: KPIs, heatmap, hourly bars, branch comparison, staffing suggestion |
+| `supplier-prices` | Supplier price engine (C-048) | Suppliers & Prices: same item across suppliers and over time |
+| `reconciliation` | Reconciliation engine (C-049, needs `erp-daily-sales`) | Reconciliation: POS vs ERP per day with probable causes |
+| `price-elasticity` | Price elasticity engine (C-050) | Insights Expected Impact, Menu Engineering price suggestions |
+| `strategic-assessments` | Strategic assessment engine (C-051) | AI Strategic Assessment per branch |
 | `products` | Product performance | Menu / product matrix |
 | `inventory` | Inventory engine | Stock, reorder suggestions |
 | `waste` | Inventory / anomaly | Waste screen |

@@ -412,3 +412,460 @@ Examples:
 
 **.NET:** nothing to build. Show `reasons` and engine `warnings` only to operators or tenant admins, never in a chat
 answer. If you match on the old texts, match on the code: the list can only grow, and a code keeps its meaning.
+
+
+---
+
+## C-040 (proposed): alerts result and tenant alert thresholds (23 Dec 2026, branch `feat/engines-launch`, not merged)
+
+IDs C-040 to C-059 are reserved for the engines branch (the forecast branch uses C-015 to C-022, C-021 is the
+Chronos-3 shadow storage, the assistant C-030 to C-039). **Pending .NET confirmation.** Fills the Overview counts, the Alerts list, Alert details and the notification bell.
+
+### 1. `POST /ai/results/alerts`: `AlertsResult` (`contract_version` `alerts.v1`), built and on
+One document per run: `run` (envelope), `currency` (of every impact), `as_of`, `items` (`Alert`), `summary` (`total`,
+`notify`, counts `by_severity`, `by_type`, `by_branch`), `types_evaluated`, `impact_label` (`estimate`),
+`data_origin`. Each `Alert`:
+
+| Field | Meaning |
+|---|---|
+| `alert_id` | deterministic: **upsert by id**. Type, branch, product, metric, and for sales drops/spikes the event's first day. Types read over a sliding window (product decline, food cost, waste, forecast drift) keep **one id while the condition lasts**, so the bell rings once; if an id you closed comes back, it is the same condition again: reopen it |
+| `type` | open set: `sales_drop`, `sales_spike`, `product_decline`, `food_cost_pct_high`, `waste_pct_high`, `forecast_drift` |
+| `category` | the screen's type filter, open set: `sales`, `products`, `food_cost`, `waste`, `forecast` |
+| `severity`, `notify` | `medium` \| `high` (open set); show `high` as "Critical" and `medium` as "Warning" (label keys `alert.severity.<code>`); `notify` is true for `high`: put it on the bell |
+| `title_key` | short title (`alert.title.<type>`) |
+| `branch_id`, `product_id` | ids; show names (C-014) |
+| `metric`, `value`, `threshold`, `comparison`, `unit` | the alert fires when `value` is `above`/`below` `threshold`. `pct`: % vs expected (sales, products) or % of net sales (costs); `ratio`: forecast accuracy |
+| `observed`, `expected` | the underlying amounts when there are any (money for sales, units for products) |
+| `period` | the days the alert is about. A sales drop / spike is a current alert only when it ends in the branch's last 7 final days: older events stay history |
+| `reason_key` + `params` | the one-line reason (`alert.reason.<type>`, texts in `ai/connect/i18n.py`); `product_decline_ramadan` when a product's last window is Ramadan and the earlier one is not (kept medium, off the bell) |
+| `calendar_context` | `ramadan` or `holiday` (an Eid or public holiday) when the period holds such days, else null; show it next to the period |
+| `impact_estimate`, `impact_basis` | money in `currency`, **always an estimate**, only where it can be counted: `lost_sales_vs_expected`, `extra_sales_vs_expected`, `lost_sales_units_x_price`, `cost_above_threshold`; `null` otherwise (forecast drift). Show it labelled "estimate" |
+| `provenance` | `engine`, `engine_version`, `input_snapshot_id`, `signal_ids`, `threshold_source` (`tenant` \| `default` \| `engine`), `metric_source` (`ai_working`), `basis`, `data_sources` (the branch's source names: the screen's "Data Source") |
+
+The list is the tenant's **current** alerts: replace the stored alerts **of the types in `types_evaluated`** (a type
+whose source engine failed is left out, so its previous alerts stay), keep older runs for history.
+**Branch scope (security):** the document is tenant-wide. `GET /ai/results/alerts` with a user token must return
+only `items` of the caller's branches and **recompute `summary`** from those items (`by_branch` names other
+branches otherwise). `run.warnings` never name a branch or quote a setting row. The mock does not scope by user
+(as for C-006), but `?branch_id=` returns **every** alerts document trimmed to that branch's items (possibly none,
+so a newer run where the branch has no alert is never hidden behind an older one) and recomputes `summary`.
+Values are AI working numbers, never the official KPIs (METRIC_OWNERSHIP.md); when `/ai/data/metrics` exists the
+cost alerts switch to the official figures.
+
+### 2. `GET /ai/data/alert-thresholds` (new dataset, capability `alert_thresholds`), consumer built
+One row per alert type, tenant-wide or per branch: `alert_type`, `branch_id` (null = every branch; a branch row
+overrides the tenant row), `threshold` (in the alert's unit, signed: `-15` = 15% below expected), `enabled` (false
+switches the type off), `updated_at`. The AI reads it only when capabilities list `alert_thresholds`; until then it
+uses these defaults and says so (`threshold_source: default`, a run warning). The sign matters: drops are negative,
+spikes positive, cost shares above 0 and at most 100. A row with an unknown type, an empty or non-numeric threshold
+or the wrong sign is left out with a run warning and the default applies; this dataset is a setting, so its errors
+never block the other engines (the AI reads it into the contract's types: a value of the wrong type becomes
+empty and is left out, and a left-out optional `branch_id` means tenant-wide):
+
+| `alert_type` | default | comparison |
+|---|---|---|
+| `sales_drop` | -15 (% vs expected) | below |
+| `sales_spike` | +25 | above |
+| `product_decline` | -30 (% vs earlier rate) | below |
+| `food_cost_pct_high` | 35 (% of net sales) | above |
+| `waste_pct_high` | 5 (% of net sales) | above |
+
+The engines that emit the signals keep their own statistical bar (robust z ≥ 3.5 for unusual days, the product
+rule's -30% and 15 points worse than the branch): a tenant threshold looser than that bar has no effect.
+**.NET must:** add the endpoint and the settings screen that writes it; accept and store `alerts`; serve the bell
+from `notify`. Mock: `demo-multi-pos` serves example thresholds.
+
+
+---
+
+## C-041 (proposed): Forecast screen result (24 Dec 2026, branch `feat/engines-launch`, not merged)
+
+**Pending .NET confirmation.** `POST /ai/results/forecast-screen`: `ForecastScreenResult` (`contract_version`
+`forecast_screen.v1`), one document per run, built only from that run's served forecast (`forecast_run_id`): it adds
+no new number about the future. Replace the previous document. Additive: the `forecasts` result is unchanged.
+
+- `scopes`: one per forecast branch (`scope: branch`) and one for the network (`scope: network`, `branch_id` null,
+  the sum of the branches only on days every branch has a point; `branches_missing` lists excluded branches).
+- Cards: `first_day` / `first_day_net_sales` / `first_day_orders` (the screen's "Tomorrow": the first forecast day; if
+  it is before today because the POS data lags, show the date), `vs_last_7_day_avg_pct` ("vs weekly avg": against
+  the daily average of the last 7 final actual days), `next_7_net_sales` (the next 7 calendar days' total), `vs_prior_7_pct` (sales per trading day: the next 7
+  days that are not declared or suspected closed, against the last 7 final trading days, so a branch closed one
+  weekday is compared like with like). The two comparisons use AI working actuals (`metric_source: ai_working`).
+- `accuracy` (the error card): `status` `available` | `collecting` | `off`; `value` only when `available` (WAPE in %,
+  of the published 1-7 day-ahead forecasts scored against actuals, the forecast engine's live accuracy C-005), with
+  `scored_days`, `min_scored_days` (28), `read_days`, `as_of`, `message_key`. An empty live score (nothing scored yet) is `collecting` with `scored_days: 0`. The network card is the
+  live accuracy's tenant row ("all"), which also scores branches excluded from today's network total. **The design's "MAPE 4.6%" is a
+  placeholder: show this value, or the collecting / off message, never a fixed number.** The design's label "MAPE"
+  should read "WAPE" (or "error"); the wording waits on Mohamed.
+- `days` (the 14-day table): `date`, `net_sales`, a branch's `lower` / `upper` / `interval_level` (never summed for
+  the network), `orders` (null when `orders_status` is `hidden`: hide the column), `day_status` (C-015) and `tags`
+  (the Occasion column, open set, label keys `forecast.tag.<code>`): `peak`, `quiet`, `weekend`, `payday`,
+  `declared_closed`, `suspected_closure`. No Ramadan or Eid tags (launch scope).
+- `notes` (Planning Notes): `kind`, `title_key`, `text_key`, `params`, `dates`; texts in `ai/connect/i18n.py`
+  (`forecast.note.*`): the week's trend, the busiest and quietest days, declared closures, weekdays that look closed
+  but are not declared, payday. Every number in a note is a forecast point, a sum of them or a comparison with actuals.
+- The Actual vs Forecast chart: actuals are .NET's (official sales); the forecast line is `days`.
+
+**.NET must:** accept and store `forecast-screen`; serve it to the Forecast screen branch-scoped (a user sees their
+branches' scopes, and the network scope only with access to every branch of it); send declared events (the
+`CustomEvent` of `docs/contracts/CALENDAR_CONTEXT.md`) and closures as data so notes can name them (until then only
+`day_status` and the payday rule are used); send the tenant's payday rule (C-008).
+
+
+---
+
+## C-042 (proposed): root causes per alert (24 Dec 2026, branch `feat/engines-launch`, not merged)
+
+**Pending .NET confirmation.** `POST /ai/results/root-causes`: `RootCausesResult` (`contract_version`
+`root_causes.v1`). Fills the Alert details' "AI Root-Cause Analysis" panel. One document per run, one `AlertRootCause`
+per current alert (`alert_id` of C-040, `alerts_run_id` names the alerts result it explains); replace the previous
+document. **Every driver is a hypothesis to verify**: `label: hypothesis` on the document, each item and shown as the
+screen's "Hypothesis to Verify"; never a proven cause.
+
+- `drivers` (most likely first, `rank`): `driver` (open set, see `DRIVERS`), `text_key` (`root_cause.driver.<driver>`,
+  texts in `ai/connect/i18n.py`, English and Arabic) + `params`, `share_pct` (the part of the change it accounts for,
+  only where the change splits additively: sales = orders x order value on a log scale, so those two add up to 100;
+  food cost % = mix effect + each product's own rate effect), `confidence` (`low` / `medium` / `high` from the share;
+  low when there is no share) and `evidence`: the numbers behind it (`metric`, `value` in `period`, `baseline` in
+  `baseline_period`, `unit`, `source` dataset, `product_id` / `item_id`). The baseline is the 28 days before the
+  alert's first day (the alert's own length before it for a product decline); nothing after the alert's last day is
+  used.
+- Drivers by alert type: sales drop / spike (orders vs order value, products that moved most, channel share shift),
+  product decline (price per unit, branch-wide trend, a same-category product that rose), food cost % (mix shift,
+  unit cost up, unit price down, discounts up), waste % (items and reasons that rose, lower sales), forecast drift
+  (live bias over / under forecast, level shift). `data_gap` (days with no sales in the period) comes first on any
+  type. `persistent_level`: the level did not change against the 4 weeks before (a standing level, not a new cause).
+- `not_checked`: what the data cannot show, so the screen can say so (`supplier_invoices`, `stock_outs`,
+  `waste_records`, `baseline`).
+- A period that holds Ramadan or Eid days gets a `calendar_season` driver first (the alert's `calendar_context`), so a
+  normal seasonal change is never presented as a fault.
+
+**.NET must:** accept and store `root-causes`; serve it with the alert, branch-scoped like alerts. Not needed from
+.NET for this engine; richer drivers need supplier invoices and stock levels (`supplier_invoices`, `stock_outs`).
+
+---
+
+## C-041 addendum (proposed, 24 Dec 2026): Ramadan, Eid and Saudi calendar events on the forecast screen
+
+Additive to `forecast_screen.v1`; same branch, not merged. **Ramadan and Eid are supported for any year and date**:
+nothing is hard-coded, every span comes from the calendar tables (`data/occasions.py` over `data/calendar.py`: Umm
+al-Qura months, the Saudi moon-sighting announcements known at the snapshot's last day, Saudi school holidays).
+
+- `ForecastScreenDay.tags` gains the occasion keys `ramadan`, `ramadan_last_10`, `eid_fitr`, `eid_adha`, `arafah`,
+  `founding_day`, `national_day`, `school_holiday` (a day inside the forecast window that falls on one; for the
+  network, only when every branch's day does). `eid_*` covers the eve and the first three days.
+- `ForecastScreenDay.occasion_status` (new, open string): `expected` (the calendar's estimate: a moon sighting can move
+  it by a day) or `confirmed` (the start was announced by the snapshot's last day). Null on a day without an occasion.
+  Per-country authority: only Saudi branches can be `confirmed`; Egypt, UAE, Kuwait, Qatar, Bahrain, Oman and Jordan use
+  the Umm al-Qura estimate and are always `expected`; any other country has no occasion tags (never an invented one).
+- `PlanningNote.kind` gains `occasion`: one note per run of consecutive days of an occasion in the window, `text_key`
+  `forecast.note.occasion` (or `forecast.note.occasion_alone` when no other day is left to compare), params
+  `occasion` (key), `occasion_status`, `start`, `end`, `count`, `net_sales` (the forecast's sum over those days),
+  `currency`, and `pct` + `direction` (the occasion days' daily average against the window's other open days, both from the
+  served forecast). `occasion`, `occasion_status` and `direction` are coded params: render shows their label in
+  English and Arabic (`connect/i18n.py`).
+- Alerts, anomalies and root causes: the anomaly engine already treats Eid days and the 1st of Ramadan as calendar
+  days (not unusual) and compares Ramadan days only with other Ramadan days; alerts carry `calendar_context`
+  (`ramadan` / `holiday`) and root causes say the season first. A regression test covers two future years.
+
+**.NET must:** nothing new. Branch holidays and closures (`branch_meta`) stay declared by .NET as before.
+
+
+---
+
+## C-043 (proposed): action plans per alert (24 Dec 2026, branch `feat/engines-launch`, not merged)
+
+**Pending .NET confirmation.** `POST /ai/results/action-plans`: `ActionPlansResult` (`contract_version`
+`action_plans.v1`). Fills the Alert details' "Recommended Action Plan" tab. One document per run, one `AlertActionPlan`
+per current alert (`alert_id` of C-040); replace the previous document. **Drafts only** (`label: draft`, each action
+`status: draft`): the AI never executes, sends or orders anything; a manager accepts, edits or drops each step in .NET.
+
+- `actions` (ranked): one per root-cause driver of C-042 (up to 4, most likely first), then the alert's own action.
+  `text_key` (`action.<driver>`, `action.<driver>_keep` for a sales spike where the gain is to be kept,
+  `action.alert.<type>`; English and Arabic in `ai/connect/i18n.py`) + `params`; `driver` (null for the alert's own
+  action); `action_id` is deterministic per alert and action, so a manager's checked state survives the next run.
+- `check`: how to tell it worked: `metric`, `comparison` (`above` / `below`, null = review only), `target`, `unit`,
+  `product_id` / `item_id`, `window_days` (7) and `check_after` (a day after the snapshot's last day). Targets are
+  copied from the driver's evidence baseline or the alert's threshold, never invented; a standing level, a
+  channel shift or a substitution carries no target (`comparison: null`, text `action.check.review`). **.NET** (or
+  the next run) compares the metric from `check_after`; the AI does not claim an action worked.
+- Without root causes (engine off or failed) each alert still gets its own action and the run warns.
+
+**.NET must:** accept and store `action-plans`; show actions as draft steps the manager can tick; keep the tick by
+`action_id`. Ordering, messages or purchase requests stay with .NET and a human.
+
+
+---
+
+## C-044 (proposed): menu engineering (24 Dec 2026, branch `feat/engines-launch`, not merged)
+
+**Pending .NET confirmation.** `POST /ai/results/menu-engineering`: `MenuEngineeringResult` (`contract_version`
+`menu_engineering.v1`). Fills the Menu Engineering screen. One document per run; replace the previous one. Numbers are
+AI working numbers from the POS lines (`metric_source: ai_working`), not official KPIs.
+
+- `scopes[]`: one per branch (`scope: branch`, `branch_id`) and one for the network (`scope: network`, items joined by
+  master product). Window: each branch's last `window_days` (28) final days (the network period is the union).
+- Per item: `units`, `net_sales`, `net_price`, `unit_cost`, `unit_margin`, `margin_pct`, `popularity_share` (% of the
+  scope's units), `menu_class` and `cost_known`. A class is Kasavana & Smith (1982): popular = share of units at least
+  `popularity_factor` (0.7) / number of items; high margin = unit margin at least the unit-weighted average of items with
+  a known cost. `star` (popular, high), `plowhorse` (popular, low), `puzzle` (unpopular, high), `dog` (unpopular, low).
+  **Unknown cost: `menu_class` null and `unit_cost` / `unit_margin` null, never zero.** The class name `plowhorse`:
+  the design says "Workhorse"; the name waits on Mohamed (the display labels are in `connect/i18n.py`, `menu_class.*`).
+- Per scope summary for the KPI cards: `active_items`, `plate_cost_pct` (cost / net sales of the items with a known
+  cost) with `cost_coverage_pct` (the share of sales that covers), `highest_margin_item` / `highest_margin_pct`,
+  `by_class`, `underperforming` (the dogs), `unclassified`, and the two bars of the matrix (`average_unit_margin`,
+  `popularity_threshold_pct`).
+
+**.NET must:** accept and store `menu-engineering`. Not available without .NET: the plate-cost target ("vs target 30.6%")
+and "new items this month" (item launch dates). Price adjustment suggestions come from engine 11, only where the data supports it.
+
+
+---
+
+## C-045 (proposed): weekly summaries (24 Dec 2026, branch `feat/engines-launch`, not merged)
+
+**Pending .NET confirmation.** `POST /ai/results/weekly-summaries`: `WeeklySummaryResult` (`contract_version`
+`weekly_summary.v1`). One document per run; replace the previous one. A short summary per branch (`scope: branch`) and
+for the whole tenant (`scope: network`) for the week ending on the snapshot's last day (`period`).
+
+- Built **only from the result documents this run published** (alerts, root causes, action plans, forecast screen, menu
+  engineering): `sources` lists the kinds and run ids used. A result whose delivery to .NET failed is left out (the
+  orchestrator tells the engine), so the summary never says more than .NET holds. The engine has no number of its own:
+  every param is copied from those documents.
+- `lines[]`: `kind` (`alerts`, `top_alert`, `top_cause`, `actions`, `forecast_week`, `accuracy`, `menu`,
+  `attention_branches`, `no_alerts`), `text_key` + `params` (English and Arabic in `connect/i18n.py`), `refs` (alert ids,
+  or branch ids for `attention_branches`) and `source_kind`. A line whose source is absent is omitted, never a zero.
+  `top_cause` reuses the root cause's own text key and params (a hypothesis, as in C-042).
+
+**.NET must:** accept and store `weekly-summaries`; map `refs` to its own alert and branch names; schedule the weekly
+email or push (the AI only prepares the content, it sends nothing).
+
+
+---
+
+## C-046 to C-051 (proposed, 24 Dec 2026, branch `feat/engines-launch`, not merged)
+
+All **pending .NET confirmation**; one result kind each, "replace the previous document", AI working numbers
+(`metric_source: ai_working`) unless said, English and Arabic texts in `ai/connect/i18n.py`.
+
+**C-046 `occasion-plans`** (`OccasionPlansResult`, `occasion_plans.v1`; Ramadan, Eid and Saudi occasions planning notes
+per branch). For each occasion starting within `lookahead_days` (60) of the snapshot's last day (or under way), per
+branch: `occasion` (ramadan, ramadan_last_10, eid_fitr, eid_adha, arafah, founding_day, national_day, school_holiday),
+`status` **expected** (calendar estimate; a moon sighting can move it a day) or **confirmed** (announced), `start`,
+`end`, `days_until`; `forecast` (the served forecast's sales and orders change over the occasion's days that fall in
+the forecast window, vs the window's other days); `last_time` (the previous occurrence inside the snapshot, final days
+only: daily sales and orders change vs the 28 days before it without an occasion day; null if it was not in the data
+or had fewer than 2 days / 14 baseline days); `busiest_hour_now` / `busiest_hour_last_time` (peak hour shift) and
+`hints` (staff_up / staff_down / peak_shift / stock_up / stock_down at a change of 10% or more, or `no_history`).
+Suggestions only. Any year: the dates come from the calendar tables. **.NET:** store and show; nothing else.
+
+**C-047 `peak-hours`** (`PeakHoursResult`, `peak_hours.v1`). Per branch and network over the last 28 final days against
+the 28 before: `busiest_hour` (+ its share of orders), `busiest_dow` vs the average day, `avg_orders_per_hour` vs
+previous, `heatmap` (weekday x hour, intensity % of the busiest cell), `hours` (orders per day by hour, this vs
+previous period), `staffing` (a suggestion from the peak hour's orders and the branch's own p75 orders per labour
+hour: `add_staff`, `staff_needed`; `no_labour_data` when the POS gives no labour hours). **.NET:** serve
+`labour-hours` (already a data contract) for staffing; **prep time** ("Avg Peak Prep Time", "Prep Time") has no source
+in any contract: the design's prep figures stay empty until .NET provides order preparation timestamps.
+
+**C-048 `supplier-prices`** (`SupplierPricesResult`, `supplier_prices.v1`; replaces the planned stub). The same item
+across suppliers (price in force on the last day, never a later one), the gap per unit and % to the cheapest, each
+supplier's own previous price and change, every price change as `history`, and `estimated_saving` (quantity bought
+in the last 28 days from non-cheapest suppliers x their gap; **null** when the item has no purchases: never a guess).
+Uses `items`, `suppliers`, `item-prices` and `purchases` (existing data contracts). Items with one supplier are
+`comparable: false`. **.NET:** serve those four datasets from the ERP; supplier rating, on-time % and terms in the
+design are .NET's.
+
+**C-049 `reconciliation`** (`ReconciliationResult`, `reconciliation.v1`) and a **new data contract**
+`GET /ai/data/erp-daily-sales` (`ErpDailySales`: `branch_id`, `business_date`, `net_sales` after discounts and before
+tax, optional `orders`, `source`) with the capability `erp_sales`. Per branch and day over the last 31 days: POS vs ERP
+net sales, `status` (matched within `tolerance_pct` = 0.5, a documented default; discrepancy; pos_only / erp_only: the
+other side has nothing, never zero), `difference`, and **hypotheses with evidence** (missing day, discounts booked
+differently, a steady tax or rounding ratio, a business-day cutoff shift). Per scope: variance, match rate, open
+discrepancies, age of the oldest. **.NET:** provide `erp-daily-sales` and the capability; resolving or commenting on a
+discrepancy (the screen's modal) and its audit trail stay in .NET; "POS Sync" logs are .NET's.
+
+**C-050 `price-elasticity`** (`PriceElasticityResult`, `price_elasticity.v1`). Per branch and product: elasticity of units
+to the net price (log-log, weekday-adjusted, last 180 days), 95% range, `confidence`, and the **Expected Impact** of a
+5% price move (money per 28 days, at the point estimate and at both ends of the range; margin when the unit cost is
+known, else revenue) as a `suggestion` only when the estimate is medium or high confidence and the impact is positive
+across the whole range. Otherwise `not_enough_data` with the reason (few_days, no_price_change, unreliable_estimate,
+no_sales): never a placeholder number. **.NET:** nothing; accuracy rises with price history in `sales-lines`.
+
+**C-051 `strategic-assessments`** (`StrategicAssessmentResult`, `strategic_assessment.v1`). Per branch and tenant: a
+`headline` (attention_needed, steady, limited_information) and three sections (attention, opportunities, outlook) of
+the same `SummaryLine` as C-045, built only from the results this run delivered (alerts, forecast screen, menu
+engineering, peak hours, supplier prices, reconciliation, price elasticity, occasion plans), each line naming its
+`source_kind`. `SummaryLine.kind` (C-045) gains `reconciliation`, `supplier_saving`, `price_suggestions`, `occasion`,
+`peak_hour`, `staffing` (additive). **.NET:** store and show.
+
+## C-052 (proposed): coverage, so an empty result is never an all-clear (26 Dec 2026, branch `fix/engines-blockers`, not merged)
+
+Additive to `alerts.v1`, `weekly_summary.v1` and `strategic_assessment.v1`.
+
+- **`AlertsResult.branch_coverage`** (`BranchAlertCoverage`: `branch_id`, `status`, `types_evaluated`,
+  `types_not_evaluated[{type, reason}]`) and **`types_not_evaluated`** (tenant level). `status`: `no_alerts` (every
+  applicable type was evaluated and none fired), `alerts_found`, `partial` (some types were not evaluated),
+  `not_evaluated` (none was: an engine did not run), `insufficient_data` (none was: too few or too old days, e.g. a POS
+  outage). Reasons: `source_not_run`, `not_scored`, `insufficient_data`, `stale_data` (the branch's last complete day is
+  more than 3 days behind the snapshot), `cost_unknown`. Types the tenant switched off, and waste where the POS does not
+  track it, are not applicable. An alert is raised only for a branch and type that were evaluated.
+- **`WeeklySummaryResult` / `StrategicAssessmentResult`**: `sources_missing[{kind, reason}]` (`not_run`, `skipped`,
+  `failed`, `not_delivered`), `completeness` (`complete` | `partial`); `SummaryScope.alerts_status`;
+  `AssessmentScope.alerts_status` and `inputs_missing`. New line kinds `alerts_partial`, `alerts_unknown`,
+  `inputs_missing`; new headline `partial`. `no_alerts` and `steady` are printed only when the alerts were fully
+  evaluated for the scope (and, for `steady`, the forecast screen, menu engineering and POS vs ERP have a document for
+  it). There is no score. A document without coverage (older run) is treated as `not_evaluated`.
+- **.NET:** show `partial` / `insufficient_data` as "not checked", never as "no problems"; do not treat a branch as
+  clear from an empty `items` list.
+
+## C-053 (proposed): the Expected Impact is off by default and validated when on (26 Dec 2026, branch `fix/engines-blockers`, not merged)
+
+Additive to `price_elasticity.v1`. The money figure of a price suggestion is not a finding yet: it comes from observational
+price history (promotions, season and cost changes confound it) and has no holdout validation.
+
+- **Flag `BE_EXPECTED_IMPACT`, default off.** Off: no `suggestion` on any item, `summary.suggestions = 0`, `summary.expected_impact`
+  and `expected_impact_revenue_only` null, `expected_impact.status = "off"`. The elasticity itself (with its 95% range and
+  confidence) is still published. The strategic assessment shows no price-suggestion line unless the document says
+  `expected_impact.status = "on"`.
+- **On:** `expected_impact.status = "on"`, `label = "experimental"`, `conditions` (`min_days` 90, `min_price_spread_pct` 10,
+  `min_level_days` 10, `max_interval_width` 1.0). A suggestion is published only for an estimate that passes: at least 90
+  trading days (`sample`), two price levels each held 10 days and 10% apart (`price_change`), and a 95% range of the
+  elasticity entirely below zero and no wider than 1.0 (`interval`). A failed estimate has `impact_checks_failed`.
+- **Each suggestion says what it is:** `measure` (`gross_profit` = (price - unit cost) x units, or `revenue` when the cost is
+  unknown), `currency`, `period` (the last 28 days whose volume it is based on), `assumptions`
+  (`price_effect_constant`, `volume_of_last_period`, `other_factors_unchanged`, `net_price_before_tax`) and
+  `label = "experimental"`.
+- **.NET:** hide any Expected Impact unless `expected_impact.status = "on"`; when on, show the label, currency, period and
+  assumptions next to the figure; keep it out of customer-facing totals until the owner validates it.
+
+## C-054 (proposed): alert lifecycle, and missing data never resolves an alert (26 Dec 2026, branch `fix/engines-blockers`, not merged)
+
+Additive to `alerts.v1`. The AI keeps no state of its own: the last published alerts result (`GET /ai/results/alerts`, C-006)
+is its memory, so `lifecycle_basis` says `previous_result`, or `none` when it could not be read (then every alert is `new`
+and nothing may be inferred from absence).
+
+- **`Alert.state`**: `new` (first seen), `active` (still found), `monitoring_unavailable` (still open, but this run could
+  not check it), `resolved`, `reopened` (found again after it was resolved). Also `first_seen`, `last_seen`, `resolved_at`,
+  `state_history[{state, on, run_id, reason}]` (one line per change; an unchanged state adds none).
+- **`monitoring_unavailable`** is set when an open alert's branch and type were not evaluated this run: `monitoring_status`
+  `insufficient_data` (the branch's data is too short or more than 3 days old, a POS outage, or a cost is unknown) or
+  `monitoring_unavailable` (its source engine did not run / live accuracy was not scored); `monitoring_reason` has the
+  C-052 reason. The alert stays in `items` with the numbers of the last run that could check it, `resolved_at` stays null,
+  and `summary.monitoring_unavailable` counts it. It is re-evaluated by the next run: found again = `active` (reason
+  `monitoring_restored`); not found by an evaluated run = `resolved`.
+- **`AlertsResult.resolved_items`**: alerts an evaluated run no longer found (`state = resolved`, `resolved_at` set), kept 30
+  days so a return is `reopened`. An alert of a branch or type the run does not know is never resolved.
+- **.NET handoff:** resolve an alert only when it is in `resolved_items` (or `state = resolved`); **never because it is
+  absent from `items`**. Show `monitoring_unavailable` as "open, not checked since <last_seen>". `notify` fires once per
+  `alert_id`; a carried alert keeps the `notify` it had. The mock `GET /ai/results/alerts?branch_id=` trims `resolved_items`
+  and `branch_coverage` to the branch.
+
+## C-055 (proposed): one result envelope and monotonic publishing (26 Dec 2026, branch `fix/engines-blockers`, not merged)
+
+Additive to every result (`EngineRun`, the `run` block), stamped by the orchestrator for EVERY engine and for Insights, so no
+engine can forget a field. Before: `data_as_of` existed on 2 of 13 results, `contract_version` was missing on metrics, the insights
+result had no envelope at all, `period` was null on metrics and forecasts.
+
+| Field | Meaning |
+|---|---|
+| `tenant_id`, `run_id`, `engine_name`, `engine_version`, `input_snapshot_id`, `status`, `warnings`, `created_at` | as before |
+| `period` | the DATA window the run analysed (the snapshot's); lines carry their own windows. Never null now |
+| `data_as_of` | the snapshot's last business day |
+| `contract_version` | the result's contract (metrics: its `metric_version`; insights: `insights.v1`) |
+| `result_version` | microseconds since the epoch of `created_at`: strictly increasing per scope |
+| `input_result_ids`, `inputs[{engine, kind, run_id, input_snapshot_id, engine_version, data_as_of, period}]` | the results this one consumed |
+| `coverage {status, branches, inputs_missing[{kind, reason}]}` | `partial` when a declared input was not available (`not_run`, `skipped`, `failed`, `not_delivered`, `other_snapshot`, `other_period`) |
+
+- **Never mixing snapshots or periods.** An engine's output built from another snapshot or another `data_as_of` than the run's
+  is refused as an input (`sources_missing` says `other_snapshot` / `other_period`); the weekly summary and the strategic
+  assessment list each source with its own `data_as_of`, `input_snapshot_id`, versions (`SummarySource`). Insights are built only
+  from signals of THIS snapshot written by engines that completed in THIS run; signals of earlier runs are history.
+- **Monotonic publishing (.NET MUST).** Store a result for `(tenant_id, kind, target)` only if `(run.data_as_of,
+  run.result_version)` is greater than or equal to the stored one; otherwise refuse it with `409` `{"error": "older_result"}`.
+  An identical repeat (same Idempotency-Key, C-022) is answered, not stored twice. A slow retry or a second container can therefore
+  never overwrite a newer result. A result without these fields (an older AI) is accepted as before. The mock implements it.
+- **Isolation.** `tenant_id` is in every envelope and `.NET` already scopes by it (C-022 scope: tenant, kind, key); two tenants
+  with the same branch ids never share a document, a key or an order.
+
+## C-056 to C-059 (proposed): forecast screen rows, evidence strength, supplier price comparison, plain-text names (26 Dec 2026, branch `fix/engines-blockers`, not merged)
+
+**C-056 `forecast_screen.v1` (additive): every branch has a row.** `ForecastScreenScope.status` (`available`, `short_history`,
+`excluded`, `not_forecast`) and `status_reasons`. An excluded branch (the forecast left it out) or a branch of the snapshot with no
+forecast result gets a scope with no days and no number, its reasons, and the accuracy card's own state; a new branch shows
+`short_history` with the accuracy `collecting`. The network scope lists them in `branches_missing`. **.NET:** show the status
+instead of a missing row; never total a network from branches whose status is not `available` / `short_history`.
+
+**C-057 `root_causes.v1`: `Driver.confidence` is replaced by `Driver.evidence_strength`** (`low` / `medium` / `high`; the root
+causes contract is proposed and not merged, so this is not a break for a released client). It is how directly the shown numbers
+account for the change, NOT a probability and not calibrated: with a share, high from 60%, medium from 30%, else low; a driver
+with no numbers is always low; drivers without a share carry a fixed strength set where they are built. Every driver now has
+evidence (the calendar-season driver cites the calendar). **.NET/UI:** label it "evidence strength", never as likelihood.
+Two Arabic texts that said "بسبب" (because of) no longer imply a cause.
+
+**C-058 `supplier_prices.v1` (additive): a price comparison, never a best supplier.** The comparison is the lowest price per the
+item's unit among FRESH prices (at most `max_price_age_days` = 90 days old at the snapshot's last day). `ItemPriceComparison`:
+`not_comparable_reason` (`single_supplier`, `stale_prices`, `unit_unknown`), `price_basis = unit_price_only`, `not_compared`
+(`pack_size`, `vat`, `minimum_order`, `lead_time`, `payment_terms`). `SupplierOption`: `price_age_days`, `stale`; `gap` is null for a
+stale price (shown, never compared, never in a saving). An item with no unit, one supplier or fewer than two fresh prices has no
+cheapest, spread or saving. `summary.stale_prices`. **.NET:** serve pack size, VAT flag, currency, minimum order, lead time and
+payment terms per price (dataset `item-prices`) so a later version can compare terms; until then show "lowest unit price", not
+"best".
+
+**C-059 tenant-written text is plain text.** Product, category, supplier, item, data-source and waste-reason names are cleaned
+(`connect/text.py`): control, bidirectional-override and zero-width characters removed, tags removed and stray angle brackets made
+full-width, whitespace collapsed, at most 80 characters. Identifiers (`branch_id`, `product_id`, `item_id`, `supplier_id`) are opaque
+keys and are not changed. **.NET/UI MUST render every `name`, `category`, `key` and `data_sources` value as text, never as HTML**
+(escaped output / `textContent`); the cleaning is a second line, not the first. The assistant treats these values as data.
+
+**Dependencies (no contract change).** The `metrics` engine was a hard dependency of nine engines although none reads its output (they
+read the shared marts), so one failed metrics run skipped alerts, anomaly, menu engineering, peak hours, occasion plans, price
+elasticity, product performance and POS vs ERP. It is now an ordering dependency (`optional_deps`) of all of them; the alerts' food
+cost and waste types read the marts and are evaluated whenever the data allows. The forecast engine (owned by the forecast branch)
+still declares it: a one-line change there (`optional_deps`).
+
+## C-060 (proposed): menu classes need cost coverage and selling days (26 Dec 2026, branch `fix/engines-blockers`, not merged)
+
+`menu-engineering` (additive). An item gets a class only when its scope's cost coverage is at least `min_cost_coverage_pct` (80) and the
+item sold on at least `min_days_sold` (14) days of the window. Otherwise `menu_class` is null and `MenuItem.class_reason` says why
+(`cost_unknown`, `new_item`, `low_cost_coverage`); `MenuItem.days_sold` is published. `MenuScope.classes_withheld` is true when the whole
+scope is under the coverage minimum; `unclassified` counts every item without a class. **.NET/UI:** show "not enough data" with the
+reason instead of a class; never treat a missing class as a "dog".
+
+## C-061 (proposed): staffing needs labour data on at least 14 days (26 Dec 2026, branch `fix/engines-blockers`, not merged)
+
+`peak-hours` (additive). `StaffingSuggestion.labour_days` (trading days of the window with labour data) and `min_labour_days` (14).
+With fewer labour days the status is `no_labour_data` and there is no staff number. **.NET/UI:** keep staffing hidden unless
+`status = suggested`.
+
+## C-062 (proposed): POS vs ERP grace days (26 Dec 2026, branch `fix/engines-blockers`, not merged)
+
+`reconciliation` (additive). A day within `grace_days` (2, setting `BE_RECON_GRACE_DAYS`) of the snapshot's last day whose ERP figure
+differs or is missing is `pending`: no hypotheses, not an open discrepancy, not counted in `days_compared`. `ReconScope.pending_days`.
+**.NET/UI:** show "not posted yet" for `pending`; do not alert on it.
+
+## C-063 (no contract change): one calendar function for the engines (26 Dec 2026, branch `fix/engines-blockers`, not merged)
+
+`data/occasions.calendar_for` is the only place the engines build the calendar (Saudi moon-sighting overrides for Saudi Arabia only);
+occasions and anomaly read it, so the occasion plans, the anomaly calendar days and the alerts built on them agree on Ramadan and Eid.
+After the forecast branch's configurable overrides (C-028) merge, change which overrides apply in that one function. The forecast
+package's own `calendar_features` is forecast-owned and is not changed here.
+
+## C-064 (proposed): action plan baseline value and period (26 Dec 2026, branch `fix/engines-blockers`, not merged)
+
+`action-plans` (additive). `ActionCheck.baseline_value` and `baseline_period`: where the measure stands when the plan starts (the
+alert's value and days, or the driver's evidence), separate from `target`. Null when nothing was measured. **.NET/UI:** show
+"from <baseline> to <target>" and compare the later value with both.
+
+## C-065 (proposed): price elasticity keeps only estimates that survive multiple testing (26 Dec 2026, branch `fix/engines-blockers`, not merged)
+
+`price-elasticity` (additive). Every product with an estimate is tested; the Benjamini-Hochberg adjusted p-value is `ElasticityItem.q_value`
+and an estimate is kept only when `q_value <= summary.fdr_q` (0.05). Otherwise `status = not_enough_data`, `reason = multiple_testing`.
+`summary.tests_run`. **.NET/UI:** treat `multiple_testing` like any other "no estimate".
+
+## C-066 (proposed): menu cost basis (26 Dec 2026, branch `fix/engines-blockers`, not merged)
+
+`menu-engineering` (additive). `MenuItem.cost_basis`: `recipe` (the ingredient prices in force each day), `current_master_cost` (the
+product list's `unit_cost`, which has no date, so today's cost is applied to past days) or `mixed`; null when the cost is unknown.
+`MenuScope.master_cost_sales_pct`: the share of the costed sales that rests on the current master cost. **.NET:** serve a dated
+product cost (a `product-costs` dataset with `effective_from`) so the AI can cost past days at the cost of that day; until then show
+"cost as of today" for `current_master_cost`.

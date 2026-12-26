@@ -22,6 +22,7 @@ from uuid import uuid4
 
 from clients.dotnet_client import DotNetClient, DotNetError
 from contracts import failures
+from connect import envelope
 from connect.signal_store import SignalStore
 from data.snapshot import Snapshot
 from engines.base import Engine, EngineOutput, RunContext
@@ -131,7 +132,9 @@ class Orchestrator:
                 n = stack.pop()
                 if n not in needed:
                     needed.add(n)
-                    stack.extend(self.engines[n].depends_on)
+                    # optional inputs too: an engine run alone still reads what it can use (P2-6)
+                    stack.extend(d for d in (*self.engines[n].depends_on, *self.engines[n].optional_deps)
+                                 if d in self.engines)  # fmt: skip
             order = [n for n in order if n in needed]
         return order
 
@@ -177,6 +180,8 @@ class Orchestrator:
                     # the full diagnostics go to the log with the tenant and run
                     text = failures.describe(failures.code_of(exc, "ENGINE_FAILED"), exc, f"engine={name}", log)
                     out = EngineOutput(status="failed", warnings=[f"engine {name} failed: {text}"])
+            if out.status == "completed" and out.result is not None:
+                envelope.stamp(engine, out, ctx, self.engines)  # C-055: the same envelope on every result
             report.outputs[name] = out
             report.status[name] = out.status
             report.warnings[name] = out.warnings
@@ -188,6 +193,7 @@ class Orchestrator:
                     if error is not None:  # computed but not delivered: recorded, and the other engines go on
                         log.error("engine %s: result %s not published: %s", name, engine.result_kind, error)
                         report.unpublished[name] = f"{engine.result_kind}: {error}"
+                        ctx.unpublished.add(name)  # later engines build only from what was delivered
                         note = f"{engine.result_kind} result not published: {error}"
                         report.warnings[name] = [*report.warnings[name], note]
                         continue

@@ -312,6 +312,13 @@ class Marts:
         return wide.fillna(flat)
 
     @cached_property
+    def recipe_products(self) -> frozenset[str]:
+        """Products costed from a recipe (the ingredient prices in force each day). Every other product is costed from
+        the product list's single `unit_cost`, which has no date: today's cost applied to past days (P2-7)."""
+        bom = self._get("bom")
+        return frozenset(bom["product_id"].astype(str)) if bom is not None and not bom.empty else frozenset()
+
+    @cached_property
     def product_cost_wide(self) -> pd.DataFrame:
         return product_cost_wide(self.snap.table("products"), self.dates, self._get("bom"), self.item_price_wide)
 

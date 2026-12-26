@@ -34,6 +34,7 @@ KEYS = {
     "labour-hours": ["business_date", "branch_id", "hour"],
     "stock-counts": ["count_date", "branch_id", "item_id"],
     "item-prices": ["item_id", "supplier_id", "effective_from"],
+    "erp-daily-sales": ["branch_id", "business_date"],
 }
 # Tables where two real rows can share the natural key (split invoices; two waste entries for the same item, reason
 # and day; a PO delivering one item on two dates; a recipe listing an item twice): a duplicate is a warning, since
@@ -43,7 +44,36 @@ WARN_KEYS = {
     "waste": ["waste_date", "branch_id", "item_id", "reason"],
     "purchases": ["po_number", "item_id"],
     "bom": ["product_id", "item_id"],
+    "alert-thresholds": ["alert_type", "branch_id"],  # C-040: the last row wins
 }
+SETTINGS = frozenset({"alert-thresholds"})  # tenant settings, checked but never blocking (C-040)
+
+
+def setting_flag(v: object) -> bool | None:
+    """A setting's on/off value as sent: a bool, 0/1, or text ("false" is off, not a truthy string); None if empty."""
+    if v is None or _is_missing(v):
+        return None
+    return v.strip().lower() in ("true", "1", "yes") if isinstance(v, str) else bool(v)
+
+
+def normalize_setting(name: str, df: pd.DataFrame) -> pd.DataFrame:
+    """A setting table in its contract's columns and types (C-040). A value of the wrong type becomes empty, which
+    the consumer leaves out with a warning, so the table can neither crash the gate nor stop the snapshot being
+    saved (Parquet refuses a column of mixed types)."""
+    model = DATASETS[name]
+    out = df.reindex(columns=list(model.model_fields)).astype(object)
+    for col, info in model.model_fields.items():
+        kind = typing.get_args(info.annotation) or (info.annotation,)
+        if float in kind:
+            out[col] = pd.to_numeric(out[col], errors="coerce").astype(float)
+        elif bool in kind:  # a list, not .map: map turns None into NaN next to other values
+            out[col] = pd.Series([setting_flag(v) for v in out[col]], index=out.index, dtype=object)
+        elif datetime in kind:
+            out[col] = pd.to_datetime(out[col], errors="coerce", utc=True, format="mixed")
+        else:
+            texts = [None if v is None or _is_missing(v) else str(v) for v in out[col]]
+            out[col] = pd.Series(texts, index=out.index, dtype=object)
+    return out
 
 
 def _is_missing(v) -> bool:
@@ -137,7 +167,8 @@ def check_table(name: str, df: pd.DataFrame, report: QualityReport, sample: int 
             else "one row per key, or its totals are counted twice"
         )
         report.errors.append(f"{name}: {dups} duplicate keys on {key}. {hint}")
-    if (key := WARN_KEYS.get(name)) and (dups := int(df.duplicated(subset=key).sum())):
+    key = [c for c in WARN_KEYS.get(name, []) if c in df.columns]  # an optional key column may be left out
+    if key and (dups := int(df.duplicated(subset=key).sum())):
         report.warnings.append(f"{name}: {dups} duplicate keys on {key}: summed as separate rows; check they are real")
 
 
@@ -396,6 +427,11 @@ def check_sources(t: dict[str, pd.DataFrame], caps: Capabilities, report: Qualit
 def run_quality(tables: dict[str, pd.DataFrame], capabilities: Capabilities | None = None) -> QualityReport:
     report = QualityReport()
     for name, df in tables.items():
+        if name in SETTINGS:  # a tenant setting never blocks the engines: its bad rows fall back to defaults
+            sub = QualityReport()
+            check_table(name, df, sub)
+            report.warnings += [f"{m} (a setting: not blocking)" for m in sub.errors + sub.warnings]
+            continue
         check_table(name, df, report)
     if "sales-lines" in tables:
         check_sales_coverage(tables["sales-lines"], report)
