@@ -1,6 +1,6 @@
 # Resume note: engines production blockers (26 Dec 2026)
 
-- Branch `fix/engines-blockers` from `feat/engines-launch` 2e68019, worktree `/Users/mohamedfouda/Desktop/brancheye-ai-engines`. Local commits only, nothing pushed or merged.
+- Branch `fix/engines-blockers` from `feat/engines-launch` 2e68019, worktree `brancheye-ai-engines` (next to the main checkout). Local commits only, nothing pushed or merged.
 - Done, one commit each: P0-1 (1bee4cb), P0-2 (ba5a140), P0-3 (a6d69c3), P1-1 (1f573de), P1-2 (589134c); follow-ups: formatting, mypy
   fixes, skip-not-crash for root cause / action plans, a test-fixture copy (0736ef1 is the head when this was written).
 - Report: `docs/review/ENGINES_PRODUCTION_AUDIT.md`, section "Fixes applied" (the audit file is still UNTRACKED; commit it with the report).
