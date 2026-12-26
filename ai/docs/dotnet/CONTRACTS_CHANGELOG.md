@@ -634,3 +634,9 @@ reason instead of a class; never treat a missing class as a "dog".
 `peak-hours` (additive). `StaffingSuggestion.labour_days` (trading days of the window with labour data) and `min_labour_days` (14).
 With fewer labour days the status is `no_labour_data` and there is no staff number. **.NET/UI:** keep staffing hidden unless
 `status = suggested`.
+
+## C-062 (proposed): POS vs ERP grace days (26 Dec 2026, branch `fix/engines-blockers`, not merged)
+
+`reconciliation` (additive). A day within `grace_days` (2, setting `BE_RECON_GRACE_DAYS`) of the snapshot's last day whose ERP figure
+differs or is missing is `pending`: no hypotheses, not an open discrepancy, not counted in `days_compared`. `ReconScope.pending_days`.
+**.NET/UI:** show "not posted yet" for `pending`; do not alert on it.

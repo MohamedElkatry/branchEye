@@ -14585,7 +14585,8 @@
                 "matched",
                 "discrepancy",
                 "pos_only",
-                "erp_only"
+                "erp_only",
+                "pending"
               ]
             },
             "pos_net_sales": {
@@ -14812,6 +14813,12 @@
               "title": "Open Discrepancies",
               "type": "integer"
             },
+            "pending_days": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Pending Days",
+              "type": "integer"
+            },
             "oldest_open_days": {
               "anyOf": [
                 {
@@ -14918,6 +14925,12 @@
         },
         "window_days": {
           "title": "Window Days",
+          "type": "integer"
+        },
+        "grace_days": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Grace Days",
           "type": "integer"
         },
         "tolerance_pct": {
@@ -15063,6 +15076,12 @@
         "open_discrepancies": {
           "minimum": 0,
           "title": "Open Discrepancies",
+          "type": "integer"
+        },
+        "pending_days": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Pending Days",
           "type": "integer"
         },
         "oldest_open_days": {
@@ -15288,7 +15307,8 @@
             "matched",
             "discrepancy",
             "pos_only",
-            "erp_only"
+            "erp_only",
+            "pending"
           ]
         },
         "pos_net_sales": {

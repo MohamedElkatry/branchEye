@@ -125,3 +125,30 @@ def test_zero_days_the_second_day_of_a_cancelling_pair_and_an_unclosed_pos_day(w
     assert end.date() not in erp_dates  # an ERP day after the last final POS day is not a missing POS day
     h = rec.ReconciliationEngine._hypotheses
     assert h is not None
+
+
+def test_the_newest_days_the_erp_has_not_posted_are_pending_not_discrepancies() -> None:
+    """P1-10 (C-062): a day inside GRACE_DAYS that differs is `pending`: no hypotheses, not an open discrepancy."""
+    snap = t._snap(None)
+    d = _daily(snap)
+    end = pd.Timestamp(snap.window[1])
+    last = d[d["business_date"].between(end - pd.Timedelta(days=rec.WINDOW_DAYS - 1), end)]
+    late = {end - pd.Timedelta(days=n) for n in (0, 1, rec.GRACE_DAYS)}  # inside, inside, the first day past the grace
+    rows = []
+    for _, r in last.iterrows():
+        v = float(r["net_sales"]) * (0.8 if r["business_date"] in late and r["branch_id"] == "fdx:RUH-01" else 1.0)
+        rows.append({"branch_id": r["branch_id"], "business_date": r["business_date"], "net_sales": round(v, 2)})
+    caps = snap.capabilities.model_copy(update={"available": [*snap.capabilities.available, "erp_sales"]})
+    withe = replace(snap, tables={**snap.tables, "erp-daily-sales": pd.DataFrame(rows)}, capabilities=caps)
+    res = ReconciliationResult.model_validate(
+        rec.ReconciliationEngine().run(RunContext(run_id="r", snapshot=withe, outputs={})).result
+    )
+    ruh = {x.business_date: x for x in res.days if x.branch_id == "fdx:RUH-01"}
+    edge = (end - pd.Timedelta(days=rec.GRACE_DAYS)).date()
+    for n in range(rec.GRACE_DAYS):
+        x = ruh[(end - pd.Timedelta(days=n)).date()]
+        assert x.status == "pending" and x.hypotheses == [] and x.difference is not None
+    assert ruh[edge].status == "discrepancy"  # a day past the grace is judged
+    scope = next(s for s in res.scopes if s.branch_id == "fdx:RUH-01")
+    assert scope.pending_days == rec.GRACE_DAYS and scope.open_discrepancies == 1 and res.grace_days == rec.GRACE_DAYS
+    assert scope.days_compared == len(ruh) - rec.GRACE_DAYS  # pending days are not compared yet

@@ -1140,7 +1140,7 @@ class SupplierPricesResult(Contract):
 
 # ---------------------------------------------------------------- C-049: POS vs ERP daily differences
 RECON_CONTRACT_VERSIONS = ("reconciliation.v1",)
-RECON_STATUSES = ("matched", "discrepancy", "pos_only", "erp_only")
+RECON_STATUSES = ("matched", "discrepancy", "pos_only", "erp_only", "pending")
 RECON_HYPOTHESES = ("missing_pos_day", "missing_erp_day", "discounts", "systematic_ratio", "day_shift")
 RECON_CONTRACT_VERSION: Final = "reconciliation.v1"
 ReconContractVersion = Annotated[str, *_open(RECON_CONTRACT_VERSIONS, "reconciliation contract version")]
@@ -1180,7 +1180,8 @@ class ReconScope(Contract):
     variance: float | None = None  # ERP minus POS
     variance_pct: float | None = None
     match_rate_pct: float | None = None  # matched days / days compared
-    open_discrepancies: int = Field(ge=0)  # discrepancy and one-sided days
+    open_discrepancies: int = Field(ge=0)  # discrepancy and one-sided days (not the `pending` ones)
+    pending_days: int = Field(default=0, ge=0)  # recent days the ERP may not have posted yet (C-062)
     oldest_open_days: int | None = None  # age in days of the oldest open one, at the snapshot's last day
 
 
@@ -1195,6 +1196,7 @@ class ReconciliationResult(Contract):
     run: EngineRun
     currency: str
     window_days: int
+    grace_days: int = Field(default=0, ge=0)  # the newest days that differ are `pending`, not discrepancies (C-062)
     tolerance_pct: float
     tolerance_source: Literal["default"] = "default"
     pos_source: str = "sales-lines"

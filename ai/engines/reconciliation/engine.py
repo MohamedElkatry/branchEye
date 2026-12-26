@@ -41,6 +41,7 @@ TOLERANCE_PCT = 0.5  # default: a gap this small (% of the POS figure) is a matc
 DISCOUNT_MATCH_PCT = 5.0  # the gap equals the day's discounts within this share of them
 RATIO_SPREAD_PCT = 0.5  # the ERP/POS ratio is "stable" when its spread across days stays within this
 MIN_RATIO_DAYS = 7
+GRACE_DAYS = int(os.environ.get("BE_RECON_GRACE_DAYS", "2"))  # the newest days an ERP may not have posted yet (C-062)
 MAX_HYPOTHESES = 3
 
 
@@ -92,7 +93,7 @@ class ReconciliationEngine(Engine):
             run=EngineRun(run_id=ctx.run_id, tenant_id=snap.tenant_id, engine_name=self.name,
                           engine_version=self.version, input_snapshot_id=snap.snapshot_id,
                           period=Period(start=snap.window[0], end=snap.window[1])),
-            currency=money_currency(snap.capabilities), window_days=WINDOW_DAYS, tolerance_pct=TOLERANCE_PCT,
+            currency=money_currency(snap.capabilities), window_days=WINDOW_DAYS, grace_days=GRACE_DAYS, tolerance_pct=TOLERANCE_PCT,
             scopes=scopes, days=days, data_origin=snap.capabilities.data_origin or "unknown",
         )  # fmt: skip
         return EngineOutput(data={"reconciliation": days}, result=result.model_dump(mode="json"))
@@ -129,8 +130,10 @@ class ReconciliationEngine(Engine):
                 diff = float(q - p)
                 pct = diff / float(p) * 100 if p else None
                 status = "matched" if diff == 0 or (pct is not None and abs(pct) <= TOLERANCE_PCT) else "discrepancy"
+            if status in ("discrepancy", "pos_only") and (last - day.date()).days < GRACE_DAYS:  # type: ignore[operator]
+                status = "pending"  # the ERP may simply not have posted it yet: not judged, no hypotheses (C-062)
             hyps: list[ReconHypothesis] = []
-            if status != "matched":
+            if status not in ("matched", "pending"):
                 hyps = self._hypotheses(day, status, diff, p, q, disc.get(day), stable, med, gaps, pos_by)
             out.append(ReconDay(
                 branch_id=branch, business_date=day.date(), status=status, pos_net_sales=_r(p), erp_net_sales=_r(q),
@@ -233,15 +236,15 @@ class ReconciliationEngine(Engine):
 
     @staticmethod
     def _scope(branch: str | None, days: list[ReconDay], last: object) -> ReconScope:
-        both = [d for d in days if d.difference is not None]
+        both = [d for d in days if d.difference is not None and d.status != "pending"]
         pos = sum(d.pos_net_sales or 0.0 for d in both)
         erp = sum(d.erp_net_sales or 0.0 for d in both)
-        openers = [d for d in days if d.status != "matched"]
+        openers = [d for d in days if d.status not in ("matched", "pending")]
         oldest = min((d.business_date for d in openers), default=None)
         return ReconScope(
             scope="branch" if branch else "network", branch_id=branch, days_compared=len(both),
             pos_net_sales=_r(pos) if both else None, erp_net_sales=_r(erp) if both else None,
             variance=_r(erp - pos) if both else None, variance_pct=_r((erp - pos) / pos * 100) if both and pos else None,
             match_rate_pct=_r(sum(d.status == "matched" for d in both) / len(both) * 100, 1) if both else None,
-            open_discrepancies=len(openers), oldest_open_days=None if oldest is None else (last - oldest).days,  # type: ignore[operator]
+            pending_days=sum(d.status == "pending" for d in days), open_discrepancies=len(openers), oldest_open_days=None if oldest is None else (last - oldest).days,  # type: ignore[operator]
         )  # fmt: skip
