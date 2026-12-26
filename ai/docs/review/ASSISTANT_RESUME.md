@@ -1,6 +1,15 @@
 # Assistant work: resume note (26 Dec 2026)
 
-Branch `feat/assistant-agents`, worktree `brancheye-ai-assistant`. Local commits only: no push, no merge, no PR.
+Branch `feat/assistant-agents`, worktree `brancheye-ai-assistant` (the Qwen download and benchmark run there: do not
+touch it). Local commits only: no push, no merge, no PR.
+
+## Rebased onto the forecast branch (26 Dec 2026, evening)
+`feat/assistant-agents-rebased`, worktree `brancheye-ai-assistant-rebased`: the same commits rebased on local
+`fix/pre-launch-2` `de91b2a`, plus a fix for the three golden failures (the fixtures fingerprint ignores exactly the
+fields the forecast branch added, golden v1 to v3 untouched) and tests for the merged client and for chat with the run
+queue. Everything is in `docs/review/ASSISTANT_REBASE_REPORT.md`. `feat/assistant-agents` is unchanged and is the fallback.
+Next: when PR #2 merges, `git rebase --onto ai/main de91b2a feat/assistant-agents-rebased`; then swap the calendar stub
+for `data.calendar_context` (its own change). Decision waiting for Mohamed: tenant in the C-022 key (report section 4).
 
 ## Done (commits after `8731456`)
 `516028f` hide tools with no backend; `a6fe349` forecast cap (14 days, 70 rows); `02671da` hard turn deadline;
@@ -16,7 +25,7 @@ Re-run the trial merge if the forecast head moves (`ai/docs/plans/merge/README.m
 1. Resume the Qwen download (`make assistant-model`, then `OLLAMA_CONTEXT_LENGTH=16384 make assistant-benchmark` and
    `python -m eval.release_gate --profile qwen-local`). Without it no real-model quality or p50/p95 exists.
 2. Report and Document Analysis tools/agents: now or after launch (designed only, `docs/plans/ASSISTANT_FILES.md`).
-3. Derive `data_until` from `snapshot.json` instead of reading parquet in the turn (`agent/context.py:SnapshotFacts`).
+3. ~~Derive `data_until` from `snapshot.json`~~ done (`cb48c5c`).
 
 ## Gotchas
 Gate copies (`rsync` without git) fail two `test_benchmarks.py` fingerprint tests; they pass in the worktree. Changing a

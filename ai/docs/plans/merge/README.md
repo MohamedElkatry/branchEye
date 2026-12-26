@@ -1,5 +1,8 @@
 # Merging this branch with the forecast branch
 
+> Done on `feat/assistant-agents-rebased` (26 Dec 2026, a rebase onto `fix/pre-launch-2` `de91b2a`): see
+> `docs/review/ASSISTANT_REBASE_REPORT.md`. The recipe below is the original merge route and stays as the fallback.
+
 Checked 24 Dec 2026 against `fix/pre-launch-hardening` at `9ddaa44`, in a scratch clone.
 
 The patch adds our side on top of **their** `main.py` and `dotnet_client.py`, so newer work there is kept. If they
