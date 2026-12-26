@@ -35,3 +35,12 @@ Re-run the trial merge if the forecast head moves (`ai/docs/plans/merge/README.m
 ## Gotchas
 Gate copies (`rsync` without git) fail two `test_benchmarks.py` fingerprint tests; they pass in the worktree. Changing a
 system prompt, `config/models.yaml`, `agent/policy.py` or golden v3 needs `python -m eval.release_gate --mock --stamp`.
+
+## Update 26 Dec 2026 (evening)
+- **Real-model evaluation is BLOCKED: Mohamed stopped the Qwen download on 26 Dec.** The pull had been resumed on his yes
+  and reached about 80% (a network drop, `max retries exceeded: EOF`, then a retry loop). Stopped on his word; the partial
+  blobs stay in `~/.ollama/models/blobs`. `make assistant-benchmark` and `python -m eval.release_gate --profile qwen-local`
+  were NOT run: no quality or p50/p95 exists. Never resume without a new yes from him.
+- Decision 3 is done: `data_until` and branch facts come from `snapshot.json` (commit `cb48c5c`), no Parquet in a turn.
+  Snapshots saved before it give unknown branch facts until the next refresh.
+- Decision 2 (Report and Document Analysis): after launch, not built.
