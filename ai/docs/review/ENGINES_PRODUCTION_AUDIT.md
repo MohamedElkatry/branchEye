@@ -545,3 +545,56 @@ after the moon-sighting overrides merge; all P2 items. Without them menu enginee
 | POS vs ERP | **Hidden until `erp-daily-sales` exists** | skipped, nothing published, without the dataset |
 | Price elasticity | **Experimental (Expected Impact hidden)** | flag off by default |
 | Strategic assessment | **Limited (no overall score when key inputs are missing)** | headline `partial`; there is no score |
+
+---
+
+# Fixes applied, round 2 (26 Dec 2026, same branch `fix/engines-blockers`): the remaining P1 and P2 items
+
+One commit per item, each with tests that fail without the change (they use a field, function or status that did not exist).
+
+| Item | Commit subject | What changed | Contract | Tests |
+|---|---|---|---|---|
+| P1-7 menu classes | "P1-7: no menu class at low cost coverage or for a new item" | A scope with under 80% of net sales costed shows no class at all (`classes_withheld`); an item that sold on fewer than 14 days of the window has none (`new_item`); `class_reason` and `days_sold` say why. Demo: branch 3 went from 26 "puzzles" to 2 (24 items sold on fewer than 14 days are unclassified). | C-060 | `test_menu_engineering::test_low_cost_coverage_gives_no_class`, `::test_new_item_gets_no_class` |
+| P1-8 staffing | "P1-8: no staffing suggestion on fewer than 14 days of labour data" | `staffing.status` is `no_labour_data` unless labour exists on at least 14 trading days of the window; `labour_days` / `min_labour_days` published. | C-061 | `test_peak_hours::test_too_few_labour_days_give_no_staffing_suggestion` |
+| P1-10 POS vs ERP | "P1-10: POS vs ERP gives the newest days grace" | A differing or missing day within `GRACE_DAYS` (2, `BE_RECON_GRACE_DAYS`) of the last day is `pending`: no hypotheses, not open, not compared. | C-062 | `test_reconciliation::test_the_newest_days_the_erp_has_not_posted_are_pending_not_discrepancies` |
+| P1-11 calendar source | "P1-11: one calendar function for occasions and anomaly" | `data/occasions.calendar_for` is the one place the engines build the calendar; occasions and anomaly read it; a guard test fails if another engine module calls `build_calendar`. | C-063 (no schema change) | `tests/test_engine_calendar_source.py` (3 tests) |
+| P2-1 volume floor | "P2-1: no sales signal for a branch under 10 orders" | A branch with a median trading day under 10 orders gets no sales signal and the alerts say `insufficient_data` for its sales types (never "no alerts"). | none | `test_anomaly::test_a_tiny_branch_gets_no_sales_signal_and_the_alerts_say_unchecked` |
+| P2-2 Arabic wording | done in P1-2 (589134c) | "بسبب" removed from the root-cause texts; a test scans every root-cause and action text for causal or certain wording in both languages. | C-057 | `test_engine_blockers_p12` |
+| P2-3 action baseline | "P2-3: action plan checks carry their baseline value and period" | `ActionCheck.baseline_value` / `baseline_period`, separate from `target`. | C-064 | `test_action_plans::test_the_baseline_value_and_period_are_their_own_fields` |
+| P2-4 rounding | "P2-4: one rounding function" | `engines/rounding.py` (`r`, `MONEY_DP`, `PCT_DP`, `UNIT_COST_DP`); the six private copies are gone; infinity is published as null. | none | `tests/test_engine_rounding.py` |
+| P2-5 multiple testing | "P2-5: price elasticity controls the false discovery rate" | Benjamini-Hochberg across every product tested; an estimate is kept only when `q_value <= 0.05`, else `reason = multiple_testing`. | C-065 | `test_price_elasticity` (3 new tests) |
+| P2-6 `plan(only=)` | "P2-6: running one engine alone also runs its optional inputs" | `plan(only=["alerts"])` includes anomaly, product performance, forecast and metrics, never consumers. | none | `test_orchestrator::test_running_one_engine_also_runs_its_optional_inputs` |
+| P2-7 master cost | "P2-7: menu items say whether their cost is a recipe or today's master cost" | `MenuItem.cost_basis` (`recipe`, `current_master_cost`, `mixed`) and `MenuScope.master_cost_sales_pct`; the master cost itself stays undated (needs .NET, below). | C-066 | `test_menu_engineering::test_the_cost_basis_says_recipe_or_todays_master_cost` |
+
+P1-4, P1-5, P1-6, P1-9, P1-12 and P2-2 were fixed in round 1; P1-1, P1-2, P1-3, P1-13 and P0-1 to P0-3 as listed above.
+
+## Deferred, needs owner / .NET (not built, by rule)
+
+| Item | Why it is not done here | What is needed |
+|---|---|---|
+| Dated product costs (rest of P2-7) | The product list's `unit_cost` has no date; the AI can only label it (`current_master_cost`). | .NET serves a `product-costs` dataset with `effective_from` (C-066 handoff); then the marts cost past days at that day's cost. |
+| Calendar in the forecast package | `engines/forecast/calendar_features.py` builds its own calendar (forecast-owned). | After the merge, make it call `data.occasions.calendar_for` and apply the configurable overrides (C-028) in that one function. |
+| `metrics` edge of the forecast engine | `engines/forecast/engine.py` is forecast-owned. | Move `depends_on = ("metrics",)` to `optional_deps` (one line). |
+| Supplier terms (rest of P1-9) | Pack size, VAT, minimum order, lead time and payment terms are not in `item-prices`. | .NET serves them (C-058 handoff). |
+| Staffing visibility, POS vs ERP dataset, per-tenant Expected Impact switch | UI / data decisions. | See handoffs 4, 7 and the launch matrix. |
+
+## Revised launch matrix after round 2
+
+| Engine | Ships as | Change in round 2 |
+|---|---|---|
+| Alerts | Full | tiny branches are `insufficient_data`, never "no alerts" |
+| Forecast screen | Full | unchanged |
+| Root cause | Limited (hypotheses only) | unchanged |
+| Action plans | Limited (draft only) | baseline value and period |
+| Menu engineering | Limited (by cost quality) | gates in the engine now: no class below 80% cost coverage or 14 days; cost basis labelled |
+| Weekly summary | Limited | unchanged |
+| Occasion plans | Limited | one calendar source with anomaly |
+| Peak hours | Demand analytics; staffing now also gated by 14 labour days in the engine | `staffing.status` |
+| Supplier prices | Experimental (price comparison only) | unchanged |
+| POS vs ERP | Hidden until `erp-daily-sales` exists | then Limited, with 2 grace days |
+| Price elasticity | Experimental (Expected Impact hidden) | multiple-testing control |
+| Strategic assessment | Limited | unchanged |
+
+## Verification, round 2
+
+Run on code commit `4f5a077` (Python 3.12, Darwin arm64): full suite with coverage (same command as the CI workflow) **1115 passed, 0 failed, 22 skipped** (Rossmann/Kaggle files absent), 0 errors, 847.7 s, coverage **96.57%** (gate 90%); `ruff check` and `ruff format --check` clean (293 files); `mypy` no issues in 141 files; contract export: no diff. Demo run of all 22 engines (same script and tenant): same engine statuses as after round 1 (15 completed, 7 skipped); menu engineering branch 3: 26 items unclassified (`new_item`) instead of 0, classes 21 star / 26 plowhorse / 2 puzzle / 4 dog instead of 21 / 27 / 26 / 5; staffing `suggested` for the three branches (28 labour days) and `no_labour_data` for the network; price elasticity 3 estimated, 3 tested, 0 demoted by the false-discovery control; alerts, weekly summary and strategic assessment unchanged (`partial`).
