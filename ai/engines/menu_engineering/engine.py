@@ -92,9 +92,9 @@ class MenuEngineeringEngine(Engine):
         if products is None:
             return {}, {}
         ids = products["product_id"].astype(str)
-        return {i: clean_text(n) for i, n in zip(ids, products["name"], strict=True)}, {
-            i: clean_text(c) for i, c in zip(ids, products["category"], strict=True)
-        }  # tenant-written: plain text (C-059)
+        names = {i: clean_text(n) or "" for i, n in zip(ids, products["name"], strict=True)}
+        cats = {i: clean_text(c) or "" for i, c in zip(ids, products["category"], strict=True)}
+        return names, cats  # tenant-written: plain text (C-059)
 
     def _scope(self, rows: pd.DataFrame, branch: str | None, key: str, names: dict[str, str], cats: dict[str, str],
                w: tuple[pd.Timestamp, pd.Timestamp]) -> MenuScope:  # fmt: skip
@@ -112,7 +112,7 @@ class MenuEngineeringEngine(Engine):
             price = r["net_sales"] / r["qty"]
             margin = None if unit_cost is None else price - unit_cost
             items.append(MenuItem(
-                product_id=str(pid), name=names.get(str(pid)), category=cats.get(str(pid)), units=_r(r["qty"], 1) or 0.0,
+                product_id=str(pid), name=names.get(str(pid)) or None, category=cats.get(str(pid)) or None, units=_r(r["qty"], 1) or 0.0,
                 net_sales=_r(r["net_sales"]) or 0.0, net_price=_r(price), unit_cost=_r(unit_cost),
                 unit_margin=_r(margin), margin_pct=None if margin is None or not price else _r(margin / price * 100, 1),
                 popularity_share=_r(r["qty"] / total_units * 100, 2) if total_units else None,

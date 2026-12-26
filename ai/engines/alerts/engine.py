@@ -38,7 +38,7 @@ from __future__ import annotations
 import math
 import os
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 import pandas as pd
 
@@ -225,7 +225,7 @@ class AlertsEngine(Engine):
         )
 
     @staticmethod
-    def _previous(ctx: RunContext) -> tuple[dict | None, str, list[str]]:
+    def _previous(ctx: RunContext) -> tuple[dict | None, Literal["previous_result", "none"], list[str]]:
         """The last published alerts result (the lifecycle's memory), how it was obtained and any warning."""
         reader = ctx.results_reader
         if reader is None:
@@ -380,7 +380,7 @@ class AlertsEngine(Engine):
                 threshold_source=source,
                 basis=sig.details.get("basis") if sig else None,
                 data_sources=[
-                    clean_text(src.name or src.vendor or src.source_id)
+                    clean_text(src.name or src.vendor or src.source_id) or src.source_id
                     for src in snap.capabilities.sources
                     if branch in src.branch_ids and spec.capability in src.capabilities
                 ],

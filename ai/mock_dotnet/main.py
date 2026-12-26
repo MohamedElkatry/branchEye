@@ -169,14 +169,10 @@ def post_result(
     with _RESULTS_LOCK:
         stored = _RESULTS.get((tenant, kind), [])
         newer = _newest(stored, body.get("target"))
-        if (
-            newer is not None
-            and _order(body) is not None
-            and _order(newer) is not None
-            and _order(body) < _order(newer)
-        ):
+        new_order, stored_order = _order(body), None if newer is None else _order(newer)
+        if new_order is not None and stored_order is not None and new_order < stored_order:
             # C-055: a result older than the stored one of the same scope is refused, never applied
-            raise HTTPException(status_code=409, detail={"error": "older_result", "stored": _order(newer)})
+            raise HTTPException(status_code=409, detail={"error": "older_result", "stored": stored_order})
         seen = _RESULT_KEYS.setdefault((tenant, kind), set())
         if idempotency_key and idempotency_key in seen:  # a repeat of a stored result: answered, never stored twice
             return {"stored": False, "duplicate": True, "kind": kind, "count": len(_RESULTS.get((tenant, kind), []))}
