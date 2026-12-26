@@ -36,6 +36,7 @@ from engines.base import Engine, EngineOutput, RunContext
 ENABLED = os.environ.get("BE_PEAK_HOURS", "1").strip() != "0"
 WINDOW_DAYS = 28
 MIN_DAYS = 14
+MIN_LABOUR_DAYS = 14  # staffing needs labour data on at least this many trading days of the window (C-061)
 PRODUCTIVITY_QUANTILE = 0.75
 
 
@@ -156,6 +157,10 @@ class PeakHoursEngine(Engine):
     def _staffing(cur: pd.DataFrame, peak: int, n: int) -> StaffingSuggestion:
         if "labour_hours" not in cur or not cur["labour_hours"].notna().any():
             return StaffingSuggestion(status="no_labour_data", text_key="peak.staffing.no_labour_data")
+        labour_days = int(cur.loc[cur["labour_hours"].notna(), "business_date"].nunique())
+        if labour_days < MIN_LABOUR_DAYS:  # a few days of shifts are no productivity baseline (C-061)
+            return StaffingSuggestion(status="no_labour_data", text_key="peak.staffing.no_labour_data",
+                                      labour_days=labour_days, min_labour_days=MIN_LABOUR_DAYS)  # fmt: skip
         rate = cur["orders_per_labour_hour"].replace([float("inf")], float("nan")).dropna()
         rate = rate[rate > 0]
         at_peak = cur[cur["hour"] == peak]
@@ -168,7 +173,8 @@ class PeakHoursEngine(Engine):
         add = max(0, needed - math.floor(staff + 0.5))  # half up: round() would take 2.5 to 2
         return StaffingSuggestion(
             status="suggested", peak_hour=peak, orders_at_peak=_r(orders), orders_per_staff_hour=_r(target, 2),
-            staff_on_shift=_r(staff), staff_needed=needed, add_staff=add,
+            staff_on_shift=_r(staff), staff_needed=needed, add_staff=add, labour_days=labour_days,
+            min_labour_days=MIN_LABOUR_DAYS,
             text_key="peak.staffing.add" if add else "peak.staffing.ok",
             params={"hour": peak, "add": add, "needed": needed, "on_shift": _r(staff)},
         )  # fmt: skip

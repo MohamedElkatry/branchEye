@@ -96,3 +96,20 @@ def test_a_short_previous_period_is_no_comparison(snap) -> None:
     s = PeakHoursResult.model_validate(_run(short)[1].result).scopes[0]
     assert s.status == "available" and s.previous_period is None and s.avg_orders_per_hour_vs_previous_pct is None
     assert all(b.previous_orders_per_day is None for b in s.hours)
+
+
+def test_too_few_labour_days_give_no_staffing_suggestion(snap) -> None:
+    """P1-8 (C-061): labour data on fewer than MIN_LABOUR_DAYS days of the window is no baseline for a suggestion."""
+    withlab, _ = _with_labour(snap, 9)
+    lab = withlab.tables["labour-hours"]
+    last = sorted(lab["business_date"].unique())[-(ph.MIN_LABOUR_DAYS - 1) :]  # one day short of the minimum
+    few = replace(withlab, tables={**withlab.tables, "labour-hours": lab[lab["business_date"].isin(last)]})
+    for scope in PeakHoursResult.model_validate(_run(few)[1].result).scopes:
+        st = scope.staffing
+        assert st is not None and st.status == "no_labour_data" and st.add_staff is None and st.staff_needed is None
+        if scope.branch_id:
+            assert 0 < st.labour_days < ph.MIN_LABOUR_DAYS and st.min_labour_days == ph.MIN_LABOUR_DAYS
+    enough = lab[lab["business_date"].isin(sorted(lab["business_date"].unique())[-ph.MIN_LABOUR_DAYS :])]
+    ok = replace(withlab, tables={**withlab.tables, "labour-hours": enough})
+    s = next(x for x in PeakHoursResult.model_validate(_run(ok)[1].result).scopes if x.branch_id == "fdx:RUH-01")
+    assert s.staffing is not None and s.staffing.status == "suggested" and s.staffing.labour_days >= ph.MIN_LABOUR_DAYS

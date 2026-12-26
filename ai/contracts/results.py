@@ -1027,6 +1027,8 @@ class StaffingSuggestion(Contract):
     staff_on_shift: float | None = None  # average at the peak hour
     staff_needed: int | None = None
     add_staff: int | None = Field(default=None, ge=0)  # 0: the staffing already covers it
+    labour_days: int | None = Field(default=None, ge=0)  # trading days of the window with labour data (C-061)
+    min_labour_days: int | None = None  # fewer labour days than this: no suggestion, `no_labour_data` (C-061)
     text_key: str  # peak.staffing.<add | ok | no_labour_data | no_orders>
     params: dict[str, Any] = {}
 

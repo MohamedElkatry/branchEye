@@ -12422,6 +12422,31 @@
               "default": null,
               "title": "Add Staff"
             },
+            "labour_days": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Labour Days"
+            },
+            "min_labour_days": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Min Labour Days"
+            },
             "text_key": {
               "title": "Text Key",
               "type": "string"
@@ -12663,6 +12688,31 @@
               ],
               "default": null,
               "title": "Add Staff"
+            },
+            "labour_days": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Labour Days"
+            },
+            "min_labour_days": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Min Labour Days"
             },
             "text_key": {
               "title": "Text Key",
@@ -13001,6 +13051,31 @@
           ],
           "default": null,
           "title": "Add Staff"
+        },
+        "labour_days": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Labour Days"
+        },
+        "min_labour_days": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Min Labour Days"
         },
         "text_key": {
           "title": "Text Key",

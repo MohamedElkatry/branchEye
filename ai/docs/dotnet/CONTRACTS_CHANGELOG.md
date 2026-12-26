@@ -628,3 +628,9 @@ item sold on at least `min_days_sold` (14) days of the window. Otherwise `menu_c
 (`cost_unknown`, `new_item`, `low_cost_coverage`); `MenuItem.days_sold` is published. `MenuScope.classes_withheld` is true when the whole
 scope is under the coverage minimum; `unclassified` counts every item without a class. **.NET/UI:** show "not enough data" with the
 reason instead of a class; never treat a missing class as a "dog".
+
+## C-061 (proposed): staffing needs labour data on at least 14 days (26 Dec 2026, branch `fix/engines-blockers`, not merged)
+
+`peak-hours` (additive). `StaffingSuggestion.labour_days` (trading days of the window with labour data) and `min_labour_days` (14).
+With fewer labour days the status is `no_labour_data` and there is no staff number. **.NET/UI:** keep staffing hidden unless
+`status = suggested`.
