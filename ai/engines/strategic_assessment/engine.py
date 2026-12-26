@@ -22,7 +22,14 @@ from __future__ import annotations
 import os
 from typing import Any
 
-from connect.coverage import FULL, branch_alert_status, missing_sources, not_checked_count, tenant_alert_status
+from connect.coverage import (
+    FULL,
+    branch_alert_status,
+    missing_sources,
+    not_checked_count,
+    source_ref,
+    tenant_alert_status,
+)
 from contracts.common import Period
 from contracts.results import (
     AssessmentScope,
@@ -30,7 +37,6 @@ from contracts.results import (
     EngineRun,
     StrategicAssessmentResult,
     SummaryLine,
-    SummarySource,
 )
 from engines.base import Engine, EngineOutput, RunContext
 from engines.weekly_summary.engine import WeeklySummaryEngine
@@ -86,7 +92,7 @@ class StrategicAssessmentEngine(Engine):
                           engine_version=self.version, input_snapshot_id=snap.snapshot_id,
                           period=Period(start=snap.window[0], end=snap.window[1])),
             period=Period(start=snap.window[0], end=snap.window[1]),
-            sources=[SummarySource(kind=k, run_id=str(d["run"]["run_id"])) for k, d in docs.items()],
+            sources=[source_ref(k, d) for k, d in docs.items()],
             sources_missing=missing, completeness="complete" if complete else "partial",
             scopes=scopes, data_origin=snap.capabilities.data_origin or "unknown",
         )  # fmt: skip

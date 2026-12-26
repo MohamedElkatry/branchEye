@@ -557,3 +557,30 @@ and nothing may be inferred from absence).
   absent from `items`**. Show `monitoring_unavailable` as "open, not checked since <last_seen>". `notify` fires once per
   `alert_id`; a carried alert keeps the `notify` it had. The mock `GET /ai/results/alerts?branch_id=` trims `resolved_items`
   and `branch_coverage` to the branch.
+
+## C-055 (proposed): one result envelope and monotonic publishing (26 Dec 2026, branch `fix/engines-blockers`, not merged)
+
+Additive to every result (`EngineRun`, the `run` block), stamped by the orchestrator for EVERY engine and for Insights, so no
+engine can forget a field. Before: `data_as_of` existed on 2 of 13 results, `contract_version` was missing on metrics, the insights
+result had no envelope at all, `period` was null on metrics and forecasts.
+
+| Field | Meaning |
+|---|---|
+| `tenant_id`, `run_id`, `engine_name`, `engine_version`, `input_snapshot_id`, `status`, `warnings`, `created_at` | as before |
+| `period` | the DATA window the run analysed (the snapshot's); lines carry their own windows. Never null now |
+| `data_as_of` | the snapshot's last business day |
+| `contract_version` | the result's contract (metrics: its `metric_version`; insights: `insights.v1`) |
+| `result_version` | microseconds since the epoch of `created_at`: strictly increasing per scope |
+| `input_result_ids`, `inputs[{engine, kind, run_id, input_snapshot_id, engine_version, data_as_of, period}]` | the results this one consumed |
+| `coverage {status, branches, inputs_missing[{kind, reason}]}` | `partial` when a declared input was not available (`not_run`, `skipped`, `failed`, `not_delivered`, `other_snapshot`, `other_period`) |
+
+- **Never mixing snapshots or periods.** An engine's output built from another snapshot or another `data_as_of` than the run's
+  is refused as an input (`sources_missing` says `other_snapshot` / `other_period`); the weekly summary and the strategic
+  assessment list each source with its own `data_as_of`, `input_snapshot_id`, versions (`SummarySource`). Insights are built only
+  from signals of THIS snapshot written by engines that completed in THIS run; signals of earlier runs are history.
+- **Monotonic publishing (.NET MUST).** Store a result for `(tenant_id, kind, target)` only if `(run.data_as_of,
+  run.result_version)` is greater than or equal to the stored one; otherwise refuse it with `409` `{"error": "older_result"}`.
+  An identical repeat (same Idempotency-Key, C-022) is answered, not stored twice. A slow retry or a second container can therefore
+  never overwrite a newer result. A result without these fields (an older AI) is accepted as before. The mock implements it.
+- **Isolation.** `tenant_id` is in every envelope and `.NET` already scopes by it (C-022 scope: tenant, kind, key); two tenants
+  with the same branch ids never share a document, a key or an order.

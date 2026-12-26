@@ -139,6 +139,19 @@ def get_data(
     }
 
 
+def _order(body: dict[str, Any]) -> tuple[str, int] | None:
+    """(data_as_of, result_version) of a result, or None for one without the C-055 envelope."""
+    run = body.get("run") or {}
+    if run.get("data_as_of") is None or run.get("result_version") is None:
+        return None
+    return str(run["data_as_of"]), int(run["result_version"])
+
+
+def _newest(stored: list[dict[str, Any]], target: str | None) -> dict[str, Any] | None:
+    scoped = [b for b in stored if b.get("target") == target and _order(b) is not None]
+    return max(scoped, key=lambda b: _order(b) or ("", 0), default=None)
+
+
 _RESULT_KEYS: dict[tuple[str, str], set[str]] = {}  # Idempotency-Key values seen per tenant and kind (C-022)
 _RESULTS_LOCK = threading.Lock()  # FastAPI runs sync endpoints in a thread pool: check and store as one step
 
@@ -154,6 +167,16 @@ def post_result(
     if run.get("tenant_id") not in (None, tenant):
         raise HTTPException(status_code=403, detail="result belongs to another tenant")
     with _RESULTS_LOCK:
+        stored = _RESULTS.get((tenant, kind), [])
+        newer = _newest(stored, body.get("target"))
+        if (
+            newer is not None
+            and _order(body) is not None
+            and _order(newer) is not None
+            and _order(body) < _order(newer)
+        ):
+            # C-055: a result older than the stored one of the same scope is refused, never applied
+            raise HTTPException(status_code=409, detail={"error": "older_result", "stored": _order(newer)})
         seen = _RESULT_KEYS.setdefault((tenant, kind), set())
         if idempotency_key and idempotency_key in seen:  # a repeat of a stored result: answered, never stored twice
             return {"stored": False, "duplicate": True, "kind": kind, "count": len(_RESULTS.get((tenant, kind), []))}

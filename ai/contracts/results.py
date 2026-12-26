@@ -86,7 +86,48 @@ DriftMetric = Annotated[str, *_open(DRIFT_METRICS, "drift metric")]
 HorizonBucket = Annotated[str, *_open(HORIZON_BUCKETS, "horizon bucket")]
 
 
+SOURCE_MISSING_REASONS = ("not_run", "skipped", "failed", "not_delivered", "other_snapshot", "other_period")
+COMPLETENESS = ("complete", "partial")
+SourceMissingReason = Annotated[str, *_open(SOURCE_MISSING_REASONS, "missing source reason")]
+Completeness = Annotated[str, *_open(COMPLETENESS, "completeness")]
+
+
+class SourceMissing(Contract):
+    """An input document this result could not use (its engine did not run, was skipped or failed, or its result was
+    not delivered to .NET). The lines that would come from it are absent, and that absence is not good news."""
+
+    kind: str
+    reason: SourceMissingReason
+
+
+class InputRef(Contract):
+    """One result this one was built from (C-055): which, from which run and snapshot, as of which day."""
+
+    engine: str
+    kind: str | None = None  # the result kind it published (None: in-process only)
+    run_id: str
+    input_snapshot_id: str
+    engine_version: str
+    data_as_of: date | None = None
+    period: Period | None = None
+
+
+class RunCoverage(Contract):
+    """C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`)."""
+
+    status: Completeness = "complete"
+    branches: list[str] = []  # the branches of the snapshot this run covered
+    inputs_missing: list[SourceMissing] = []
+
+
 class EngineRun(Contract):
+    """The envelope of every published result (C-055). Fields beyond the first block are stamped by the orchestrator
+    for every engine, so none can forget them.
+
+    `period` is the DATA window the run analysed (the snapshot's), not the window a line describes: lines carry their
+    own windows. `data_as_of` is the snapshot's last business day. `result_version` orders results of one scope (see
+    `ORDERING_RULE`): .NET refuses a result older than the stored one."""
+
     run_id: str
     tenant_id: str
     engine_name: str
@@ -96,6 +137,18 @@ class EngineRun(Contract):
     status: RunStatus = "completed"
     warnings: list[str] = []
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    data_as_of: date | None = None
+    contract_version: str | None = None
+    result_version: int | None = None  # microseconds since the epoch of created_at: strictly increases per scope
+    input_result_ids: list[str] = []  # "<kind or engine>:<run_id>" of every result consumed
+    inputs: list[InputRef] = []
+    coverage: RunCoverage | None = None
+
+
+ORDERING_RULE = (
+    "A result replaces the stored result of the same (tenant_id, kind, target) only if (run.data_as_of, "
+    "run.result_version) is greater than or equal to the stored one; otherwise .NET refuses it (409 older_result)."
+)
 
 
 class MetricRow(Contract):
@@ -809,23 +862,14 @@ WeeklyContractVersion = Annotated[str, *_open(WEEKLY_CONTRACT_VERSIONS, "weekly 
 SummaryLineKind = Annotated[str, *_open(SUMMARY_LINE_KINDS, "summary line kind")]
 
 
-SOURCE_MISSING_REASONS = ("not_run", "skipped", "failed", "not_delivered")
-COMPLETENESS = ("complete", "partial")
-SourceMissingReason = Annotated[str, *_open(SOURCE_MISSING_REASONS, "missing source reason")]
-Completeness = Annotated[str, *_open(COMPLETENESS, "completeness")]
-
-
-class SourceMissing(Contract):
-    """An input document this result could not use (its engine did not run, was skipped or failed, or its result was
-    not delivered to .NET). The lines that would come from it are absent, and that absence is not good news."""
-
-    kind: str
-    reason: SourceMissingReason
-
-
 class SummarySource(Contract):
     kind: str  # the result kind read, e.g. alerts
     run_id: str  # its run (the same run as the summary)
+    # C-055: each input's own date, so a best-available summary shows what it is made of
+    input_snapshot_id: str | None = None
+    data_as_of: date | None = None
+    engine_version: str | None = None
+    contract_version: str | None = None
 
 
 class SummaryLine(Contract):

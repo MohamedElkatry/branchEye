@@ -276,9 +276,19 @@ class InsightBuilder(Engine):
         if ctx.signal_store is None:
             return EngineOutput(status="skipped", warnings=["no signal store"])
         # only findings about the period this run analysed; older signals are history, not current insights
-        signals = ctx.signal_store.query(ctx.snapshot.tenant_id, overlaps=ctx.snapshot.window)
+        signals = [
+            s
+            for s in ctx.signal_store.query(ctx.snapshot.tenant_id, overlaps=ctx.snapshot.window)
+            # only what THIS run's engines found on THIS snapshot (C-055): a signal left in the store by an earlier run
+            # (its engine failed or did not run now, or it read other data) is history, never a current insight
+            if s.input_snapshot_id == ctx.snapshot.snapshot_id and ctx.upstream(s.engine) is not None
+        ]
         insights = build_insights(signals) + budget_insights(ctx)
         return EngineOutput(
             data={"insights": insights},
-            result={"run_id": ctx.run_id, "items": [i.model_dump(mode="json") for i in insights]},
+            result={
+                "contract_version": "insights.v1",
+                "run_id": ctx.run_id,
+                "items": [i.model_dump(mode="json") for i in insights],
+            },
         )

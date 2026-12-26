@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from contracts.results import SourceMissing
+from contracts.results import SourceMissing, SummarySource
 from engines.base import RunContext
 
 FULL = ("no_alerts", "alerts_found")  # every applicable alert type was evaluated for the branch
@@ -21,6 +21,8 @@ def missing_sources(ctx: RunContext, sources: dict[str, str]) -> list[SourceMiss
         got = ctx.outputs.get(engine)
         if engine in ctx.unpublished:
             reason = "not_delivered"
+        elif engine in ctx.rejected:  # built from another snapshot or period: never combined (C-055)
+            reason = ctx.rejected[engine]
         elif got is None:
             reason = "not_run"
         elif got.status != "completed" or got.result is None:
@@ -61,3 +63,13 @@ def not_checked_count(alerts_doc: dict[str, Any], branch: str | None) -> int:
         if str(c.get("branch_id")) == branch:
             return len(c.get("types_not_evaluated") or [])
     return 0
+
+
+def source_ref(kind: str, doc: dict[str, Any]) -> SummarySource:
+    """The input a composite result was built from, with its own date and versions (best-available mode shows them)."""
+    run = doc.get("run") or {}
+    return SummarySource(
+        kind=kind, run_id=str(run.get("run_id")), input_snapshot_id=run.get("input_snapshot_id"),
+        data_as_of=run.get("data_as_of"), engine_version=run.get("engine_version"),
+        contract_version=run.get("contract_version") or doc.get("contract_version"),
+    )  # fmt: skip

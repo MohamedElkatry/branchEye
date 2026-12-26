@@ -258,6 +258,12 @@ Every result carries an `EngineRun` so any number can be traced to its data and 
 | `status` | string, open set: `completed` \| `skipped` \| `failed` | no | default `"completed"` |
 | `warnings` | list[string] | no | default `[]` |
 | `created_at` | datetime (ISO 8601, UTC) | no |  |
+| `data_as_of` | date (YYYY-MM-DD) \| null | no | default `null` |
+| `contract_version` | string \| null | no | default `null` |
+| `result_version` | int \| null | no | default `null` |
+| `input_result_ids` | list[string] | no | default `[]` |
+| `inputs` | list[InputRef] | no | default `[]` |
+| `coverage` | RunCoverage \| null | no | default `null` |
 
 ### MetricsResult
 

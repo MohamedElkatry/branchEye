@@ -1322,6 +1322,72 @@
     },
     "EngineRun": {
       "$defs": {
+        "InputRef": {
+          "additionalProperties": false,
+          "description": "One result this one was built from (C-055): which, from which run and snapshot, as of which day.",
+          "properties": {
+            "engine": {
+              "title": "Engine",
+              "type": "string"
+            },
+            "kind": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Kind"
+            },
+            "run_id": {
+              "title": "Run Id",
+              "type": "string"
+            },
+            "input_snapshot_id": {
+              "title": "Input Snapshot Id",
+              "type": "string"
+            },
+            "engine_version": {
+              "title": "Engine Version",
+              "type": "string"
+            },
+            "data_as_of": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Data As Of"
+            },
+            "period": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Period"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            }
+          },
+          "required": [
+            "engine",
+            "run_id",
+            "input_snapshot_id",
+            "engine_version"
+          ],
+          "title": "InputRef",
+          "type": "object"
+        },
         "Period": {
           "additionalProperties": false,
           "properties": {
@@ -1342,9 +1408,73 @@
           ],
           "title": "Period",
           "type": "object"
+        },
+        "RunCoverage": {
+          "additionalProperties": false,
+          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).",
+          "properties": {
+            "status": {
+              "default": "complete",
+              "description": "completeness. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Status",
+              "type": "string",
+              "x-known-values": [
+                "complete",
+                "partial"
+              ]
+            },
+            "branches": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "title": "Branches",
+              "type": "array"
+            },
+            "inputs_missing": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/SourceMissing"
+              },
+              "title": "Inputs Missing",
+              "type": "array"
+            }
+          },
+          "title": "RunCoverage",
+          "type": "object"
+        },
+        "SourceMissing": {
+          "additionalProperties": false,
+          "description": "An input document this result could not use (its engine did not run, was skipped or failed, or its result was\nnot delivered to .NET). The lines that would come from it are absent, and that absence is not good news.",
+          "properties": {
+            "kind": {
+              "title": "Kind",
+              "type": "string"
+            },
+            "reason": {
+              "description": "missing source reason. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Reason",
+              "type": "string",
+              "x-known-values": [
+                "not_run",
+                "skipped",
+                "failed",
+                "not_delivered",
+                "other_snapshot",
+                "other_period"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "reason"
+          ],
+          "title": "SourceMissing",
+          "type": "object"
         }
       },
       "additionalProperties": false,
+      "description": "The envelope of every published result (C-055). Fields beyond the first block are stamped by the orchestrator\nfor every engine, so none can forget them.\n\n`period` is the DATA window the run analysed (the snapshot's), not the window a line describes: lines carry their\nown windows. `data_as_of` is the snapshot's last business day. `result_version` orders results of one scope (see\n`ORDERING_RULE`): .NET refuses a result older than the stored one.",
       "properties": {
         "run_id": {
           "title": "Run Id",
@@ -1400,6 +1530,70 @@
           "format": "date-time",
           "title": "Created At",
           "type": "string"
+        },
+        "data_as_of": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Data As Of"
+        },
+        "contract_version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Contract Version"
+        },
+        "result_version": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Result Version"
+        },
+        "input_result_ids": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Input Result Ids",
+          "type": "array"
+        },
+        "inputs": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/InputRef"
+          },
+          "title": "Inputs",
+          "type": "array"
+        },
+        "coverage": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RunCoverage"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
@@ -1466,6 +1660,7 @@
       "$defs": {
         "EngineRun": {
           "additionalProperties": false,
+          "description": "The envelope of every published result (C-055). Fields beyond the first block are stamped by the orchestrator\nfor every engine, so none can forget them.\n\n`period` is the DATA window the run analysed (the snapshot's), not the window a line describes: lines carry their\nown windows. `data_as_of` is the snapshot's last business day. `result_version` orders results of one scope (see\n`ORDERING_RULE`): .NET refuses a result older than the stored one.",
           "properties": {
             "run_id": {
               "title": "Run Id",
@@ -1521,6 +1716,70 @@
               "format": "date-time",
               "title": "Created At",
               "type": "string"
+            },
+            "data_as_of": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Data As Of"
+            },
+            "contract_version": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Contract Version"
+            },
+            "result_version": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Result Version"
+            },
+            "input_result_ids": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "title": "Input Result Ids",
+              "type": "array"
+            },
+            "inputs": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/InputRef"
+              },
+              "title": "Inputs",
+              "type": "array"
+            },
+            "coverage": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RunCoverage"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
             }
           },
           "required": [
@@ -1531,6 +1790,72 @@
             "input_snapshot_id"
           ],
           "title": "EngineRun",
+          "type": "object"
+        },
+        "InputRef": {
+          "additionalProperties": false,
+          "description": "One result this one was built from (C-055): which, from which run and snapshot, as of which day.",
+          "properties": {
+            "engine": {
+              "title": "Engine",
+              "type": "string"
+            },
+            "kind": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Kind"
+            },
+            "run_id": {
+              "title": "Run Id",
+              "type": "string"
+            },
+            "input_snapshot_id": {
+              "title": "Input Snapshot Id",
+              "type": "string"
+            },
+            "engine_version": {
+              "title": "Engine Version",
+              "type": "string"
+            },
+            "data_as_of": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Data As Of"
+            },
+            "period": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Period"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            }
+          },
+          "required": [
+            "engine",
+            "run_id",
+            "input_snapshot_id",
+            "engine_version"
+          ],
+          "title": "InputRef",
           "type": "object"
         },
         "MetricRow": {
@@ -1603,6 +1928,69 @@
           ],
           "title": "Period",
           "type": "object"
+        },
+        "RunCoverage": {
+          "additionalProperties": false,
+          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).",
+          "properties": {
+            "status": {
+              "default": "complete",
+              "description": "completeness. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Status",
+              "type": "string",
+              "x-known-values": [
+                "complete",
+                "partial"
+              ]
+            },
+            "branches": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "title": "Branches",
+              "type": "array"
+            },
+            "inputs_missing": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/SourceMissing"
+              },
+              "title": "Inputs Missing",
+              "type": "array"
+            }
+          },
+          "title": "RunCoverage",
+          "type": "object"
+        },
+        "SourceMissing": {
+          "additionalProperties": false,
+          "description": "An input document this result could not use (its engine did not run, was skipped or failed, or its result was\nnot delivered to .NET). The lines that would come from it are absent, and that absence is not good news.",
+          "properties": {
+            "kind": {
+              "title": "Kind",
+              "type": "string"
+            },
+            "reason": {
+              "description": "missing source reason. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Reason",
+              "type": "string",
+              "x-known-values": [
+                "not_run",
+                "skipped",
+                "failed",
+                "not_delivered",
+                "other_snapshot",
+                "other_period"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "reason"
+          ],
+          "title": "SourceMissing",
+          "type": "object"
         }
       },
       "additionalProperties": false,
@@ -1634,6 +2022,7 @@
       "$defs": {
         "EngineRun": {
           "additionalProperties": false,
+          "description": "The envelope of every published result (C-055). Fields beyond the first block are stamped by the orchestrator\nfor every engine, so none can forget them.\n\n`period` is the DATA window the run analysed (the snapshot's), not the window a line describes: lines carry their\nown windows. `data_as_of` is the snapshot's last business day. `result_version` orders results of one scope (see\n`ORDERING_RULE`): .NET refuses a result older than the stored one.",
           "properties": {
             "run_id": {
               "title": "Run Id",
@@ -1689,6 +2078,70 @@
               "format": "date-time",
               "title": "Created At",
               "type": "string"
+            },
+            "data_as_of": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Data As Of"
+            },
+            "contract_version": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Contract Version"
+            },
+            "result_version": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Result Version"
+            },
+            "input_result_ids": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "title": "Input Result Ids",
+              "type": "array"
+            },
+            "inputs": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/InputRef"
+              },
+              "title": "Inputs",
+              "type": "array"
+            },
+            "coverage": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RunCoverage"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
             }
           },
           "required": [
@@ -2774,6 +3227,72 @@
           "title": "ForecastSource",
           "type": "object"
         },
+        "InputRef": {
+          "additionalProperties": false,
+          "description": "One result this one was built from (C-055): which, from which run and snapshot, as of which day.",
+          "properties": {
+            "engine": {
+              "title": "Engine",
+              "type": "string"
+            },
+            "kind": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Kind"
+            },
+            "run_id": {
+              "title": "Run Id",
+              "type": "string"
+            },
+            "input_snapshot_id": {
+              "title": "Input Snapshot Id",
+              "type": "string"
+            },
+            "engine_version": {
+              "title": "Engine Version",
+              "type": "string"
+            },
+            "data_as_of": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Data As Of"
+            },
+            "period": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Period"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            }
+          },
+          "required": [
+            "engine",
+            "run_id",
+            "input_snapshot_id",
+            "engine_version"
+          ],
+          "title": "InputRef",
+          "type": "object"
+        },
         "Period": {
           "additionalProperties": false,
           "properties": {
@@ -2793,6 +3312,69 @@
             "end"
           ],
           "title": "Period",
+          "type": "object"
+        },
+        "RunCoverage": {
+          "additionalProperties": false,
+          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).",
+          "properties": {
+            "status": {
+              "default": "complete",
+              "description": "completeness. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Status",
+              "type": "string",
+              "x-known-values": [
+                "complete",
+                "partial"
+              ]
+            },
+            "branches": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "title": "Branches",
+              "type": "array"
+            },
+            "inputs_missing": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/SourceMissing"
+              },
+              "title": "Inputs Missing",
+              "type": "array"
+            }
+          },
+          "title": "RunCoverage",
+          "type": "object"
+        },
+        "SourceMissing": {
+          "additionalProperties": false,
+          "description": "An input document this result could not use (its engine did not run, was skipped or failed, or its result was\nnot delivered to .NET). The lines that would come from it are absent, and that absence is not good news.",
+          "properties": {
+            "kind": {
+              "title": "Kind",
+              "type": "string"
+            },
+            "reason": {
+              "description": "missing source reason. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Reason",
+              "type": "string",
+              "x-known-values": [
+                "not_run",
+                "skipped",
+                "failed",
+                "not_delivered",
+                "other_snapshot",
+                "other_period"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "reason"
+          ],
+          "title": "SourceMissing",
           "type": "object"
         }
       },
@@ -4572,6 +5154,7 @@
       "$defs": {
         "EngineRun": {
           "additionalProperties": false,
+          "description": "The envelope of every published result (C-055). Fields beyond the first block are stamped by the orchestrator\nfor every engine, so none can forget them.\n\n`period` is the DATA window the run analysed (the snapshot's), not the window a line describes: lines carry their\nown windows. `data_as_of` is the snapshot's last business day. `result_version` orders results of one scope (see\n`ORDERING_RULE`): .NET refuses a result older than the stored one.",
           "properties": {
             "run_id": {
               "title": "Run Id",
@@ -4627,6 +5210,70 @@
               "format": "date-time",
               "title": "Created At",
               "type": "string"
+            },
+            "data_as_of": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Data As Of"
+            },
+            "contract_version": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Contract Version"
+            },
+            "result_version": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Result Version"
+            },
+            "input_result_ids": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "title": "Input Result Ids",
+              "type": "array"
+            },
+            "inputs": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/InputRef"
+              },
+              "title": "Inputs",
+              "type": "array"
+            },
+            "coverage": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RunCoverage"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
             }
           },
           "required": [
@@ -4796,6 +5443,72 @@
           "title": "ForecastDriftAlert",
           "type": "object"
         },
+        "InputRef": {
+          "additionalProperties": false,
+          "description": "One result this one was built from (C-055): which, from which run and snapshot, as of which day.",
+          "properties": {
+            "engine": {
+              "title": "Engine",
+              "type": "string"
+            },
+            "kind": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Kind"
+            },
+            "run_id": {
+              "title": "Run Id",
+              "type": "string"
+            },
+            "input_snapshot_id": {
+              "title": "Input Snapshot Id",
+              "type": "string"
+            },
+            "engine_version": {
+              "title": "Engine Version",
+              "type": "string"
+            },
+            "data_as_of": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Data As Of"
+            },
+            "period": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Period"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            }
+          },
+          "required": [
+            "engine",
+            "run_id",
+            "input_snapshot_id",
+            "engine_version"
+          ],
+          "title": "InputRef",
+          "type": "object"
+        },
         "Period": {
           "additionalProperties": false,
           "properties": {
@@ -4815,6 +5528,69 @@
             "end"
           ],
           "title": "Period",
+          "type": "object"
+        },
+        "RunCoverage": {
+          "additionalProperties": false,
+          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).",
+          "properties": {
+            "status": {
+              "default": "complete",
+              "description": "completeness. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Status",
+              "type": "string",
+              "x-known-values": [
+                "complete",
+                "partial"
+              ]
+            },
+            "branches": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "title": "Branches",
+              "type": "array"
+            },
+            "inputs_missing": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/SourceMissing"
+              },
+              "title": "Inputs Missing",
+              "type": "array"
+            }
+          },
+          "title": "RunCoverage",
+          "type": "object"
+        },
+        "SourceMissing": {
+          "additionalProperties": false,
+          "description": "An input document this result could not use (its engine did not run, was skipped or failed, or its result was\nnot delivered to .NET). The lines that would come from it are absent, and that absence is not good news.",
+          "properties": {
+            "kind": {
+              "title": "Kind",
+              "type": "string"
+            },
+            "reason": {
+              "description": "missing source reason. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Reason",
+              "type": "string",
+              "x-known-values": [
+                "not_run",
+                "skipped",
+                "failed",
+                "not_delivered",
+                "other_snapshot",
+                "other_period"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "reason"
+          ],
+          "title": "SourceMissing",
           "type": "object"
         }
       },
@@ -5572,6 +6348,7 @@
         },
         "EngineRun": {
           "additionalProperties": false,
+          "description": "The envelope of every published result (C-055). Fields beyond the first block are stamped by the orchestrator\nfor every engine, so none can forget them.\n\n`period` is the DATA window the run analysed (the snapshot's), not the window a line describes: lines carry their\nown windows. `data_as_of` is the snapshot's last business day. `result_version` orders results of one scope (see\n`ORDERING_RULE`): .NET refuses a result older than the stored one.",
           "properties": {
             "run_id": {
               "title": "Run Id",
@@ -5627,6 +6404,70 @@
               "format": "date-time",
               "title": "Created At",
               "type": "string"
+            },
+            "data_as_of": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Data As Of"
+            },
+            "contract_version": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Contract Version"
+            },
+            "result_version": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Result Version"
+            },
+            "input_result_ids": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "title": "Input Result Ids",
+              "type": "array"
+            },
+            "inputs": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/InputRef"
+              },
+              "title": "Inputs",
+              "type": "array"
+            },
+            "coverage": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RunCoverage"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
             }
           },
           "required": [
@@ -5637,6 +6478,72 @@
             "input_snapshot_id"
           ],
           "title": "EngineRun",
+          "type": "object"
+        },
+        "InputRef": {
+          "additionalProperties": false,
+          "description": "One result this one was built from (C-055): which, from which run and snapshot, as of which day.",
+          "properties": {
+            "engine": {
+              "title": "Engine",
+              "type": "string"
+            },
+            "kind": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Kind"
+            },
+            "run_id": {
+              "title": "Run Id",
+              "type": "string"
+            },
+            "input_snapshot_id": {
+              "title": "Input Snapshot Id",
+              "type": "string"
+            },
+            "engine_version": {
+              "title": "Engine Version",
+              "type": "string"
+            },
+            "data_as_of": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Data As Of"
+            },
+            "period": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Period"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            }
+          },
+          "required": [
+            "engine",
+            "run_id",
+            "input_snapshot_id",
+            "engine_version"
+          ],
+          "title": "InputRef",
           "type": "object"
         },
         "Period": {
@@ -5658,6 +6565,69 @@
             "end"
           ],
           "title": "Period",
+          "type": "object"
+        },
+        "RunCoverage": {
+          "additionalProperties": false,
+          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).",
+          "properties": {
+            "status": {
+              "default": "complete",
+              "description": "completeness. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Status",
+              "type": "string",
+              "x-known-values": [
+                "complete",
+                "partial"
+              ]
+            },
+            "branches": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "title": "Branches",
+              "type": "array"
+            },
+            "inputs_missing": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/SourceMissing"
+              },
+              "title": "Inputs Missing",
+              "type": "array"
+            }
+          },
+          "title": "RunCoverage",
+          "type": "object"
+        },
+        "SourceMissing": {
+          "additionalProperties": false,
+          "description": "An input document this result could not use (its engine did not run, was skipped or failed, or its result was\nnot delivered to .NET). The lines that would come from it are absent, and that absence is not good news.",
+          "properties": {
+            "kind": {
+              "title": "Kind",
+              "type": "string"
+            },
+            "reason": {
+              "description": "missing source reason. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Reason",
+              "type": "string",
+              "x-known-values": [
+                "not_run",
+                "skipped",
+                "failed",
+                "not_delivered",
+                "other_snapshot",
+                "other_period"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "reason"
+          ],
+          "title": "SourceMissing",
           "type": "object"
         },
         "TypeNotEvaluated": {
@@ -6349,6 +7319,7 @@
       "$defs": {
         "EngineRun": {
           "additionalProperties": false,
+          "description": "The envelope of every published result (C-055). Fields beyond the first block are stamped by the orchestrator\nfor every engine, so none can forget them.\n\n`period` is the DATA window the run analysed (the snapshot's), not the window a line describes: lines carry their\nown windows. `data_as_of` is the snapshot's last business day. `result_version` orders results of one scope (see\n`ORDERING_RULE`): .NET refuses a result older than the stored one.",
           "properties": {
             "run_id": {
               "title": "Run Id",
@@ -6404,6 +7375,70 @@
               "format": "date-time",
               "title": "Created At",
               "type": "string"
+            },
+            "data_as_of": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Data As Of"
+            },
+            "contract_version": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Contract Version"
+            },
+            "result_version": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Result Version"
+            },
+            "input_result_ids": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "title": "Input Result Ids",
+              "type": "array"
+            },
+            "inputs": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/InputRef"
+              },
+              "title": "Inputs",
+              "type": "array"
+            },
+            "coverage": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RunCoverage"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
             }
           },
           "required": [
@@ -6786,6 +7821,72 @@
           "title": "ForecastScreenScope",
           "type": "object"
         },
+        "InputRef": {
+          "additionalProperties": false,
+          "description": "One result this one was built from (C-055): which, from which run and snapshot, as of which day.",
+          "properties": {
+            "engine": {
+              "title": "Engine",
+              "type": "string"
+            },
+            "kind": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Kind"
+            },
+            "run_id": {
+              "title": "Run Id",
+              "type": "string"
+            },
+            "input_snapshot_id": {
+              "title": "Input Snapshot Id",
+              "type": "string"
+            },
+            "engine_version": {
+              "title": "Engine Version",
+              "type": "string"
+            },
+            "data_as_of": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Data As Of"
+            },
+            "period": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Period"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            }
+          },
+          "required": [
+            "engine",
+            "run_id",
+            "input_snapshot_id",
+            "engine_version"
+          ],
+          "title": "InputRef",
+          "type": "object"
+        },
         "Period": {
           "additionalProperties": false,
           "properties": {
@@ -6856,6 +7957,69 @@
             "text_key"
           ],
           "title": "PlanningNote",
+          "type": "object"
+        },
+        "RunCoverage": {
+          "additionalProperties": false,
+          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).",
+          "properties": {
+            "status": {
+              "default": "complete",
+              "description": "completeness. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Status",
+              "type": "string",
+              "x-known-values": [
+                "complete",
+                "partial"
+              ]
+            },
+            "branches": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "title": "Branches",
+              "type": "array"
+            },
+            "inputs_missing": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/SourceMissing"
+              },
+              "title": "Inputs Missing",
+              "type": "array"
+            }
+          },
+          "title": "RunCoverage",
+          "type": "object"
+        },
+        "SourceMissing": {
+          "additionalProperties": false,
+          "description": "An input document this result could not use (its engine did not run, was skipped or failed, or its result was\nnot delivered to .NET). The lines that would come from it are absent, and that absence is not good news.",
+          "properties": {
+            "kind": {
+              "title": "Kind",
+              "type": "string"
+            },
+            "reason": {
+              "description": "missing source reason. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Reason",
+              "type": "string",
+              "x-known-values": [
+                "not_run",
+                "skipped",
+                "failed",
+                "not_delivered",
+                "other_snapshot",
+                "other_period"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "reason"
+          ],
+          "title": "SourceMissing",
           "type": "object"
         }
       },
@@ -7797,6 +8961,7 @@
         },
         "EngineRun": {
           "additionalProperties": false,
+          "description": "The envelope of every published result (C-055). Fields beyond the first block are stamped by the orchestrator\nfor every engine, so none can forget them.\n\n`period` is the DATA window the run analysed (the snapshot's), not the window a line describes: lines carry their\nown windows. `data_as_of` is the snapshot's last business day. `result_version` orders results of one scope (see\n`ORDERING_RULE`): .NET refuses a result older than the stored one.",
           "properties": {
             "run_id": {
               "title": "Run Id",
@@ -7852,6 +9017,70 @@
               "format": "date-time",
               "title": "Created At",
               "type": "string"
+            },
+            "data_as_of": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Data As Of"
+            },
+            "contract_version": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Contract Version"
+            },
+            "result_version": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Result Version"
+            },
+            "input_result_ids": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "title": "Input Result Ids",
+              "type": "array"
+            },
+            "inputs": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/InputRef"
+              },
+              "title": "Inputs",
+              "type": "array"
+            },
+            "coverage": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RunCoverage"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
             }
           },
           "required": [
@@ -7958,6 +9187,72 @@
           "title": "Evidence",
           "type": "object"
         },
+        "InputRef": {
+          "additionalProperties": false,
+          "description": "One result this one was built from (C-055): which, from which run and snapshot, as of which day.",
+          "properties": {
+            "engine": {
+              "title": "Engine",
+              "type": "string"
+            },
+            "kind": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Kind"
+            },
+            "run_id": {
+              "title": "Run Id",
+              "type": "string"
+            },
+            "input_snapshot_id": {
+              "title": "Input Snapshot Id",
+              "type": "string"
+            },
+            "engine_version": {
+              "title": "Engine Version",
+              "type": "string"
+            },
+            "data_as_of": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Data As Of"
+            },
+            "period": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Period"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            }
+          },
+          "required": [
+            "engine",
+            "run_id",
+            "input_snapshot_id",
+            "engine_version"
+          ],
+          "title": "InputRef",
+          "type": "object"
+        },
         "Period": {
           "additionalProperties": false,
           "properties": {
@@ -7977,6 +9272,69 @@
             "end"
           ],
           "title": "Period",
+          "type": "object"
+        },
+        "RunCoverage": {
+          "additionalProperties": false,
+          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).",
+          "properties": {
+            "status": {
+              "default": "complete",
+              "description": "completeness. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Status",
+              "type": "string",
+              "x-known-values": [
+                "complete",
+                "partial"
+              ]
+            },
+            "branches": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "title": "Branches",
+              "type": "array"
+            },
+            "inputs_missing": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/SourceMissing"
+              },
+              "title": "Inputs Missing",
+              "type": "array"
+            }
+          },
+          "title": "RunCoverage",
+          "type": "object"
+        },
+        "SourceMissing": {
+          "additionalProperties": false,
+          "description": "An input document this result could not use (its engine did not run, was skipped or failed, or its result was\nnot delivered to .NET). The lines that would come from it are absent, and that absence is not good news.",
+          "properties": {
+            "kind": {
+              "title": "Kind",
+              "type": "string"
+            },
+            "reason": {
+              "description": "missing source reason. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Reason",
+              "type": "string",
+              "x-known-values": [
+                "not_run",
+                "skipped",
+                "failed",
+                "not_delivered",
+                "other_snapshot",
+                "other_period"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "reason"
+          ],
+          "title": "SourceMissing",
           "type": "object"
         }
       },
@@ -8667,6 +10025,7 @@
         },
         "EngineRun": {
           "additionalProperties": false,
+          "description": "The envelope of every published result (C-055). Fields beyond the first block are stamped by the orchestrator\nfor every engine, so none can forget them.\n\n`period` is the DATA window the run analysed (the snapshot's), not the window a line describes: lines carry their\nown windows. `data_as_of` is the snapshot's last business day. `result_version` orders results of one scope (see\n`ORDERING_RULE`): .NET refuses a result older than the stored one.",
           "properties": {
             "run_id": {
               "title": "Run Id",
@@ -8722,6 +10081,70 @@
               "format": "date-time",
               "title": "Created At",
               "type": "string"
+            },
+            "data_as_of": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Data As Of"
+            },
+            "contract_version": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Contract Version"
+            },
+            "result_version": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Result Version"
+            },
+            "input_result_ids": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "title": "Input Result Ids",
+              "type": "array"
+            },
+            "inputs": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/InputRef"
+              },
+              "title": "Inputs",
+              "type": "array"
+            },
+            "coverage": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RunCoverage"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
             }
           },
           "required": [
@@ -8732,6 +10155,72 @@
             "input_snapshot_id"
           ],
           "title": "EngineRun",
+          "type": "object"
+        },
+        "InputRef": {
+          "additionalProperties": false,
+          "description": "One result this one was built from (C-055): which, from which run and snapshot, as of which day.",
+          "properties": {
+            "engine": {
+              "title": "Engine",
+              "type": "string"
+            },
+            "kind": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Kind"
+            },
+            "run_id": {
+              "title": "Run Id",
+              "type": "string"
+            },
+            "input_snapshot_id": {
+              "title": "Input Snapshot Id",
+              "type": "string"
+            },
+            "engine_version": {
+              "title": "Engine Version",
+              "type": "string"
+            },
+            "data_as_of": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Data As Of"
+            },
+            "period": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Period"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            }
+          },
+          "required": [
+            "engine",
+            "run_id",
+            "input_snapshot_id",
+            "engine_version"
+          ],
+          "title": "InputRef",
           "type": "object"
         },
         "Period": {
@@ -8829,6 +10318,69 @@
             "check"
           ],
           "title": "PlanAction",
+          "type": "object"
+        },
+        "RunCoverage": {
+          "additionalProperties": false,
+          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).",
+          "properties": {
+            "status": {
+              "default": "complete",
+              "description": "completeness. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Status",
+              "type": "string",
+              "x-known-values": [
+                "complete",
+                "partial"
+              ]
+            },
+            "branches": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "title": "Branches",
+              "type": "array"
+            },
+            "inputs_missing": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/SourceMissing"
+              },
+              "title": "Inputs Missing",
+              "type": "array"
+            }
+          },
+          "title": "RunCoverage",
+          "type": "object"
+        },
+        "SourceMissing": {
+          "additionalProperties": false,
+          "description": "An input document this result could not use (its engine did not run, was skipped or failed, or its result was\nnot delivered to .NET). The lines that would come from it are absent, and that absence is not good news.",
+          "properties": {
+            "kind": {
+              "title": "Kind",
+              "type": "string"
+            },
+            "reason": {
+              "description": "missing source reason. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Reason",
+              "type": "string",
+              "x-known-values": [
+                "not_run",
+                "skipped",
+                "failed",
+                "not_delivered",
+                "other_snapshot",
+                "other_period"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "reason"
+          ],
+          "title": "SourceMissing",
           "type": "object"
         }
       },
@@ -9299,6 +10851,7 @@
       "$defs": {
         "EngineRun": {
           "additionalProperties": false,
+          "description": "The envelope of every published result (C-055). Fields beyond the first block are stamped by the orchestrator\nfor every engine, so none can forget them.\n\n`period` is the DATA window the run analysed (the snapshot's), not the window a line describes: lines carry their\nown windows. `data_as_of` is the snapshot's last business day. `result_version` orders results of one scope (see\n`ORDERING_RULE`): .NET refuses a result older than the stored one.",
           "properties": {
             "run_id": {
               "title": "Run Id",
@@ -9354,6 +10907,70 @@
               "format": "date-time",
               "title": "Created At",
               "type": "string"
+            },
+            "data_as_of": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Data As Of"
+            },
+            "contract_version": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Contract Version"
+            },
+            "result_version": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Result Version"
+            },
+            "input_result_ids": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "title": "Input Result Ids",
+              "type": "array"
+            },
+            "inputs": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/InputRef"
+              },
+              "title": "Inputs",
+              "type": "array"
+            },
+            "coverage": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RunCoverage"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
             }
           },
           "required": [
@@ -9364,6 +10981,72 @@
             "input_snapshot_id"
           ],
           "title": "EngineRun",
+          "type": "object"
+        },
+        "InputRef": {
+          "additionalProperties": false,
+          "description": "One result this one was built from (C-055): which, from which run and snapshot, as of which day.",
+          "properties": {
+            "engine": {
+              "title": "Engine",
+              "type": "string"
+            },
+            "kind": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Kind"
+            },
+            "run_id": {
+              "title": "Run Id",
+              "type": "string"
+            },
+            "input_snapshot_id": {
+              "title": "Input Snapshot Id",
+              "type": "string"
+            },
+            "engine_version": {
+              "title": "Engine Version",
+              "type": "string"
+            },
+            "data_as_of": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Data As Of"
+            },
+            "period": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Period"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            }
+          },
+          "required": [
+            "engine",
+            "run_id",
+            "input_snapshot_id",
+            "engine_version"
+          ],
+          "title": "InputRef",
           "type": "object"
         },
         "OccasionForecast": {
@@ -9616,6 +11299,69 @@
             "end"
           ],
           "title": "Period",
+          "type": "object"
+        },
+        "RunCoverage": {
+          "additionalProperties": false,
+          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).",
+          "properties": {
+            "status": {
+              "default": "complete",
+              "description": "completeness. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Status",
+              "type": "string",
+              "x-known-values": [
+                "complete",
+                "partial"
+              ]
+            },
+            "branches": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "title": "Branches",
+              "type": "array"
+            },
+            "inputs_missing": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/SourceMissing"
+              },
+              "title": "Inputs Missing",
+              "type": "array"
+            }
+          },
+          "title": "RunCoverage",
+          "type": "object"
+        },
+        "SourceMissing": {
+          "additionalProperties": false,
+          "description": "An input document this result could not use (its engine did not run, was skipped or failed, or its result was\nnot delivered to .NET). The lines that would come from it are absent, and that absence is not good news.",
+          "properties": {
+            "kind": {
+              "title": "Kind",
+              "type": "string"
+            },
+            "reason": {
+              "description": "missing source reason. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Reason",
+              "type": "string",
+              "x-known-values": [
+                "not_run",
+                "skipped",
+                "failed",
+                "not_delivered",
+                "other_snapshot",
+                "other_period"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "reason"
+          ],
+          "title": "SourceMissing",
           "type": "object"
         }
       },
@@ -10034,6 +11780,7 @@
       "$defs": {
         "EngineRun": {
           "additionalProperties": false,
+          "description": "The envelope of every published result (C-055). Fields beyond the first block are stamped by the orchestrator\nfor every engine, so none can forget them.\n\n`period` is the DATA window the run analysed (the snapshot's), not the window a line describes: lines carry their\nown windows. `data_as_of` is the snapshot's last business day. `result_version` orders results of one scope (see\n`ORDERING_RULE`): .NET refuses a result older than the stored one.",
           "properties": {
             "run_id": {
               "title": "Run Id",
@@ -10089,6 +11836,70 @@
               "format": "date-time",
               "title": "Created At",
               "type": "string"
+            },
+            "data_as_of": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Data As Of"
+            },
+            "contract_version": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Contract Version"
+            },
+            "result_version": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Result Version"
+            },
+            "input_result_ids": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "title": "Input Result Ids",
+              "type": "array"
+            },
+            "inputs": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/InputRef"
+              },
+              "title": "Inputs",
+              "type": "array"
+            },
+            "coverage": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RunCoverage"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
             }
           },
           "required": [
@@ -10165,6 +11976,72 @@
             "orders_per_day"
           ],
           "title": "HourBar",
+          "type": "object"
+        },
+        "InputRef": {
+          "additionalProperties": false,
+          "description": "One result this one was built from (C-055): which, from which run and snapshot, as of which day.",
+          "properties": {
+            "engine": {
+              "title": "Engine",
+              "type": "string"
+            },
+            "kind": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Kind"
+            },
+            "run_id": {
+              "title": "Run Id",
+              "type": "string"
+            },
+            "input_snapshot_id": {
+              "title": "Input Snapshot Id",
+              "type": "string"
+            },
+            "engine_version": {
+              "title": "Engine Version",
+              "type": "string"
+            },
+            "data_as_of": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Data As Of"
+            },
+            "period": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Period"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            }
+          },
+          "required": [
+            "engine",
+            "run_id",
+            "input_snapshot_id",
+            "engine_version"
+          ],
+          "title": "InputRef",
           "type": "object"
         },
         "PeakHoursScope": {
@@ -10351,6 +12228,69 @@
             "end"
           ],
           "title": "Period",
+          "type": "object"
+        },
+        "RunCoverage": {
+          "additionalProperties": false,
+          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).",
+          "properties": {
+            "status": {
+              "default": "complete",
+              "description": "completeness. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Status",
+              "type": "string",
+              "x-known-values": [
+                "complete",
+                "partial"
+              ]
+            },
+            "branches": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "title": "Branches",
+              "type": "array"
+            },
+            "inputs_missing": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/SourceMissing"
+              },
+              "title": "Inputs Missing",
+              "type": "array"
+            }
+          },
+          "title": "RunCoverage",
+          "type": "object"
+        },
+        "SourceMissing": {
+          "additionalProperties": false,
+          "description": "An input document this result could not use (its engine did not run, was skipped or failed, or its result was\nnot delivered to .NET). The lines that would come from it are absent, and that absence is not good news.",
+          "properties": {
+            "kind": {
+              "title": "Kind",
+              "type": "string"
+            },
+            "reason": {
+              "description": "missing source reason. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Reason",
+              "type": "string",
+              "x-known-values": [
+                "not_run",
+                "skipped",
+                "failed",
+                "not_delivered",
+                "other_snapshot",
+                "other_period"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "reason"
+          ],
+          "title": "SourceMissing",
           "type": "object"
         },
         "StaffingSuggestion": {
@@ -11044,6 +12984,7 @@
       "$defs": {
         "EngineRun": {
           "additionalProperties": false,
+          "description": "The envelope of every published result (C-055). Fields beyond the first block are stamped by the orchestrator\nfor every engine, so none can forget them.\n\n`period` is the DATA window the run analysed (the snapshot's), not the window a line describes: lines carry their\nown windows. `data_as_of` is the snapshot's last business day. `result_version` orders results of one scope (see\n`ORDERING_RULE`): .NET refuses a result older than the stored one.",
           "properties": {
             "run_id": {
               "title": "Run Id",
@@ -11099,6 +13040,70 @@
               "format": "date-time",
               "title": "Created At",
               "type": "string"
+            },
+            "data_as_of": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Data As Of"
+            },
+            "contract_version": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Contract Version"
+            },
+            "result_version": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Result Version"
+            },
+            "input_result_ids": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "title": "Input Result Ids",
+              "type": "array"
+            },
+            "inputs": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/InputRef"
+              },
+              "title": "Inputs",
+              "type": "array"
+            },
+            "coverage": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RunCoverage"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
             }
           },
           "required": [
@@ -11109,6 +13114,72 @@
             "input_snapshot_id"
           ],
           "title": "EngineRun",
+          "type": "object"
+        },
+        "InputRef": {
+          "additionalProperties": false,
+          "description": "One result this one was built from (C-055): which, from which run and snapshot, as of which day.",
+          "properties": {
+            "engine": {
+              "title": "Engine",
+              "type": "string"
+            },
+            "kind": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Kind"
+            },
+            "run_id": {
+              "title": "Run Id",
+              "type": "string"
+            },
+            "input_snapshot_id": {
+              "title": "Input Snapshot Id",
+              "type": "string"
+            },
+            "engine_version": {
+              "title": "Engine Version",
+              "type": "string"
+            },
+            "data_as_of": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Data As Of"
+            },
+            "period": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Period"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            }
+          },
+          "required": [
+            "engine",
+            "run_id",
+            "input_snapshot_id",
+            "engine_version"
+          ],
+          "title": "InputRef",
           "type": "object"
         },
         "ItemPriceComparison": {
@@ -11262,6 +13333,69 @@
             "unit_cost"
           ],
           "title": "PricePoint",
+          "type": "object"
+        },
+        "RunCoverage": {
+          "additionalProperties": false,
+          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).",
+          "properties": {
+            "status": {
+              "default": "complete",
+              "description": "completeness. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Status",
+              "type": "string",
+              "x-known-values": [
+                "complete",
+                "partial"
+              ]
+            },
+            "branches": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "title": "Branches",
+              "type": "array"
+            },
+            "inputs_missing": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/SourceMissing"
+              },
+              "title": "Inputs Missing",
+              "type": "array"
+            }
+          },
+          "title": "RunCoverage",
+          "type": "object"
+        },
+        "SourceMissing": {
+          "additionalProperties": false,
+          "description": "An input document this result could not use (its engine did not run, was skipped or failed, or its result was\nnot delivered to .NET). The lines that would come from it are absent, and that absence is not good news.",
+          "properties": {
+            "kind": {
+              "title": "Kind",
+              "type": "string"
+            },
+            "reason": {
+              "description": "missing source reason. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Reason",
+              "type": "string",
+              "x-known-values": [
+                "not_run",
+                "skipped",
+                "failed",
+                "not_delivered",
+                "other_snapshot",
+                "other_period"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "reason"
+          ],
+          "title": "SourceMissing",
           "type": "object"
         },
         "SupplierOption": {
@@ -11852,6 +13986,7 @@
       "$defs": {
         "EngineRun": {
           "additionalProperties": false,
+          "description": "The envelope of every published result (C-055). Fields beyond the first block are stamped by the orchestrator\nfor every engine, so none can forget them.\n\n`period` is the DATA window the run analysed (the snapshot's), not the window a line describes: lines carry their\nown windows. `data_as_of` is the snapshot's last business day. `result_version` orders results of one scope (see\n`ORDERING_RULE`): .NET refuses a result older than the stored one.",
           "properties": {
             "run_id": {
               "title": "Run Id",
@@ -11907,6 +14042,70 @@
               "format": "date-time",
               "title": "Created At",
               "type": "string"
+            },
+            "data_as_of": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Data As Of"
+            },
+            "contract_version": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Contract Version"
+            },
+            "result_version": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Result Version"
+            },
+            "input_result_ids": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "title": "Input Result Ids",
+              "type": "array"
+            },
+            "inputs": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/InputRef"
+              },
+              "title": "Inputs",
+              "type": "array"
+            },
+            "coverage": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RunCoverage"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
             }
           },
           "required": [
@@ -12011,6 +14210,72 @@
             "source"
           ],
           "title": "Evidence",
+          "type": "object"
+        },
+        "InputRef": {
+          "additionalProperties": false,
+          "description": "One result this one was built from (C-055): which, from which run and snapshot, as of which day.",
+          "properties": {
+            "engine": {
+              "title": "Engine",
+              "type": "string"
+            },
+            "kind": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Kind"
+            },
+            "run_id": {
+              "title": "Run Id",
+              "type": "string"
+            },
+            "input_snapshot_id": {
+              "title": "Input Snapshot Id",
+              "type": "string"
+            },
+            "engine_version": {
+              "title": "Engine Version",
+              "type": "string"
+            },
+            "data_as_of": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Data As Of"
+            },
+            "period": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Period"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            }
+          },
+          "required": [
+            "engine",
+            "run_id",
+            "input_snapshot_id",
+            "engine_version"
+          ],
+          "title": "InputRef",
           "type": "object"
         },
         "Period": {
@@ -12300,6 +14565,69 @@
             "open_discrepancies"
           ],
           "title": "ReconScope",
+          "type": "object"
+        },
+        "RunCoverage": {
+          "additionalProperties": false,
+          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).",
+          "properties": {
+            "status": {
+              "default": "complete",
+              "description": "completeness. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Status",
+              "type": "string",
+              "x-known-values": [
+                "complete",
+                "partial"
+              ]
+            },
+            "branches": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "title": "Branches",
+              "type": "array"
+            },
+            "inputs_missing": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/SourceMissing"
+              },
+              "title": "Inputs Missing",
+              "type": "array"
+            }
+          },
+          "title": "RunCoverage",
+          "type": "object"
+        },
+        "SourceMissing": {
+          "additionalProperties": false,
+          "description": "An input document this result could not use (its engine did not run, was skipped or failed, or its result was\nnot delivered to .NET). The lines that would come from it are absent, and that absence is not good news.",
+          "properties": {
+            "kind": {
+              "title": "Kind",
+              "type": "string"
+            },
+            "reason": {
+              "description": "missing source reason. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Reason",
+              "type": "string",
+              "x-known-values": [
+                "not_run",
+                "skipped",
+                "failed",
+                "not_delivered",
+                "other_snapshot",
+                "other_period"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "reason"
+          ],
+          "title": "SourceMissing",
           "type": "object"
         }
       },
@@ -13203,6 +15531,7 @@
         },
         "EngineRun": {
           "additionalProperties": false,
+          "description": "The envelope of every published result (C-055). Fields beyond the first block are stamped by the orchestrator\nfor every engine, so none can forget them.\n\n`period` is the DATA window the run analysed (the snapshot's), not the window a line describes: lines carry their\nown windows. `data_as_of` is the snapshot's last business day. `result_version` orders results of one scope (see\n`ORDERING_RULE`): .NET refuses a result older than the stored one.",
           "properties": {
             "run_id": {
               "title": "Run Id",
@@ -13258,6 +15587,70 @@
               "format": "date-time",
               "title": "Created At",
               "type": "string"
+            },
+            "data_as_of": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Data As Of"
+            },
+            "contract_version": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Contract Version"
+            },
+            "result_version": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Result Version"
+            },
+            "input_result_ids": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "title": "Input Result Ids",
+              "type": "array"
+            },
+            "inputs": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/InputRef"
+              },
+              "title": "Inputs",
+              "type": "array"
+            },
+            "coverage": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RunCoverage"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
             }
           },
           "required": [
@@ -13332,6 +15725,72 @@
             "max_interval_width"
           ],
           "title": "ImpactConditions",
+          "type": "object"
+        },
+        "InputRef": {
+          "additionalProperties": false,
+          "description": "One result this one was built from (C-055): which, from which run and snapshot, as of which day.",
+          "properties": {
+            "engine": {
+              "title": "Engine",
+              "type": "string"
+            },
+            "kind": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Kind"
+            },
+            "run_id": {
+              "title": "Run Id",
+              "type": "string"
+            },
+            "input_snapshot_id": {
+              "title": "Input Snapshot Id",
+              "type": "string"
+            },
+            "engine_version": {
+              "title": "Engine Version",
+              "type": "string"
+            },
+            "data_as_of": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Data As Of"
+            },
+            "period": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Period"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            }
+          },
+          "required": [
+            "engine",
+            "run_id",
+            "input_snapshot_id",
+            "engine_version"
+          ],
+          "title": "InputRef",
           "type": "object"
         },
         "Period": {
@@ -13455,6 +15914,69 @@
             "impact_days"
           ],
           "title": "PriceSuggestion",
+          "type": "object"
+        },
+        "RunCoverage": {
+          "additionalProperties": false,
+          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).",
+          "properties": {
+            "status": {
+              "default": "complete",
+              "description": "completeness. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Status",
+              "type": "string",
+              "x-known-values": [
+                "complete",
+                "partial"
+              ]
+            },
+            "branches": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "title": "Branches",
+              "type": "array"
+            },
+            "inputs_missing": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/SourceMissing"
+              },
+              "title": "Inputs Missing",
+              "type": "array"
+            }
+          },
+          "title": "RunCoverage",
+          "type": "object"
+        },
+        "SourceMissing": {
+          "additionalProperties": false,
+          "description": "An input document this result could not use (its engine did not run, was skipped or failed, or its result was\nnot delivered to .NET). The lines that would come from it are absent, and that absence is not good news.",
+          "properties": {
+            "kind": {
+              "title": "Kind",
+              "type": "string"
+            },
+            "reason": {
+              "description": "missing source reason. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Reason",
+              "type": "string",
+              "x-known-values": [
+                "not_run",
+                "skipped",
+                "failed",
+                "not_delivered",
+                "other_snapshot",
+                "other_period"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "reason"
+          ],
+          "title": "SourceMissing",
           "type": "object"
         }
       },
@@ -14133,6 +16655,7 @@
         },
         "EngineRun": {
           "additionalProperties": false,
+          "description": "The envelope of every published result (C-055). Fields beyond the first block are stamped by the orchestrator\nfor every engine, so none can forget them.\n\n`period` is the DATA window the run analysed (the snapshot's), not the window a line describes: lines carry their\nown windows. `data_as_of` is the snapshot's last business day. `result_version` orders results of one scope (see\n`ORDERING_RULE`): .NET refuses a result older than the stored one.",
           "properties": {
             "run_id": {
               "title": "Run Id",
@@ -14188,6 +16711,70 @@
               "format": "date-time",
               "title": "Created At",
               "type": "string"
+            },
+            "data_as_of": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Data As Of"
+            },
+            "contract_version": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Contract Version"
+            },
+            "result_version": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Result Version"
+            },
+            "input_result_ids": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "title": "Input Result Ids",
+              "type": "array"
+            },
+            "inputs": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/InputRef"
+              },
+              "title": "Inputs",
+              "type": "array"
+            },
+            "coverage": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RunCoverage"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
             }
           },
           "required": [
@@ -14198,6 +16785,72 @@
             "input_snapshot_id"
           ],
           "title": "EngineRun",
+          "type": "object"
+        },
+        "InputRef": {
+          "additionalProperties": false,
+          "description": "One result this one was built from (C-055): which, from which run and snapshot, as of which day.",
+          "properties": {
+            "engine": {
+              "title": "Engine",
+              "type": "string"
+            },
+            "kind": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Kind"
+            },
+            "run_id": {
+              "title": "Run Id",
+              "type": "string"
+            },
+            "input_snapshot_id": {
+              "title": "Input Snapshot Id",
+              "type": "string"
+            },
+            "engine_version": {
+              "title": "Engine Version",
+              "type": "string"
+            },
+            "data_as_of": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Data As Of"
+            },
+            "period": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Period"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            }
+          },
+          "required": [
+            "engine",
+            "run_id",
+            "input_snapshot_id",
+            "engine_version"
+          ],
+          "title": "InputRef",
           "type": "object"
         },
         "Period": {
@@ -14221,6 +16874,40 @@
           "title": "Period",
           "type": "object"
         },
+        "RunCoverage": {
+          "additionalProperties": false,
+          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).",
+          "properties": {
+            "status": {
+              "default": "complete",
+              "description": "completeness. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Status",
+              "type": "string",
+              "x-known-values": [
+                "complete",
+                "partial"
+              ]
+            },
+            "branches": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "title": "Branches",
+              "type": "array"
+            },
+            "inputs_missing": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/SourceMissing"
+              },
+              "title": "Inputs Missing",
+              "type": "array"
+            }
+          },
+          "title": "RunCoverage",
+          "type": "object"
+        },
         "SourceMissing": {
           "additionalProperties": false,
           "description": "An input document this result could not use (its engine did not run, was skipped or failed, or its result was\nnot delivered to .NET). The lines that would come from it are absent, and that absence is not good news.",
@@ -14237,7 +16924,9 @@
                 "not_run",
                 "skipped",
                 "failed",
-                "not_delivered"
+                "not_delivered",
+                "other_snapshot",
+                "other_period"
               ]
             }
           },
@@ -14317,6 +17006,55 @@
             "run_id": {
               "title": "Run Id",
               "type": "string"
+            },
+            "input_snapshot_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Input Snapshot Id"
+            },
+            "data_as_of": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Data As Of"
+            },
+            "engine_version": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Engine Version"
+            },
+            "contract_version": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Contract Version"
             }
           },
           "required": [
@@ -14645,6 +17383,7 @@
       "$defs": {
         "EngineRun": {
           "additionalProperties": false,
+          "description": "The envelope of every published result (C-055). Fields beyond the first block are stamped by the orchestrator\nfor every engine, so none can forget them.\n\n`period` is the DATA window the run analysed (the snapshot's), not the window a line describes: lines carry their\nown windows. `data_as_of` is the snapshot's last business day. `result_version` orders results of one scope (see\n`ORDERING_RULE`): .NET refuses a result older than the stored one.",
           "properties": {
             "run_id": {
               "title": "Run Id",
@@ -14700,6 +17439,70 @@
               "format": "date-time",
               "title": "Created At",
               "type": "string"
+            },
+            "data_as_of": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Data As Of"
+            },
+            "contract_version": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Contract Version"
+            },
+            "result_version": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Result Version"
+            },
+            "input_result_ids": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "title": "Input Result Ids",
+              "type": "array"
+            },
+            "inputs": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/InputRef"
+              },
+              "title": "Inputs",
+              "type": "array"
+            },
+            "coverage": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RunCoverage"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
             }
           },
           "required": [
@@ -14710,6 +17513,72 @@
             "input_snapshot_id"
           ],
           "title": "EngineRun",
+          "type": "object"
+        },
+        "InputRef": {
+          "additionalProperties": false,
+          "description": "One result this one was built from (C-055): which, from which run and snapshot, as of which day.",
+          "properties": {
+            "engine": {
+              "title": "Engine",
+              "type": "string"
+            },
+            "kind": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Kind"
+            },
+            "run_id": {
+              "title": "Run Id",
+              "type": "string"
+            },
+            "input_snapshot_id": {
+              "title": "Input Snapshot Id",
+              "type": "string"
+            },
+            "engine_version": {
+              "title": "Engine Version",
+              "type": "string"
+            },
+            "data_as_of": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Data As Of"
+            },
+            "period": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Period"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            }
+          },
+          "required": [
+            "engine",
+            "run_id",
+            "input_snapshot_id",
+            "engine_version"
+          ],
+          "title": "InputRef",
           "type": "object"
         },
         "Period": {
@@ -14733,6 +17602,40 @@
           "title": "Period",
           "type": "object"
         },
+        "RunCoverage": {
+          "additionalProperties": false,
+          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).",
+          "properties": {
+            "status": {
+              "default": "complete",
+              "description": "completeness. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Status",
+              "type": "string",
+              "x-known-values": [
+                "complete",
+                "partial"
+              ]
+            },
+            "branches": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "title": "Branches",
+              "type": "array"
+            },
+            "inputs_missing": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/SourceMissing"
+              },
+              "title": "Inputs Missing",
+              "type": "array"
+            }
+          },
+          "title": "RunCoverage",
+          "type": "object"
+        },
         "SourceMissing": {
           "additionalProperties": false,
           "description": "An input document this result could not use (its engine did not run, was skipped or failed, or its result was\nnot delivered to .NET). The lines that would come from it are absent, and that absence is not good news.",
@@ -14749,7 +17652,9 @@
                 "not_run",
                 "skipped",
                 "failed",
-                "not_delivered"
+                "not_delivered",
+                "other_snapshot",
+                "other_period"
               ]
             }
           },
@@ -14880,6 +17785,55 @@
             "run_id": {
               "title": "Run Id",
               "type": "string"
+            },
+            "input_snapshot_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Input Snapshot Id"
+            },
+            "data_as_of": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Data As Of"
+            },
+            "engine_version": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Engine Version"
+            },
+            "contract_version": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Contract Version"
             }
           },
           "required": [
@@ -15136,6 +18090,55 @@
         "run_id": {
           "title": "Run Id",
           "type": "string"
+        },
+        "input_snapshot_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Input Snapshot Id"
+        },
+        "data_as_of": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Data As Of"
+        },
+        "engine_version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Engine Version"
+        },
+        "contract_version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Contract Version"
         }
       },
       "required": [
@@ -15149,6 +18152,7 @@
       "$defs": {
         "EngineRun": {
           "additionalProperties": false,
+          "description": "The envelope of every published result (C-055). Fields beyond the first block are stamped by the orchestrator\nfor every engine, so none can forget them.\n\n`period` is the DATA window the run analysed (the snapshot's), not the window a line describes: lines carry their\nown windows. `data_as_of` is the snapshot's last business day. `result_version` orders results of one scope (see\n`ORDERING_RULE`): .NET refuses a result older than the stored one.",
           "properties": {
             "run_id": {
               "title": "Run Id",
@@ -15204,6 +18208,70 @@
               "format": "date-time",
               "title": "Created At",
               "type": "string"
+            },
+            "data_as_of": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Data As Of"
+            },
+            "contract_version": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Contract Version"
+            },
+            "result_version": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Result Version"
+            },
+            "input_result_ids": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "title": "Input Result Ids",
+              "type": "array"
+            },
+            "inputs": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/InputRef"
+              },
+              "title": "Inputs",
+              "type": "array"
+            },
+            "coverage": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RunCoverage"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
             }
           },
           "required": [
@@ -15214,6 +18282,72 @@
             "input_snapshot_id"
           ],
           "title": "EngineRun",
+          "type": "object"
+        },
+        "InputRef": {
+          "additionalProperties": false,
+          "description": "One result this one was built from (C-055): which, from which run and snapshot, as of which day.",
+          "properties": {
+            "engine": {
+              "title": "Engine",
+              "type": "string"
+            },
+            "kind": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Kind"
+            },
+            "run_id": {
+              "title": "Run Id",
+              "type": "string"
+            },
+            "input_snapshot_id": {
+              "title": "Input Snapshot Id",
+              "type": "string"
+            },
+            "engine_version": {
+              "title": "Engine Version",
+              "type": "string"
+            },
+            "data_as_of": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Data As Of"
+            },
+            "period": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Period"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            }
+          },
+          "required": [
+            "engine",
+            "run_id",
+            "input_snapshot_id",
+            "engine_version"
+          ],
+          "title": "InputRef",
           "type": "object"
         },
         "MenuItem": {
@@ -15508,6 +18642,69 @@
             "end"
           ],
           "title": "Period",
+          "type": "object"
+        },
+        "RunCoverage": {
+          "additionalProperties": false,
+          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).",
+          "properties": {
+            "status": {
+              "default": "complete",
+              "description": "completeness. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Status",
+              "type": "string",
+              "x-known-values": [
+                "complete",
+                "partial"
+              ]
+            },
+            "branches": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "title": "Branches",
+              "type": "array"
+            },
+            "inputs_missing": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/SourceMissing"
+              },
+              "title": "Inputs Missing",
+              "type": "array"
+            }
+          },
+          "title": "RunCoverage",
+          "type": "object"
+        },
+        "SourceMissing": {
+          "additionalProperties": false,
+          "description": "An input document this result could not use (its engine did not run, was skipped or failed, or its result was\nnot delivered to .NET). The lines that would come from it are absent, and that absence is not good news.",
+          "properties": {
+            "kind": {
+              "title": "Kind",
+              "type": "string"
+            },
+            "reason": {
+              "description": "missing source reason. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Reason",
+              "type": "string",
+              "x-known-values": [
+                "not_run",
+                "skipped",
+                "failed",
+                "not_delivered",
+                "other_snapshot",
+                "other_period"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "reason"
+          ],
+          "title": "SourceMissing",
           "type": "object"
         }
       },

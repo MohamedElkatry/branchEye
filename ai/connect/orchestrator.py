@@ -22,6 +22,7 @@ from typing import Literal
 from uuid import uuid4
 
 from clients.dotnet_client import DotNetClient, DotNetError
+from connect import envelope
 from connect.signal_store import SignalStore
 from data.snapshot import Snapshot
 from engines.base import Engine, EngineOutput, RunContext
@@ -152,6 +153,8 @@ class Orchestrator:
                 except Exception as exc:  # one engine failing must not stop the rest
                     log.exception("engine %s failed", name)
                     out = EngineOutput(status="failed", warnings=[f"{exc}", traceback.format_exc(limit=3)])
+            if out.status == "completed" and out.result is not None:
+                envelope.stamp(engine, out, ctx, self.engines)  # C-055: the same envelope on every result
             report.outputs[name] = out
             report.status[name] = out.status
             report.warnings[name] = out.warnings
