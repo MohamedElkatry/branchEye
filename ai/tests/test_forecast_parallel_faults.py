@@ -78,7 +78,8 @@ def test_one_failing_branch_is_isolated_at_7_8_and_9_branches(snapshots, faults,
         assert parallel.last_run["workers"] == 2 and parallel.last_run["lost"] == 0
     assert _failed(par) == [bad]
     row = next(b for b in par.result["branches"] if b["branch_id"] == bad)
-    assert row["status"] == "excluded" and any(f"RuntimeError: injected failure in {bad}" in r for r in row["reasons"])
+    assert row["status"] == "excluded" and "forecast failed: BRANCH_FORECAST_FAILED: RuntimeError" in row["reasons"]
+    assert not any("injected failure" in r for r in row["reasons"])  # pre-launch 3 (A): the message stays in the log
     assert not [p for p in par.result["points"] if p["branch_id"] == bad]  # no number for the failed branch
     assert sum(b["status"] != "excluded" for b in par.result["branches"]) == n - 1
     assert _numbers(par) == _numbers(serial) and par.warnings == serial.warnings
@@ -175,10 +176,10 @@ def test_a_data_check_that_crashes_on_one_branch_excludes_only_that_branch(snaps
     rows = {b["branch_id"]: b for b in out.result["branches"]}
     assert out.status == "completed" and sorted(rows) == ids
     assert rows[bad]["status"] == "excluded"
-    assert any("data check failed: ValueError: injected data-check failure" in r for r in rows[bad]["reasons"])
+    assert rows[bad]["reasons"] == ["forecast failed: DATA_CHECK_FAILED: ValueError"]  # pre-launch 3 (A): no message
     assert {b for b, r in rows.items() if r["status"] == "excluded"} == {bad}
     assert {p["branch_id"] for p in out.result["points"]} == set(ids) - {bad}
-    assert any(bad in w and "data check failed" in w for w in out.warnings)
+    assert any(bad in w and "DATA_CHECK_FAILED" in w for w in out.warnings)
     faults.delenv("BE_TEST_FAIL_CHECKS")
     clean = _run(snap, workers, faults)  # the other branches are forecast exactly as without the fault
     assert [p for p in out.result["points"]] == [p for p in clean.result["points"] if p["branch_id"] != bad]
@@ -191,5 +192,5 @@ def test_a_data_check_crashing_on_every_branch_fails_the_run_visibly(snapshots, 
     assert CHECK_FAILED.startswith(FAILED)  # so a crashed check counts as a failed branch, never a silent skip
     snap = snapshots[9]
     faults.setenv("BE_TEST_FAIL_CHECKS", ",".join(_ids(snap)))
-    with pytest.raises(RuntimeError, match="every branch failed.*data check failed"):
+    with pytest.raises(RuntimeError, match="every branch failed.*DATA_CHECK_FAILED: ValueError"):
         _run(snap, 2, faults)

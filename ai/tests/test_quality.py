@@ -66,7 +66,8 @@ def test_a_crashing_check_blocks_the_run_and_is_named(snapshot, monkeypatch):
     monkeypatch.setattr(q, "check_sources", check_sources)
     report = q.run_quality(_tables(snapshot), snapshot.capabilities)
     assert not report.passed
-    assert any(e.startswith("check_sources ran: crashed: RuntimeError: bad data") for e in report.errors)
+    assert "check_sources ran: crashed: QUALITY_CHECK_FAILED: RuntimeError" in report.errors
+    assert not any("bad data" in e for e in report.errors)  # pre-launch 3 (A): the message stays in the log
 
 
 def test_source_checks_need_capabilities(snapshot, monkeypatch):

@@ -29,6 +29,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import pandas as pd
 
+from contracts import failures
 from data.snapshot import Snapshot
 from engines.forecast.closures import BranchMeta, Closure
 
@@ -127,7 +128,8 @@ def closures_from_tables(
                 days = {int(w): bool(o) for w, o in zip(g["weekday"], g["open"], strict=True)}
                 stop = min(end or until, until)
             except (ValueError, TypeError) as exc:
-                warnings.append(f"schedule {branch} {version} ignored: {exc}")
+                text = failures.describe("INPUT_ROW_INVALID", exc, f"branch_id={branch} schedule_version={version}")
+                warnings.append(f"schedule {branch} {version} ignored: {text}")
                 continue
             if start is None or published is None or set(days) != set(range(7)):
                 warnings.append(
@@ -158,7 +160,8 @@ def closures_from_tables(
                 try:
                     day, declared = _day(row.date), _instant(getattr(row, "declared_on", None))
                 except (ValueError, TypeError) as exc:
-                    warnings.append(f"closure {row.branch_id} {row.closure_id} ignored: {exc}")
+                    text = failures.describe("INPUT_ROW_INVALID", exc, f"branch_id={row.branch_id}")
+                    warnings.append(f"closure {row.branch_id} {row.closure_id} ignored: {text}")
                     continue
                 if day is None or row.kind not in ("closed", "open"):
                     warnings.append(f"closure {row.branch_id} {row.closure_id} ignored: needs a date and kind")

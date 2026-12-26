@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import logging
 import time
-import traceback
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from graphlib import TopologicalSorter
@@ -22,6 +21,7 @@ from typing import Literal
 from uuid import uuid4
 
 from clients.dotnet_client import DotNetClient, DotNetError
+from contracts import failures
 from connect.signal_store import SignalStore
 from data.snapshot import Snapshot
 from engines.base import Engine, EngineOutput, RunContext
@@ -107,10 +107,12 @@ class Orchestrator:
                 return None
             except DotNetError as exc:
                 if not exc.retryable or attempt == len(waits) - 1:
-                    return str(exc)
+                    # the status only: .NET's body can echo the payload (contracts/failures.py)
+                    answer = f"HTTP {exc.status}" if exc.status is not None else "no answer"
+                    return f"{failures.describe('PUBLISH_FAILED', exc, f'kind={kind}', log)} ({answer})"
                 log.warning("result %s not published (attempt %d of %d): %s", kind, attempt + 1, len(waits), exc)
             except Exception as exc:  # noqa: BLE001 (an unexpected publisher error: recorded, never raised)
-                return f"{type(exc).__name__}: {exc}"
+                return failures.describe("PUBLISH_FAILED", exc, f"kind={kind}", log)
         return None  # pragma: no cover (the loop always returns)
 
     def plan(self, only: list[str] | None = None) -> list[str]:
@@ -137,6 +139,10 @@ class Orchestrator:
         self, snapshot: Snapshot, only: list[str] | None = None, publish: bool = False, run_id: str | None = None
     ) -> RunReport:
         run_id = run_id or new_run_id()  # given by the caller when the run was accepted earlier (app/runs.py)
+        with failures.run_context(snapshot.tenant_id, run_id):  # a failure's log lines name the tenant and run
+            return self._run(snapshot, only, publish, run_id)
+
+    def _run(self, snapshot: Snapshot, only: list[str] | None, publish: bool, run_id: str) -> RunReport:
         report = RunReport(run_id=run_id, snapshot_id=snapshot.snapshot_id, order=self.plan(only))
         if not snapshot.quality.passed:
             report.quality_blocked = True
@@ -167,8 +173,10 @@ class Orchestrator:
                 try:
                     out = engine.run(ctx)
                 except Exception as exc:  # one engine failing must not stop the rest
-                    log.exception("engine %s failed", name)
-                    out = EngineOutput(status="failed", warnings=[f"{exc}", traceback.format_exc(limit=3)])
+                    # the report gets the code and type only: no message, no traceback, no path (pre-launch 3, A);
+                    # the full diagnostics go to the log with the tenant and run
+                    text = failures.describe(failures.code_of(exc, "ENGINE_FAILED"), exc, f"engine={name}", log)
+                    out = EngineOutput(status="failed", warnings=[f"engine {name} failed: {text}"])
             report.outputs[name] = out
             report.status[name] = out.status
             report.warnings[name] = out.warnings

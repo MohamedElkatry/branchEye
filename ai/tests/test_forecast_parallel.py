@@ -174,7 +174,9 @@ def test_one_failing_branch_is_reported_and_the_others_finish(snapshot, monkeypa
 
     monkeypatch.setattr(eng, "backtest_branch", flaky)
     out = eng.ForecastEngine().run(RunContext(run_id="r", snapshot=snapshot, outputs={}))
-    failed = [b for b in out.result["branches"] if any("forecast failed: RuntimeError" in r for r in b["reasons"])]
+    failed = [  # pre-launch 3 (A): the code and type, never the message
+        b for b in out.result["branches"] if "forecast failed: BRANCH_FORECAST_FAILED: RuntimeError" in b["reasons"]
+    ]
     assert len(failed) == 1 and failed[0]["status"] == "excluded"
     assert any(b["status"] != "excluded" for b in out.result["branches"])
     assert any(f"branch {failed[0]['branch_id']}" in w and "forecast failed" in w for w in out.warnings)

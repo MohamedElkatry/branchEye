@@ -31,6 +31,8 @@ class MissingDependencyError(RuntimeError):
     hide a broken image behind plausible numbers (audit F-01).
     """
 
+    code = "DEPENDENCY_MISSING"  # what the run report says (contracts/failures.py); the message can hold a path
+
     def __init__(self, package: str, cause: BaseException | None = None):
         self.package = package
         if cause is None or isinstance(cause, ImportError):

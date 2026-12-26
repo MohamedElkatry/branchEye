@@ -56,8 +56,8 @@ def test_a_failing_optional_target_keeps_the_finished_net_sales_forecast(snap, m
     out = _run(engine, snap)
     assert out.result is not None and out.result["output_hash"] == reference.result["output_hash"]
     assert out.extra_results == []  # no orders, no aov: never half a set
-    assert any("targets orders and aov not published" in w and "RuntimeError: orders column corrupt" in w
-               for w in out.warnings)  # fmt: skip
+    assert any("targets orders and aov not published: TARGET_FAILED: RuntimeError" in w for w in out.warnings)
+    assert not any("orders column corrupt" in w for w in out.warnings)  # pre-launch 3 (A): the message stays in the log
 
 
 # ---------------------------------------------------------------- F6: live accuracy never discards the forecast
@@ -80,7 +80,7 @@ def test_a_failing_live_accuracy_step_keeps_the_forecast(snap, monkeypatch):
     out = _run(engine, snap, results_reader=_Reader())
     assert out.result is not None and out.result["output_hash"] == reference.result["output_hash"]
     assert "accuracy" not in out.data and out.signals == []
-    assert any(w.startswith("live accuracy: not scored (KeyError") for w in out.warnings)
+    assert any(w.startswith("live accuracy: not scored (LIVE_ACCURACY_FAILED: KeyError") for w in out.warnings)
 
 
 # ---------------------------------------------------------------- F3: a broken torch install
@@ -144,7 +144,8 @@ def test_a_foundation_failure_in_the_parent_reruns_the_branches_in_parallel_not_
     par = run(2)
     assert len(calls) == 2  # the first pass, and the pass without the failed model: both in the workers
     assert par.result["branches"] == serial.result["branches"] and par.result["points"] == serial.result["points"]
-    assert any("model crashed" in w for w in par.warnings)
+    assert any("failed to forecast: FOUNDATION_FAILED: RuntimeError" in w for w in par.warnings)
+    assert not any("model crashed" in w for w in par.warnings)  # pre-launch 3 (A): the message stays in the log
 
 
 # ---------------------------------------------------------------- F9: Saudi moon sightings stay Saudi

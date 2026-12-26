@@ -46,6 +46,8 @@ from typing import Any
 
 import pandas as pd
 
+from contracts import failures
+
 MIN_BRANCHES = 8
 PARENT_GB = 3.0  # the parent: both foundation models, the snapshot and every branch's frame
 WORKER_GB = 0.5  # one worker: pandas, statsmodels, LightGBM, the run's frames and pool fits (about 0.3 GB measured)
@@ -197,6 +199,7 @@ def _init(state: dict[str, Any]) -> None:
 
     _STATE_LIMITS.append(threadpool_limits(limits=1))
     _apply_switches(state.pop("switches"))
+    failures.set_run_context(*state.pop("run", (None, None)))  # a failure logged here names the parent's run
     if "engine" in state:  # the engine class, with the parent's candidates by name (they hold closures)
         from engines.forecast.models import CANDIDATES
 
@@ -269,7 +272,8 @@ def prefit(pools: Sequence[Any], origins: list[pd.Timestamp], workers: int) -> d
     executor = None
     if pooled and origins:
         objectives = [_objectives(p) for p in pooled]
-        executor = _spawn(workers, _init, {"pooled": pooled, "objectives": objectives, "switches": _switches()})
+        state = {"pooled": pooled, "objectives": objectives, "switches": _switches(), "run": failures.current_run()}
+        executor = _spawn(workers, _init, state)
         futures = [executor.submit(_fit_pooled, (i, o)) for o in origins for i in range(len(pooled))]
     t0 = time.perf_counter()
     failed = 0
@@ -314,7 +318,7 @@ def forecast_branches(
     window_end = ctx.snapshot.window[1]
     cutoffs, firsts = [], []
     for b in ids:
-        check = safe_check_branch(frames[b], window_end, metas.get(b, BranchMeta()))  # a crash excludes only b
+        check = safe_check_branch(frames[b], window_end, metas.get(b, BranchMeta()), b)  # a crash excludes only b
         if check.status != "excluded" and not check.day_class.empty:
             cutoffs.append(pd.Timestamp(trained_cutoff(check.day_class, window_end)))
             firsts.append(check.day_class.index.min())
@@ -342,6 +346,7 @@ def forecast_branches(
         "target": target,
         "frames": dict(frames),
         "switches": _switches(),
+        "run": failures.current_run(),
     }
     results: dict[str, Any] = {}
     redo: list[str] = []

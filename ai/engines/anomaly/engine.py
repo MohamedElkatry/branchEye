@@ -35,6 +35,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from contracts import failures
 from contracts.common import Period, Scope
 from contracts.signals import Signal
 from data import calendar as cal
@@ -246,7 +247,8 @@ class AnomalyEngine(Engine):
                 try:
                     by_country[country] = calendar_info(first, as_of, country, as_of)
                 except Exception as exc:  # noqa: BLE001 (a broken calendar table must not stop the alerts)
-                    warnings.append(f"anomaly: no calendar for {country} ({type(exc).__name__}: {exc}); calendar "
+                    text = failures.describe("CALENDAR_UNAVAILABLE", exc, f"country={country}")
+                    warnings.append(f"anomaly: no calendar for {country} ({text}); calendar "
                                     "days are scored like other days")  # fmt: skip
                     by_country[country] = (set(), set())
             skip, ramadan = by_country[country]

@@ -31,6 +31,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 import pandas as pd
 
+from contracts import failures
 from engines.forecast.baselines import InsufficientHistory, ModelError, finish
 from engines.forecast.closures import BranchMeta
 from engines.forecast.data_checks import MIN_DAYS_FOR_MODELS
@@ -215,7 +216,7 @@ class ColdStart:
         try:
             out = forecast(usable, shape, cutoff, horizon, closed)
         except ModelError as exc:  # InsufficientHistory included
-            return None, str(exc)
+            return None, f"cold start: {failures.describe('MODEL_FIT_FAILED', exc, f'branch_id={branch_id}')}"
         return out, (
             f"cold start: own level x the weekday profile of {n} other branches; not checked on this branch's own "
             f"holdout (too little history): {gate.describe()}"

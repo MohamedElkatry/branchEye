@@ -374,3 +374,38 @@ when the file changes.
 **.NET:** nothing new to build. Treat the 503 as unhealthy, as for C-001. After an announcement that moves a date, run
 the forecasts the AI lists (`forecasts_to_rerun`). Points then show `calendar_status: "confirmed"` (C-027).
 
+
+## C-029: a failure is a code and an exception type, never the message (26 Dec 2026, branch `fix/pre-launch-3`, not merged)
+
+**No field or schema changes; the text of some free-text fields changes.** Every failure the AI service reports in
+what it sends you now reads `<CODE>: <ExceptionType>`, from the closed list below (`contracts/failures.py`). This
+covers branch `reasons`, `run.warnings` and a selection's `reason` in the published results, and in the run report
+(`GET /internal/runs/{id}`) `warnings` and `quality_errors`. The exception's message never goes out. It can hold a
+value of the tenant's data, a file path or a library's internals. Before this change, a failed engine also put a
+stack trace (absolute paths, source lines) in the run report. The message and the traceback now go only to the AI
+service's log, with `tenant_id` and `run_id`: give us the run id and we find them.
+
+Examples:
+- `forecast failed: DATA_CHECK_FAILED: ValueError` (a branch's data check raised; the branch is excluded);
+- `engine forecast failed: ALL_BRANCHES_FAILED: AllBranchesFailed`;
+- `forecasts result not published: PUBLISH_FAILED: DotNetError (HTTP 422)` (only your status, not your body).
+
+| Code | Meaning |
+|---|---|
+| `DATA_CHECK_FAILED` | a branch's data check raised; the branch is excluded |
+| `BRANCH_FORECAST_FAILED` | a branch's forecast raised; the branch is excluded |
+| `ALL_BRANCHES_FAILED` | every branch failed; the forecast engine is `failed` |
+| `BACKTEST_FAILED` | a branch's backtest raised; it is served without one |
+| `MODEL_FIT_FAILED` | the selected model (or the cold start) could not fit the live history; seasonal naive is served |
+| `FOUNDATION_FAILED` | a foundation model could not be imported, loaded or run; not used in this run |
+| `TARGET_FAILED` | an optional target (orders, aov) could not be built or published; net sales stands |
+| `LIVE_ACCURACY_FAILED` | live accuracy could not be scored or built; the forecast stands |
+| `CALENDAR_UNAVAILABLE` | a country's calendar could not be built (anomaly scores calendar days as usual) |
+| `INPUT_ROW_INVALID` | a promotion, schedule or closure row you sent could not be read; it is ignored (its ids are named) |
+| `QUALITY_CHECK_FAILED` | a data quality check raised; the run is blocked |
+| `DEPENDENCY_MISSING` | a package an engine needs is missing or cannot load (a deployment error; `/internal/health` names it) |
+| `ENGINE_FAILED` | another unexpected error in an engine; that engine is `failed`, the others go on |
+| `PUBLISH_FAILED` | a result could not be delivered to you (your HTTP status, or "no answer") |
+
+**.NET:** nothing to build. Show `reasons` and engine `warnings` only to operators or tenant admins, never in a chat
+answer. If you match on the old texts, match on the code: the list can only grow, and a code keeps its meaning.

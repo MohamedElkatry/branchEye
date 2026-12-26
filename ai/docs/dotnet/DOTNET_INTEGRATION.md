@@ -432,6 +432,9 @@ Please:
 - log the final state and **alert us if `outcome` is not `completed`** (an engine failed, the quality gate blocked
   the run, or a tenant with sales got no forecast: `no_forecast`) **or the run `failed`**;
 - show `quality_warnings` to tenant admins (e.g. "SUP03 lead time differs from the supplier master");
+- read a failure in `warnings`, `quality_errors` or a branch's `reasons` by its code (`DATA_CHECK_FAILED: ValueError`,
+  C-029): the exception's message and traceback are in our log only, under the run id. Show these texts to
+  operators or tenant admins, never in a chat answer;
 - give the run time: poll for up to **3 hours** before treating it as lost (192 branches took over 90 minutes),
   and issue a `service_token` that stays valid for that long (the run reads your data at its start and publishes
   results as each engine finishes);

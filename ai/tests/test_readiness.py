@@ -102,7 +102,8 @@ def test_orchestrator_marks_the_forecast_failed_and_publishes_nothing(snapshot, 
     spy = Spy()
     report = Orchestrator(all_engines(), publisher=spy).run(snapshot, only=["forecast"], publish=True)
     assert report.status["forecast"] == "failed"
-    assert any("missing package 'statsmodels'" in w for w in report.warnings["forecast"])
+    # pre-launch 3 (A): the code only (the message can name a library path); /internal/health names the package
+    assert report.warnings["forecast"] == ["engine forecast failed: DEPENDENCY_MISSING: MissingDependencyError"]
     assert "forecasts" not in spy.posted
     assert report.outcome == "partial"  # metrics completed, forecast failed
 

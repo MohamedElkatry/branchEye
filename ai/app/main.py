@@ -31,6 +31,7 @@ from clients.dotnet_client import DotNetClient, DotNetError
 from clients.llm_client import LLMClient, get_llm
 from connect.orchestrator import Orchestrator, UnknownEngine, new_run_id
 from connect.signal_store import SignalStore
+from contracts import failures
 from contracts.tools import ChatRequest, ChatResponse
 from data.snapshot import TenantMismatch, build_snapshot, save_snapshot
 from engines.registry import all_engines
@@ -135,7 +136,11 @@ def run_status(run_id: str, tenant_id: str = Query(...)) -> dict[str, Any]:
 def _run(settings: Settings, tenant: str, body: RunRequest, run_id: str) -> dict[str, Any]:
     """One run, in the queue's thread; the report is what GET shows once it is finished."""
     try:
-        with tenant_run_lock(tenant), tenant_client(settings, tenant, body.service_token) as client:
+        with (
+            failures.run_context(tenant, run_id),  # a failure's log lines (e.g. a crashed quality check) name the run
+            tenant_run_lock(tenant),
+            tenant_client(settings, tenant, body.service_token) as client,
+        ):
             snap = build_snapshot(client, expected_tenant=tenant)
             save_snapshot(snap, settings.cache_dir, keep=settings.snapshots_to_keep)
             store = SignalStore(tenant_dir(settings.cache_dir, tenant) / "signals.db", tenant_id=tenant)

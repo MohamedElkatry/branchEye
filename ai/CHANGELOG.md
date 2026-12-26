@@ -2,6 +2,21 @@
 
 Changes to `.NET`-facing contracts are recorded separately in `docs/dotnet/CONTRACTS_CHANGELOG.md`.
 
+## Branch `fix/pre-launch-3` (26 Dec 2026, from `fix/pre-launch-2` de91b2a; local commits, not pushed)
+
+The owner's review of de91b2a: three items, one commit each. Report `docs/review/PRE_LAUNCH_3_REPORT.md`. Tests:
+`tests/test_pre_launch_3.py`.
+- **A. Failures go out as codes (C-029):** everything sent to .NET says a failure as `<CODE>: <ExceptionType>`, from
+  the closed list in `contracts/failures.py`. That covers branch `reasons`, `run.warnings`, a selection's `reason`,
+  and the run report's `warnings` and `quality_errors`. Never the exception's message: it can hold a value of the
+  tenant's data or a path. A failed engine no longer puts a traceback in the run report (at de91b2a it sent
+  `traceback.format_exc(limit=3)`, with absolute paths and source lines). The message and traceback are logged by
+  the AI service (`brancheye.failures`, level WARNING), with `tenant_id` and `run_id`, including from spawned
+  workers. A result .NET refuses is reported by its HTTP status, not .NET's body. Paths changed: the forecast's data
+  check, branch failure, backtest, live fit, cold start, foundation models, optional targets and live accuracy; the
+  orchestrator's engine failure and publish failure; the anomaly calendar; promotion, schedule and closure rows; the
+  quality checks. Branch `reasons` and warnings read differently; no forecast number changes.
+
 ## Branch `fix/pre-launch-2` (24 Dec 2026, from `fix/pre-launch-hardening` 9ddaa44; local commits, not pushed)
 
 The rest of the launch fix list, one commit each; contract changes in `docs/dotnet/CONTRACTS_CHANGELOG.md`

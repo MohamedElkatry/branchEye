@@ -36,6 +36,7 @@ from typing import Literal
 import numpy as np
 import pandas as pd
 
+from contracts import failures
 from contracts.results import ForecastDataChecks, ForecastDayCounts
 from engines.forecast.closures import BranchMeta, overnight
 
@@ -456,21 +457,25 @@ def open_days_after(day: date, until: date, meta: BranchMeta, as_of: date | None
     return sum(1 for d in span if not meta.is_declared_closed(d.date(), as_of))
 
 
-CHECK_FAILED = "forecast failed: data check failed"  # starts with engine.FAILED: counted as a failed branch
+CHECK_FAILED = "forecast failed: DATA_CHECK_FAILED"  # starts with engine.FAILED: counted as a failed branch
 
 
-def safe_check_branch(frame: pd.DataFrame, cutoff: date, meta: BranchMeta | None = None) -> BranchCheck:
+def safe_check_branch(
+    frame: pd.DataFrame, cutoff: date, meta: BranchMeta | None = None, branch_id: str = ""
+) -> BranchCheck:
     """check_branch, where an unexpected error in one branch's own check excludes that branch with the reason, and
     the run goes on with the others (launch audit A1: the check ran before safe_forecast_branch's isolation, and
-    again inside its handler, so one malformed branch failed the tenant). Serial and parallel alike."""
+    again inside its handler, so one malformed branch failed the tenant). Serial and parallel alike. The reason is
+    the code and the exception type only; the message and traceback go to the log (contracts/failures.py)."""
     try:
         return check_branch(frame, cutoff, meta)
     except Exception as exc:  # noqa: BLE001 (reported on the branch; every branch failing still fails the engine)
+        text = failures.describe("DATA_CHECK_FAILED", exc, f"branch_id={branch_id}")
         return BranchCheck(
             status="excluded",
             checks=ForecastDataChecks(quality_status="excluded"),
             day_class=pd.Series(dtype=object),
-            reasons=[f"{CHECK_FAILED}: {type(exc).__name__}: {exc}"],
+            reasons=[f"forecast failed: {text}"],
         )
 
 

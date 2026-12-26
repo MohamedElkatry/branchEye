@@ -31,6 +31,7 @@ from typing import Any, Final, Literal
 
 import pandas as pd
 
+from contracts import failures
 from contracts.common import Period, Scope
 from contracts.signals import Signal
 from contracts.data import money_currency
@@ -94,6 +95,14 @@ REFERENCE_MODEL = SERVED_MODEL  # seasonal naive: the reference every selected m
 
 TARGET: Final[Literal["net_sales"]] = "net_sales"
 FAILED = "forecast failed"  # an unexpected error in one branch (safe_forecast_branch)
+
+
+class AllBranchesFailed(RuntimeError):
+    """Every branch failed: the engine fails visibly. Its message holds only branch ids and failure codes."""
+
+    code: Final = "ALL_BRANCHES_FAILED"
+
+
 EvaluationStatus = Literal["not_backtested", "partially_backtested", "backtested"]
 
 
@@ -198,7 +207,8 @@ def backtest_branch(
     try:
         errors = run_backtest(frame, meta, models, plan)
     except ValueError as exc:
-        return BranchBacktest([], not_backtested(f"backtest failed: {exc}"), f"backtest skipped: {exc}")
+        text = failures.describe("BACKTEST_FAILED", exc)  # the message and traceback go to the log only
+        return BranchBacktest([], not_backtested(f"backtest failed: {text}"), f"backtest skipped: {text}")
     if errors.empty:
         return BranchBacktest([], not_backtested("no fold could be scored"))
     if ensemble.ENABLED:  # step 7b: built from the members' rows already scored (ensemble.py)
@@ -334,7 +344,7 @@ class ForecastEngine(Engine):
         window_end = ctx.snapshot.window[1]
         if frame is None:  # the run passes the frame it already built for the pools
             frame = branch_frame(m.branch_daily, m.sales, branch_id, target, meta)
-        check = safe_check_branch(frame, window_end, meta)
+        check = safe_check_branch(frame, window_end, meta, branch_id)
         # the last day the model learns from; a branch whose data lags the snapshot is forecast from there,
         # so horizon 1 is the first day it has not seen (never trailing days filled in from earlier weeks)
         trained = trained_cutoff(check.day_class, window_end)
@@ -375,14 +385,15 @@ class ForecastEngine(Engine):
             raw = model.forecast(usable, closed, cutoff, HORIZON_DAYS, calendar)
         except ModelError as exc:  # the selected model cannot fit today's history: the reference is served
             why = "has too little regular history" if isinstance(exc, InsufficientHistory) else "failed"
+            text = failures.describe("MODEL_FIT_FAILED", exc, f"branch_id={branch_id} model={model.name}")
             warnings.append(
-                f"branch {branch_id}: {model.name} {why} on the live history ({exc}); seasonal naive served"
+                f"branch {branch_id}: {model.name} {why} on the live history ({text}); seasonal naive served"
             )
             selection = selection.model_copy(
                 update=dict(
                     decision="live_fit_failed",
                     served=REFERENCE_MODEL.name,
-                    reason=f"{selection.reason}; {model.name} {why} on the live history: {exc}",
+                    reason=f"{selection.reason}; {model.name} {why} on the live history: {text}",
                 )
             )
             model, raw = REFERENCE_MODEL, REFERENCE_MODEL.forecast(usable, closed, cutoff, HORIZON_DAYS)
@@ -450,9 +461,9 @@ class ForecastEngine(Engine):
         try:
             return self.forecast_branch(ctx, branch_id, meta, pools, cold=cold, target=target, frame=frame)
         except Exception as exc:  # noqa: BLE001 (reported on the branch; every branch failing fails the engine)
-            why = f"{FAILED}: {type(exc).__name__}: {exc}"
+            why = f"{FAILED}: {failures.describe('BRANCH_FORECAST_FAILED', exc, f'branch_id={branch_id}')}"
             window_end = ctx.snapshot.window[1]
-            check = safe_check_branch(frame, window_end, meta)
+            check = safe_check_branch(frame, window_end, meta, branch_id)
             branch = ForecastBranch(
                 status="excluded",
                 branch_id=branch_id,
@@ -466,6 +477,10 @@ class ForecastEngine(Engine):
             return branch, [], [f"branch {branch_id} not forecast: {why}"]
 
     def run(self, ctx: RunContext) -> EngineOutput:
+        with failures.run_context(ctx.snapshot.tenant_id, ctx.run_id):  # the log lines of a failure name the run
+            return self._run(ctx)
+
+    def _run(self, ctx: RunContext) -> EngineOutput:
         # No ML = nothing published (ADR-0002): check every package up front, since a tenant whose branches only
         # reach the baselines would otherwise never import one and publish baseline forecasts from a broken image.
         for package in self.packages:
@@ -490,7 +505,7 @@ class ForecastEngine(Engine):
                 live = self.live_accuracy(ctx, frames, metas, scored)
                 warnings += scored
             except Exception as exc:  # noqa: BLE001 (reported in the run's warnings; partial notes dropped)
-                warnings.append(f"live accuracy: not scored ({type(exc).__name__}: {exc})")
+                warnings.append(f"live accuracy: not scored ({failures.describe('LIVE_ACCURACY_FAILED', exc)})")
         if not points:
             return EngineOutput(
                 status="skipped", warnings=["no branch has enough recent history to forecast", *warnings]
@@ -511,14 +526,14 @@ class ForecastEngine(Engine):
                 others, target_warnings = self._other_targets(ctx, ids, metas, branches, points)
             except Exception as exc:  # noqa: BLE001 (reported in the run's warnings; net_sales stands)
                 names = " and ".join(t for t in self.targets if t != TARGET)
-                target_warnings = [f"targets {names} not published: {type(exc).__name__}: {exc}"]
+                target_warnings = [f"targets {names} not published: {failures.describe('TARGET_FAILED', exc)}"]
         origin, label = validation_label(snap.capabilities.data_origin)
         extra: list[tuple[str, dict[str, Any]]] = []
         for name, t_branches, t_points, t_notes in others:
             try:  # F5: one target's result that cannot be built drops that target only
                 extra.append((self.result_kind, self._result(ctx, name, t_branches, t_points, [label, *t_notes])))
             except Exception as exc:  # noqa: BLE001 (reported in the run's warnings)
-                target_warnings.append(f"target {name} not published: {type(exc).__name__}: {exc}")
+                target_warnings.append(f"target {name} not published: {failures.describe('TARGET_FAILED', exc)}")
         warnings = [label, *warnings, *target_warnings]
         published = self._result(ctx, TARGET, branches, points, warnings)
         frame_out = pd.DataFrame([p.model_dump() for p in points])
@@ -537,7 +552,8 @@ class ForecastEngine(Engine):
             try:  # live accuracy never fails the forecast (C-005 result built here)
                 extra.append((accuracy.RESULT_KIND, self._accuracy_result(ctx, summary, alerts, read, origin, label)))
             except Exception as exc:  # noqa: BLE001
-                warnings.append(f"live accuracy: accuracy result not built ({type(exc).__name__}: {exc})")
+                text = failures.describe("LIVE_ACCURACY_FAILED", exc)
+                warnings.append(f"live accuracy: accuracy result not built ({text})")
         if self.use_explain:  # step 11: C-007 pending, so the published result is unchanged
             data["explanations"] = [
                 explain.explain_branch(
@@ -634,7 +650,7 @@ class ForecastEngine(Engine):
             results[: first_failure + 1] = [one(b) for b in ids[: first_failure + 1]]
         failed = [r[0] for r in results if any(x.startswith(FAILED) for x in r[0].reasons)]
         if failed and all(r[0].status == "excluded" for r in results):
-            raise RuntimeError(
+            raise AllBranchesFailed(  # the reasons are codes only, so the message is safe to show (orchestrator)
                 f"every branch failed to forecast; first: {failed[0].branch_id}: {failed[0].reasons[-1]}"
             )
         branches = [r[0] for r in results]

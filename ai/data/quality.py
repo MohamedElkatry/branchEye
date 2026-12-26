@@ -20,6 +20,7 @@ from datetime import date, datetime, time
 import pandas as pd
 from pydantic import ValidationError
 
+from contracts import failures
 from contracts.data import DATASETS, Capabilities, money_currency
 
 KEYS = {
@@ -409,5 +410,6 @@ def run_quality(tables: dict[str, pd.DataFrame], capabilities: Capabilities | No
             try:
                 check()
             except Exception as exc:  # a check must never take the service down: block the run instead
-                report.record(f"{name} ran", False, f"crashed: {type(exc).__name__}: {exc}", critical=True)
+                text = failures.describe("QUALITY_CHECK_FAILED", exc, f"check={name}")
+                report.record(f"{name} ran", False, f"crashed: {text}", critical=True)
     return report
