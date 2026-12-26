@@ -8,8 +8,13 @@ touch it). Local commits only: no push, no merge, no PR.
 `fix/pre-launch-2` `de91b2a`, plus a fix for the three golden failures (the fixtures fingerprint ignores exactly the
 fields the forecast branch added, golden v1 to v3 untouched) and tests for the merged client and for chat with the run
 queue. Everything is in `docs/review/ASSISTANT_REBASE_REPORT.md`. `feat/assistant-agents` is unchanged and is the fallback.
+Evidence (26 Dec 2026): rebased branch at `bb23029`: 1,781 passed, 22 skipped, 0 failed, coverage 96.40%, exit 0. Final
+trial merge forecast `de91b2a` + engines `2e68019` + this branch: merged tree `7b7f58a` (scratch clone), 1,895 passed,
+22 skipped, 0 failed, 96.74%; export, ruff, format, mypy clean; mock gate passed. Idempotency scope for .NET:
+`docs/dotnet/IDEMPOTENCY_SCOPE.md`. **Real-model (Qwen) evaluation is BLOCKED** until the actual benchmark is completed.
+STOPPED for owner review: no push, no merge.
 Next: when PR #2 merges, `git rebase --onto ai/main de91b2a feat/assistant-agents-rebased`; then swap the calendar stub
-for `data.calendar_context` (its own change). Decision waiting for Mohamed: tenant in the C-022 key (report section 4).
+for `data.calendar_context` (its own change).
 
 ## Done (commits after `8731456`)
 `516028f` hide tools with no backend; `a6fe349` forecast cap (14 days, 70 rows); `02671da` hard turn deadline;

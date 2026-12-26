@@ -9,15 +9,17 @@ only: no push, no merge. `feat/assistant-agents` (fallback), `fix/pre-launch-2`,
 
 | Check | Result |
 |---|---|
-| Rebase | 22 commits replayed (`b14d8d3..cb48c5c`) plus 2 new ones on top; 10 commits had conflicts, all resolved by hand |
+| Rebase | 22 commits replayed (`b14d8d3..cb48c5c`) plus the commits listed in section 6; 10 commits had conflicts, all resolved by hand |
 | The 3 golden failures | fixed; `eval/golden` v1 to v3 byte-for-byte unchanged (`git diff feat/assistant-agents -- ai/eval/golden` is empty) |
 | Release gate, mock profile | passed: 121 cases, tool choice 100%, numbers faithful 100%, refusals correct 100%, no security failure |
 | Gate stamp (`GATE.json`) | still valid (prompts, `config/models.yaml`, `agent/policy.py` and v3 cases unchanged); not re-stamped |
 | Lint, format, mypy | clean (ruff, ruff format, mypy over 143 files); `scripts.export_contracts` writes no diff |
-| Full suite | **1,774 passed, 22 skipped, 0 failed** (1,796 tests; skips: 18 Rossmann files, 2 external benchmark data, 2 saved Stage 2 results; none new). Counted from the progress output: this pytest configuration prints no summary line or coverage figure, so coverage was not measured |
+| Full suite, rebased branch | **1,781 passed, 22 skipped, 0 failed, coverage 96.40%, exit 0** on `bb23029` (section 8) |
+| Final trial merge (forecast, engines, assistant) | no code conflicts; merged tree **1,895 passed, 22 skipped, 0 failed, coverage 96.74%, exit 0**; export no diff; ruff, format, mypy clean; mock gate passed (section 9) |
+| Real-model (Qwen) evaluation | **BLOCKED**: the model download and benchmark have not completed; nothing here says anything about a real model |
 
-No real-model run was made (the Qwen model is still being downloaded in the other worktree), so tool choice and wording
-on a real model are as unproven as before the rebase.
+Real-model evaluation is **BLOCKED** until the actual Qwen benchmark is completed (the download runs in the other
+worktree); tool choice and wording on a real model are as unproven as before the rebase.
 
 ## 2. The rebase: conflicts and how each was resolved
 
@@ -92,7 +94,17 @@ fails the three tests again, which is the point of freezing. The fixture's `insi
 was weakened and no test file of v1 to v3 was edited. A future change that does alter what the assistant reads (for
 example it starts to show a Hijri flag from `calendar_events`) needs golden v4 then.
 
-`tests/test_golden_projection.py` (5 tests) keeps the list honest: it is exactly these fields; a different value is not
+**Security update (owner decision 2).** The first version of the projection hid a *missing* `tenant_id`: a row without
+it hashed like a row whose own-tenant `tenant_id` was dropped. Now a row that lacks a listed field raises
+`FixtureError` (`ROW_MARKERS` says what a row of each endpoint is), so a missing `tenant_id` (or `calendar_events`,
+`calendar_status`) fails the fingerprint tests instead of passing. A wrong `tenant_id` keeps its value, so the hash
+changes. Tests (`test_golden_projection.py`): wrong `tenant_id` on every row changes the fingerprint and the assistant
+refuses the rows (`SCOPE_VIOLATION`); missing `tenant_id` on every row, on one row among many, and each forecast field
+missing on a point, all raise. The gateway itself still tolerates an insight row with no `tenant_id` at all
+(`scope_scan` only compares a tenant that is present); C-023 makes the field required from .NET, so I did not make the
+gateway stricter without your say.
+
+`tests/test_golden_projection.py` (7 tests in all) keeps the list honest: it is exactly these fields; a different value is not
 dropped; the shaped forecast is identical with and without the calendar fields; the shaped insights are identical with
 and without `tenant_id`, and a foreign `tenant_id` is refused; the fingerprint equals the manifest's.
 
@@ -113,11 +125,12 @@ tool path, the draft path and the publish path).
 
 **Idempotency keys.**
 - C-022 (results): `result_key` = sha256 of kind and canonical JSON of the payload, 32 hex; same result gives the same
-  key whatever the key order (tested). **The key does not include the tenant.** Result documents with a `run: EngineRun`
-  (forecasts, metrics, accuracy, insights) carry `tenant_id` inside, so their keys are tenant-bound; a document without a
-  run envelope (the engines branch's results) is not. `X-Tenant-Id` is on every request, so this is only safe if .NET
-  scopes the key per tenant. Recommendation (needs your yes, it touches the forecast branch's contract C-022): write
-  "unique per tenant" into C-022, or hash the tenant into `result_key` (one line).
+  key whatever the key order (tested). The key has no tenant, and the owner decision (26 Dec) is that it must not: .NET
+  scopes idempotency server-side by **(tenant_id, result_kind, idempotency_key)**; the same key with another payload in
+  that scope is **409**; the same key in another tenant or kind is accepted. Written for the backend team in
+  `ai/docs/dotnet/IDEMPOTENCY_SCOPE.md` (a new file; the C-022 entry in the forecast branch's `CONTRACTS_CHANGELOG.md`
+  is unchanged). The assistant branch's mock .NET implements and tests it (`tests/test_result_idempotency_scope.py`,
+  5 tests). The AI service never retries a 409.
 - C-033 (drafts): sha256 of tenant, user, conversation, message and the arguments, sent on the draft only; a read sends
   no key (tested: header present on the draft, absent on the read).
 
@@ -175,6 +188,16 @@ Files I changed on top of the replay (commit `b655193`):
 | `ai/tests/test_chat_and_runs_coexist.py` (new) | streaming chat and the async run queue together |
 | `ai/CHANGELOG.md` | a blank line the rebase lost before the assistant section |
 
+Added after the owner's decisions (commit `bb23029`):
+
+| File | Why |
+|---|---|
+| `ai/mock_dotnet/main.py` | result keys are kept per (tenant, kind) with a digest of the first payload; same key and another payload is 409 |
+| `ai/docs/dotnet/IDEMPOTENCY_SCOPE.md` (new) | the backend rule and table, for the integration team |
+| `ai/tests/test_result_idempotency_scope.py` (new) | repeat stored once; 409 in one scope; other tenant and other kind accepted; no key, no dedup |
+| `ai/eval/agent_eval.py` | `FixtureError` and `ROW_MARKERS`: a missing post-freeze field cannot pass |
+| `ai/tests/test_golden_projection.py` | wrong and missing `tenant_id` tests |
+
 Files resolved by hand while replaying (their final content is the union described in section 2): `ai/CHANGELOG.md`,
 `ai/ARCHITECTURE.md`, `ai/CLAUDE.md`, `ai/docs/dotnet/CONTRACTS_CHANGELOG.md`, `ai/.env.example`, `ai/app/main.py`,
 `ai/clients/dotnet_client.py`, `ai/scripts/export_contracts.py`.
@@ -189,7 +212,51 @@ Not copied to git: `ai/datasets/coffee_chain` (ignored) was copied from the engi
 1. The calendar tool still uses the stub (`agent/calendar_stub.py`), as designed: `agent/calendar_tool.py` says to import
    the forecast branch's `data.calendar_context` once it is in. It is now in the base; swapping is a separate change with
    its own golden review (the 4 Ramadan and Eid cases), not done here.
-2. The real-model release gate (`--profile qwen-local`) and the benchmark: waiting for the model download.
-3. C-022 tenant wording or key (section 4), for your decision.
+2. **BLOCKED:** the real-model release gate (`--profile qwen-local`) and the benchmark, until the actual model benchmark
+   is completed.
+3. .NET must implement the idempotency scope of `docs/dotnet/IDEMPOTENCY_SCOPE.md`; until it does, a repeat is only
+   protected by the AI side's rule of retrying what certainly did not reach .NET.
 4. When PR #2 merges, `git rebase --onto ai/main de91b2a feat/assistant-agents-rebased` replays only the assistant's
    commits; `fix/pre-launch-2` is not part of this branch's own history.
+
+## 8. Definitive suite run on the rebased branch (evidence)
+
+| | |
+|---|---|
+| Commit | `bb23029c70c09cea523165ef5f4960cdfb81fbc0` (`feat/assistant-agents-rebased`; clean tree, 0 changed files). Commits after it only add this report and the resume note (docs) |
+| Command (from `ai/`, `PYTHONPATH=.`) | `python -m pytest -o addopts="" -rs -p no:cacheprovider --cov=app --cov=contracts --cov=clients --cov=data --cov=engines --cov=connect --cov=agent --cov-report=term:skip-covered --cov-fail-under=90` (the CI command without the xml report and the timeout plugin) |
+| Environment | Python 3.12.15, Darwin 27.2.0 arm64, venv `/Users/mohamedfouda/Desktop/brancheye-ai/ai/.venv` (the forecast worktree's; the code under test is the new worktree's), no `DYLD_LIBRARY_PATH` needed |
+| Result | **1,781 passed, 0 failed, 22 skipped** (18 Rossmann files, 2 external benchmark data, 2 saved Stage 2 results; all absent data, none new), 7,345 warnings |
+| Coverage | **96.40%** (gate 90%, reached) |
+| Exit code | **0** |
+| Time | 864.55 s (13:02:26Z to 13:16:53Z, 26 Dec 2026) |
+
+An earlier run (1,774 passed) was of the tree before the last two commits, was counted from progress dots, and is not
+used. The run before it was stopped and is not used either. No polling loop of mine is left running.
+
+## 9. Final trial merge (scratch clone, nothing in the real worktrees or branches touched)
+
+A `git clone` of the repository in the session scratchpad; branch `trial` made from `de91b2a`.
+
+| Step | Merge | Head SHAs | Conflicts |
+|---|---|---|---|
+| 0 | start: `fix/pre-launch-2` | `de91b2a0a55f4cdda869589ea1fadb0399d2a7b1` | |
+| 1 | + `feat/engines-launch` | merged `2e6801911e329e64e209d0ad2cc6138ff75a96ff`; result `e9880b0d114fa7c635e460e54c0fb98f0eebd1e8` | 2, additive: `ai/CHANGELOG.md`, `ai/docs/dotnet/CONTRACTS_CHANGELOG.md` (forecast first, engines second) |
+| 2 | + `feat/assistant-agents-rebased` | merged `bb23029c70c09cea523165ef5f4960cdfb81fbc0`; result `7b7f58a11d4cdf414caca039ac6c84ac6a06fe04` | 1, additive: `ai/docs/dotnet/CONTRACTS_CHANGELOG.md` |
+
+No code conflict. The earlier trial (assistant before rebase) had 8; the rebase removed the code ones. Contract numbers:
+forecast C-020 to C-028, engines C-040 to C-051, assistant C-030 to C-036: no clash.
+
+Checks on the merged tree `7b7f58a` (same command, environment and venv as section 8; `datasets/coffee_chain` copied in):
+
+| Check | Result |
+|---|---|
+| Complete suite | **1,895 passed, 0 failed, 22 skipped, coverage 96.74%, exit 0**; 1,339.99 s (13:18:47Z to 13:41:10Z) |
+| `python -m scripts.export_contracts` | no diff (0 changed files) |
+| `ruff check .` | All checks passed |
+| `ruff format --check .` | 379 files already formatted |
+| `mypy` | Success: no issues found in 164 source files |
+| `python -m eval.release_gate --mock` | passed: 121 cases, tool choice 1.0, numbers faithful 1.0, refusals correct 1.0, security failures none, failures none |
+| Golden v1 to v3 | unchanged, and `test_golden_set.py` and `test_release_gate.py` pass in the 1,895 |
+
+Real-model (Qwen) evaluation: **BLOCKED** (not run in the merged tree either).
