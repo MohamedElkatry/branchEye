@@ -95,8 +95,9 @@ model are unproven. `BE_ASSISTANT_MULTI_AGENT` stays off. **.NET endpoints** the
 launch date in code.
 
 ## 7. Known exceptions
-- `docs/review/PRE_LAUNCH_3_REPORT.md` (already on `fix/pre-launch-3`, `a447d19`) contains one absolute local path (a venv); not edited
-  so that `a447d19` stays the parity reference.
+- Absolute local paths: an independent review found two in tracked docs (`PRE_LAUNCH_3_REPORT.md`, `RESUME_TRIAL_MERGE.md`). Both were
+  replaced by relative wording in a docs-only follow-up commit on each branch that holds the file (no code, no history rewrite). The
+  forecast parity reference stays `a447d19` (the follow-up changes one documentation line only).
 - `gh`, `gitleaks` and `hadolint` are not installed here, so CI status on the pushed branches was not read and the secret scan was a
   regex scan of the diff (below), not gitleaks. `ai/.env.example` holds placeholders only (`dev-*` tokens, empty keys).
 - Tests were run with the repo venv of the forecast worktree; coverage is for the packages the CI workflow lists.

@@ -5,4 +5,4 @@ Task: in a scratch clone (never the other worktrees), trial-merge feat/engines-l
 feat/assistant-agents (assistant); resolve conflicts in shared files (contracts/results.py, connect/i18n.py,
 CONTRACTS_CHANGELOG, C-0xx numbers); run the full suite on the merged tree; write the steps and any renumbering into
 ENGINES_REPORT.md; commit any fix that belongs on this branch locally with the same gates. Local only, no push, no merge
-into real branches. Scratch clones live under /private/tmp/claude-501/s/726690491194/scratchpad/.
+into real branches. Scratch clones live under a session scratch directory (not in the repo).
