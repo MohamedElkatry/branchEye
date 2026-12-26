@@ -515,3 +515,23 @@ Additive to `alerts.v1`, `weekly_summary.v1` and `strategic_assessment.v1`.
   it). There is no score. A document without coverage (older run) is treated as `not_evaluated`.
 - **.NET:** show `partial` / `insufficient_data` as "not checked", never as "no problems"; do not treat a branch as
   clear from an empty `items` list.
+
+## C-053 (proposed): the Expected Impact is off by default and validated when on (26 Dec 2026, branch `fix/engines-blockers`, not merged)
+
+Additive to `price_elasticity.v1`. The money figure of a price suggestion is not a finding yet: it comes from observational
+price history (promotions, season and cost changes confound it) and has no holdout validation.
+
+- **Flag `BE_EXPECTED_IMPACT`, default off.** Off: no `suggestion` on any item, `summary.suggestions = 0`, `summary.expected_impact`
+  and `expected_impact_revenue_only` null, `expected_impact.status = "off"`. The elasticity itself (with its 95% range and
+  confidence) is still published. The strategic assessment shows no price-suggestion line unless the document says
+  `expected_impact.status = "on"`.
+- **On:** `expected_impact.status = "on"`, `label = "experimental"`, `conditions` (`min_days` 90, `min_price_spread_pct` 10,
+  `min_level_days` 10, `max_interval_width` 1.0). A suggestion is published only for an estimate that passes: at least 90
+  trading days (`sample`), two price levels each held 10 days and 10% apart (`price_change`), and a 95% range of the
+  elasticity entirely below zero and no wider than 1.0 (`interval`). A failed estimate has `impact_checks_failed`.
+- **Each suggestion says what it is:** `measure` (`gross_profit` = (price - unit cost) x units, or `revenue` when the cost is
+  unknown), `currency`, `period` (the last 28 days whose volume it is based on), `assumptions`
+  (`price_effect_constant`, `volume_of_last_period`, `other_factors_unchanged`, `net_price_before_tax`) and
+  `label = "experimental"`.
+- **.NET:** hide any Expected Impact unless `expected_impact.status = "on"`; when on, show the label, currency, period and
+  assumptions next to the figure; keep it out of customer-facing totals until the owner validates it.

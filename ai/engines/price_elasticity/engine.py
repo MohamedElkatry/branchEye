@@ -3,6 +3,12 @@ estimated from the product's own price history, and the money effect of a small 
 Published to POST /ai/results/price-elasticity. Feeds Insights ("Expected Impact") and Menu Engineering suggestions.
 
     BE_PRICE_ELASTICITY   "1" (default): on. "0": skipped.
+    BE_EXPECTED_IMPACT    "0" (default): the Expected Impact (money) is NOT published: no suggestion, no figure, and
+                          the strategic assessment never shows one (C-053). "1": experimental, published only for
+                          estimates that pass IMPACT_* (below): at least IMPACT_MIN_DAYS trading days, a real price
+                          change (two levels each held IMPACT_MIN_LEVEL_DAYS days, IMPACT_MIN_SPREAD_PCT apart) and a
+                          95% range of the elasticity entirely below zero and no wider than MAX_HIGH_WIDTH. The figure
+                          then says profit or revenue, currency, period and assumptions.
 
 Per product over the last WINDOW_DAYS days (final trading days with sales):
   estimate    log(units) ~ log(net price per unit) + weekday, ordinary least squares; elasticity = the price coefficient,
@@ -31,6 +37,8 @@ from contracts.common import Period
 from contracts.data import money_currency
 from contracts.results import (
     ElasticityItem,
+    ExpectedImpactInfo,
+    ImpactConditions,
     ElasticitySummary,
     EngineRun,
     PriceElasticityResult,
@@ -39,6 +47,10 @@ from contracts.results import (
 from engines.base import Engine, EngineOutput, RunContext
 
 ENABLED = os.environ.get("BE_PRICE_ELASTICITY", "1").strip() != "0"
+EXPECTED_IMPACT = os.environ.get("BE_EXPECTED_IMPACT", "0").strip() == "1"  # off unless validated and switched on
+IMPACT_MIN_DAYS = 90
+IMPACT_MIN_SPREAD_PCT = 10.0
+IMPACT_MIN_LEVEL_DAYS = 10
 WINDOW_DAYS = 180
 MIN_DAYS = 56
 MIN_PRICE_SPREAD_PCT = 5.0
@@ -86,6 +98,23 @@ def estimate(df: pd.DataFrame) -> tuple[float, float, float, int] | str:
     return float(beta[1]), se, float(beta[1]) / se, len(d)
 
 
+def impact_checks(d: pd.DataFrame, lo: float, hi: float) -> list[str]:
+    """The conditions an estimate fails before its Expected Impact may be published (C-053): `sample` (too few trading
+    days), `price_change` (no two price levels, each held long enough and far enough apart: not a real change) and
+    `interval` (the 95% range of the elasticity touches zero or is too wide)."""
+    failed: list[str] = []
+    if len(d) < IMPACT_MIN_DAYS:
+        failed.append("sample")
+    level = (d["price"] / d["price"].median()).round(2)
+    held = level.value_counts()
+    big = held[held >= IMPACT_MIN_LEVEL_DAYS].index
+    if len(big) < 2 or (max(big) - min(big)) * 100 < IMPACT_MIN_SPREAD_PCT:
+        failed.append("price_change")
+    if not (hi < 0 and hi - lo <= MAX_HIGH_WIDTH):
+        failed.append("interval")
+    return failed
+
+
 def impact(price: float, cost: float | None, units: float, elasticity: float, step: float) -> float:
     """Change of margin (revenue when the cost is unknown) from moving the price by `step` (a fraction), same units."""
     q1 = units * (1 + step) ** elasticity
@@ -123,6 +152,8 @@ class PriceElasticityEngine(Engine):
             key=lambda i: (-(i.suggestion.expected_impact if i.suggestion else -1e18), i.branch_id, i.product_id)
         )
         sugg = [i.suggestion for i in items if i.suggestion]
+        for sg in sugg:
+            sg.currency = money_currency(snap.capabilities)  # the figure names its currency (C-053)
         result = PriceElasticityResult(
             run=EngineRun(run_id=ctx.run_id, tenant_id=snap.tenant_id, engine_name=self.name,
                           engine_version=self.version, input_snapshot_id=snap.snapshot_id,
@@ -132,6 +163,11 @@ class PriceElasticityEngine(Engine):
                                       suggestions=len(sugg), impact_days=IMPACT_DAYS,
                                       expected_impact=_basis_sum(sugg, "margin"),
                                       expected_impact_revenue_only=_basis_sum(sugg, "revenue")),  # fmt: skip
+            expected_impact=ExpectedImpactInfo(
+                status="on" if EXPECTED_IMPACT else "off",
+                conditions=ImpactConditions(min_days=IMPACT_MIN_DAYS, min_price_spread_pct=IMPACT_MIN_SPREAD_PCT,
+                                            min_level_days=IMPACT_MIN_LEVEL_DAYS,
+                                            max_interval_width=MAX_HIGH_WIDTH) if EXPECTED_IMPACT else None),
             items=items, data_origin=snap.capabilities.data_origin or "unknown",
         )  # fmt: skip
         return EngineOutput(data={"price_elasticity": items}, result=result.model_dump(mode="json"))
@@ -158,9 +194,14 @@ class PriceElasticityEngine(Engine):
             return ElasticityItem(status="not_enough_data", reason="unreliable_estimate", **base, **spread)
         lo, hi = e - Z95 * se, e + Z95 * se
         conf = "high" if abs(t) >= 3 and hi - lo <= MAX_HIGH_WIDTH else "medium"
-        suggestion = self._suggest(price, cost, float(recent["qty"].sum()), e, lo, hi) if price else None
+        failed = impact_checks(d, lo, hi) if EXPECTED_IMPACT else []
+        suggestion = None
+        if EXPECTED_IMPACT and price and not failed:  # off by default: no money figure leaves the engine (C-053)
+            suggestion = self._suggest(price, cost, float(recent["qty"].sum()), e, lo, hi)
+            if suggestion is not None:
+                suggestion.period = Period(start=(end - pd.Timedelta(days=IMPACT_DAYS - 1)).date(), end=end.date())
         return ElasticityItem(status="estimated", elasticity=_r(e), ci_low=_r(lo), ci_high=_r(hi), confidence=conf,
-                              suggestion=suggestion, **base, **spread)  # fmt: skip
+                              suggestion=suggestion, impact_checks_failed=failed, **base, **spread)  # fmt: skip
 
     @staticmethod
     def _suggest(
@@ -173,5 +214,7 @@ class PriceElasticityEngine(Engine):
                 best = PriceSuggestion(change_pct=round(step * 100, 1), suggested_price=round(price * (1 + step), 2),
                                        expected_impact=round(vals[0], 2), impact_low=round(min(vals), 2),
                                        impact_high=round(max(vals), 2), impact_basis="margin" if cost else "revenue",
-                                       impact_days=IMPACT_DAYS)  # fmt: skip
+                                       impact_days=IMPACT_DAYS, measure="gross_profit" if cost else "revenue",
+                                       assumptions=["price_effect_constant", "volume_of_last_period",
+                                                    "other_factors_unchanged", "net_price_before_tax"])  # fmt: skip
         return best

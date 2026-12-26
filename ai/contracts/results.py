@@ -1100,6 +1100,36 @@ ElasticityStatus = Annotated[str, *_open(ELASTICITY_STATUSES, "elasticity status
 ElasticityReason = Annotated[str, *_open(ELASTICITY_REASONS, "elasticity reason")]
 
 
+IMPACT_CHECKS = ("sample", "price_change", "interval")
+IMPACT_ASSUMPTIONS = (
+    "price_effect_constant",  # the elasticity is the same at the suggested price
+    "volume_of_last_period",  # units = the last `impact_days` days' volume
+    "other_factors_unchanged",  # promotions, season, competitors and costs do not move
+    "net_price_before_tax",  # prices are net of discounts and before tax
+)
+ImpactCheck = Annotated[str, *_open(IMPACT_CHECKS, "expected impact check")]
+ImpactAssumption = Annotated[str, *_open(IMPACT_ASSUMPTIONS, "expected impact assumption")]
+
+
+class ImpactConditions(Contract):
+    """The validation an estimate must pass before an Expected Impact is published (C-053)."""
+
+    min_days: int  # trading days with sales in the window
+    min_price_spread_pct: float  # highest vs lowest price level held
+    min_level_days: int  # each of at least two price levels held this many days (a real price change)
+    max_interval_width: float  # the 95% range of the elasticity is no wider than this, and below zero
+
+
+class ExpectedImpactInfo(Contract):
+    """C-053: Expected Impact (money) is OFF by default (flag `BE_EXPECTED_IMPACT`). `off`: no suggestion and no
+    money figure is published and screens must not show one. `on`: experimental, published only for estimates that pass
+    `conditions`; `label` stays `experimental`."""
+
+    status: Literal["off", "on"] = "off"
+    label: Literal["experimental"] = "experimental"
+    conditions: ImpactConditions | None = None
+
+
 class PriceSuggestion(Contract):
     """Offered only where the estimate supports it: medium or high confidence AND the impact is positive at both ends of
     the elasticity's 95% range. A suggestion, never applied by the AI."""
@@ -1111,6 +1141,12 @@ class PriceSuggestion(Contract):
     impact_high: float
     impact_basis: Literal["margin", "revenue"]  # margin when the unit cost is known, else revenue
     impact_days: int
+    # C-053: what the money figure is. gross_profit = (price - unit cost) x units; revenue when the cost is unknown.
+    measure: Literal["gross_profit", "revenue"] = "revenue"
+    currency: str | None = None
+    period: Period | None = None  # the days whose volume the figure is based on
+    assumptions: list[ImpactAssumption] = []
+    label: Literal["experimental"] = "experimental"
 
 
 class ElasticityItem(Contract):
@@ -1129,6 +1165,7 @@ class ElasticityItem(Contract):
     current_price: float | None = None  # net price per unit over the last 28 days
     unit_cost: float | None = None
     suggestion: PriceSuggestion | None = None
+    impact_checks_failed: list[ImpactCheck] = []  # C-053: why an estimate has no suggestion (flag on only)
     label: Literal["estimate"] = "estimate"
 
 
@@ -1156,6 +1193,7 @@ class PriceElasticityResult(Contract):
     window_days: int
     step_pct: float
     summary: ElasticitySummary
+    expected_impact: ExpectedImpactInfo = ExpectedImpactInfo()  # C-053
     items: list[ElasticityItem]
     metric_source: str = "ai_working"
     data_origin: str = "unknown"

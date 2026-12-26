@@ -12830,6 +12830,20 @@
               ],
               "default": null
             },
+            "impact_checks_failed": {
+              "default": [],
+              "items": {
+                "description": "expected impact check. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+                "type": "string",
+                "x-known-values": [
+                  "sample",
+                  "price_change",
+                  "interval"
+                ]
+              },
+              "title": "Impact Checks Failed",
+              "type": "array"
+            },
             "label": {
               "const": "estimate",
               "default": "estimate",
@@ -12971,6 +12985,70 @@
           "title": "EngineRun",
           "type": "object"
         },
+        "ExpectedImpactInfo": {
+          "additionalProperties": false,
+          "description": "C-053: Expected Impact (money) is OFF by default (flag `BE_EXPECTED_IMPACT`). `off`: no suggestion and no\nmoney figure is published and screens must not show one. `on`: experimental, published only for estimates that pass\n`conditions`; `label` stays `experimental`.",
+          "properties": {
+            "status": {
+              "default": "off",
+              "enum": [
+                "off",
+                "on"
+              ],
+              "title": "Status",
+              "type": "string"
+            },
+            "label": {
+              "const": "experimental",
+              "default": "experimental",
+              "title": "Label",
+              "type": "string"
+            },
+            "conditions": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ImpactConditions"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            }
+          },
+          "title": "ExpectedImpactInfo",
+          "type": "object"
+        },
+        "ImpactConditions": {
+          "additionalProperties": false,
+          "description": "The validation an estimate must pass before an Expected Impact is published (C-053).",
+          "properties": {
+            "min_days": {
+              "title": "Min Days",
+              "type": "integer"
+            },
+            "min_price_spread_pct": {
+              "title": "Min Price Spread Pct",
+              "type": "number"
+            },
+            "min_level_days": {
+              "title": "Min Level Days",
+              "type": "integer"
+            },
+            "max_interval_width": {
+              "title": "Max Interval Width",
+              "type": "number"
+            }
+          },
+          "required": [
+            "min_days",
+            "min_price_spread_pct",
+            "min_level_days",
+            "max_interval_width"
+          ],
+          "title": "ImpactConditions",
+          "type": "object"
+        },
         "Period": {
           "additionalProperties": false,
           "properties": {
@@ -13027,6 +13105,59 @@
             "impact_days": {
               "title": "Impact Days",
               "type": "integer"
+            },
+            "measure": {
+              "default": "revenue",
+              "enum": [
+                "gross_profit",
+                "revenue"
+              ],
+              "title": "Measure",
+              "type": "string"
+            },
+            "currency": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Currency"
+            },
+            "period": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Period"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "assumptions": {
+              "default": [],
+              "items": {
+                "description": "expected impact assumption. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+                "type": "string",
+                "x-known-values": [
+                  "price_effect_constant",
+                  "volume_of_last_period",
+                  "other_factors_unchanged",
+                  "net_price_before_tax"
+                ]
+              },
+              "title": "Assumptions",
+              "type": "array"
+            },
+            "label": {
+              "const": "experimental",
+              "default": "experimental",
+              "title": "Label",
+              "type": "string"
             }
           },
           "required": [
@@ -13071,6 +13202,14 @@
         },
         "summary": {
           "$ref": "#/$defs/ElasticitySummary"
+        },
+        "expected_impact": {
+          "$ref": "#/$defs/ExpectedImpactInfo",
+          "default": {
+            "status": "off",
+            "label": "experimental",
+            "conditions": null
+          }
         },
         "items": {
           "items": {
@@ -13159,6 +13298,27 @@
     },
     "ElasticityItem": {
       "$defs": {
+        "Period": {
+          "additionalProperties": false,
+          "properties": {
+            "start": {
+              "format": "date",
+              "title": "Start",
+              "type": "string"
+            },
+            "end": {
+              "format": "date",
+              "title": "End",
+              "type": "string"
+            }
+          },
+          "required": [
+            "start",
+            "end"
+          ],
+          "title": "Period",
+          "type": "object"
+        },
         "PriceSuggestion": {
           "additionalProperties": false,
           "description": "Offered only where the estimate supports it: medium or high confidence AND the impact is positive at both ends of\nthe elasticity's 95% range. A suggestion, never applied by the AI.",
@@ -13194,6 +13354,59 @@
             "impact_days": {
               "title": "Impact Days",
               "type": "integer"
+            },
+            "measure": {
+              "default": "revenue",
+              "enum": [
+                "gross_profit",
+                "revenue"
+              ],
+              "title": "Measure",
+              "type": "string"
+            },
+            "currency": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Currency"
+            },
+            "period": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Period"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "assumptions": {
+              "default": [],
+              "items": {
+                "description": "expected impact assumption. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+                "type": "string",
+                "x-known-values": [
+                  "price_effect_constant",
+                  "volume_of_last_period",
+                  "other_factors_unchanged",
+                  "net_price_before_tax"
+                ]
+              },
+              "title": "Assumptions",
+              "type": "array"
+            },
+            "label": {
+              "const": "experimental",
+              "default": "experimental",
+              "title": "Label",
+              "type": "string"
             }
           },
           "required": [
@@ -13377,6 +13590,20 @@
           ],
           "default": null
         },
+        "impact_checks_failed": {
+          "default": [],
+          "items": {
+            "description": "expected impact check. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+            "type": "string",
+            "x-known-values": [
+              "sample",
+              "price_change",
+              "interval"
+            ]
+          },
+          "title": "Impact Checks Failed",
+          "type": "array"
+        },
         "label": {
           "const": "estimate",
           "default": "estimate",
@@ -13394,6 +13621,29 @@
       "type": "object"
     },
     "PriceSuggestion": {
+      "$defs": {
+        "Period": {
+          "additionalProperties": false,
+          "properties": {
+            "start": {
+              "format": "date",
+              "title": "Start",
+              "type": "string"
+            },
+            "end": {
+              "format": "date",
+              "title": "End",
+              "type": "string"
+            }
+          },
+          "required": [
+            "start",
+            "end"
+          ],
+          "title": "Period",
+          "type": "object"
+        }
+      },
       "additionalProperties": false,
       "description": "Offered only where the estimate supports it: medium or high confidence AND the impact is positive at both ends of\nthe elasticity's 95% range. A suggestion, never applied by the AI.",
       "properties": {
@@ -13428,6 +13678,59 @@
         "impact_days": {
           "title": "Impact Days",
           "type": "integer"
+        },
+        "measure": {
+          "default": "revenue",
+          "enum": [
+            "gross_profit",
+            "revenue"
+          ],
+          "title": "Measure",
+          "type": "string"
+        },
+        "currency": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Currency"
+        },
+        "period": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Period"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "assumptions": {
+          "default": [],
+          "items": {
+            "description": "expected impact assumption. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+            "type": "string",
+            "x-known-values": [
+              "price_effect_constant",
+              "volume_of_last_period",
+              "other_factors_unchanged",
+              "net_price_before_tax"
+            ]
+          },
+          "title": "Assumptions",
+          "type": "array"
+        },
+        "label": {
+          "const": "experimental",
+          "default": "experimental",
+          "title": "Label",
+          "type": "string"
         }
       },
       "required": [

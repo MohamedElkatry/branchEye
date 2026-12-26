@@ -157,7 +157,7 @@ class StrategicAssessmentEngine(Engine):
                                      text_key="assessment.supplier_saving" + ("_amount" if known else ""),
                                      params=params, source_kind="supplier-prices"))  # fmt: skip
         el = docs.get("price-elasticity")
-        if el:
+        if el and (el.get("expected_impact") or {}).get("status") == "on":  # off or unlabelled: never shown (C-053)
             mine = [
                 i["suggestion"] for i in el["items"] if i["suggestion"] and (branch is None or i["branch_id"] == branch)
             ]

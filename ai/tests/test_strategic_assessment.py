@@ -99,7 +99,8 @@ def test_supplier_price_reconciliation_and_price_lines_from_their_documents() ->
         "supplier-prices": {"window_days": 28, "summary": {"items_with_cheaper_option": 2, "estimated_saving": 120.5}},
         "reconciliation": {"scopes": [{"scope": "network", "branch_id": None, "open_discrepancies": 3,
                                        "variance": -40.0, "oldest_open_days": 6}]},
-        "price-elasticity": {"items": [{"branch_id": "b1", "suggestion": {"expected_impact": 100.0, **MARGIN}},
+        "price-elasticity": {"expected_impact": {"status": "on"},
+                             "items": [{"branch_id": "b1", "suggestion": {"expected_impact": 100.0, **MARGIN}},
                                        {"branch_id": "b2", "suggestion": {"expected_impact": 50.0, **MARGIN}},
                                        {"branch_id": "b2", "suggestion": None}]},
     })  # fmt: skip
@@ -128,7 +129,7 @@ def test_switch_off(world, monkeypatch) -> None:
 
 
 def test_money_is_not_added_across_bases() -> None:
-    docs = _docs(**{"price-elasticity": {"items": [
+    docs = _docs(**{"price-elasticity": {"expected_impact": {"status": "on"}, "items": [
         {"branch_id": "b1", "suggestion": {"expected_impact": 100.0, **MARGIN}},
         {"branch_id": "b1", "suggestion": {"expected_impact": 50.0, "impact_days": 28, "impact_basis": "revenue"}},
     ]}})  # fmt: skip

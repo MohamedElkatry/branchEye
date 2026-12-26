@@ -651,12 +651,13 @@ MESSAGES: dict[str, dict[str, str]] = {
         "ar": "{items} أصناف لها خيار مورد أرخص: توفير تقديري {saving} {currency} خلال آخر {days} يومًا.",
     },
     "assessment.price_suggestions": {
-        "en": "{count} price suggestions with an expected impact of {impact} {currency} per {days} days.",
-        "ar": "{count} اقتراحات أسعار بأثر متوقع {impact} {currency} لكل {days} يومًا.",
+        "en": "{count} price suggestions (experimental estimate) with an expected impact of {impact} {currency} "
+        "per {days} days.",
+        "ar": "{count} اقتراحات أسعار (تقدير تجريبي) بأثر متوقع {impact} {currency} لكل {days} يومًا.",
     },
     "assessment.price_suggestions_count": {
-        "en": "{count} price suggestions to review.",
-        "ar": "{count} اقتراحات أسعار للمراجعة.",
+        "en": "{count} price suggestions to review (experimental estimate).",
+        "ar": "{count} اقتراحات أسعار للمراجعة (تقدير تجريبي).",
     },
     "assessment.menu": {
         "en": "Menu: {puzzles} puzzles (high margin, little sold) and {dogs} underperforming items to review.",

@@ -69,7 +69,11 @@ def run():
         }
     )
     ctx.marts.__dict__["product_daily"] = pd.concat([p[~p.index.isin(mine.index)], planted], ignore_index=True)
-    out = pe.PriceElasticityEngine().run(ctx)
+    pe.EXPECTED_IMPACT = True  # the money figure is off by default (C-053); these tests cover it when switched on
+    try:
+        out = pe.PriceElasticityEngine().run(ctx)
+    finally:
+        pe.EXPECTED_IMPACT = False
     return snap, ctx, PriceElasticityResult.model_validate(out.result)
 
 
