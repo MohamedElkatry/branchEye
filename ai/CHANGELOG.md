@@ -82,7 +82,10 @@ The rest of the launch fix list, one commit each; contract changes in `docs/dotn
   before any isolation, and `safe_forecast_branch`'s handler ran the same check again, so one branch whose
   `check_branch` raised failed the whole tenant. All three calls now go through `data_checks.safe_check_branch`: the
   branch is excluded with `forecast failed: data check failed: <error>`, the others are forecast unchanged, and a check
-  crashing on every branch still fails the run visibly. No change to any forecast number.
+  crashing on every branch still fails the run visibly. No change to any forecast number. *(26 Dec, pre-launch 3:
+  the reason is now `forecast failed: DATA_CHECK_FAILED: <ExceptionType>`, C-029. The commit message of de91b2a says
+  "All three failed before the fix": true, but only the parallel test failed for the defect; the serial and
+  every-branch tests failed for test-side reasons. See `PRE_LAUNCH_2_REPORT.md`, row 13 correction.)*
 
 ## Engine 0.15.0, unreleased (branch `fix/pre-launch-hardening`, from `ai/main` b14d8d3; pull request for review, not merged)
 

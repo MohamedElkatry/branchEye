@@ -8,8 +8,11 @@ at `9ddaa44`. Fixes made afterwards are on `fix/pre-launch-2` (`docs/review/PRE_
 
 | Question | Answer |
 |---|---|
-| **Ready to merge** (PR #2 into `ai/main`)? | **Yes.** CI green on 9ddaa44, every review finding fixed with a test, the suite passes, forecast parity with 0.14.0 holds. Nothing below is a regression introduced by PR #2. |
+| **Ready to merge** (PR #2 into `ai/main`)? | **Yes.** CI green on 9ddaa44, every review finding fixed with a test, the suite has 0 failed with the data linked (926 passed, 4 skipped, 0 failed; without the data 4 fail, see §1), forecast parity with 0.14.0 holds. Nothing below is a regression introduced by PR #2. |
 | **Ready to launch** (AI side) on 9ddaa44 alone? | **No.** Four AI-side items block it (B1 to B4 below). They are fixed on `fix/pre-launch-2`, which is not reviewed or merged yet. Launch also waits on .NET (B5) and on two decisions for Mohamed (D1, D2). |
+
+*Correction, 26 Dec 2026 (`fix/pre-launch-3`, owner review of de91b2a): the merge row first said "the suite
+passes", which hid the 4 skipped tests (124 without the data) and the 4 failures of the data-free run.*
 
 ## 1. Branch state and CI
 - `git fetch`: `fix/pre-launch-hardening` = `brancheye/fix/pre-launch-hardening` = **9ddaa44**. The worktree
@@ -19,8 +22,11 @@ at `9ddaa44`. Fixes made afterwards are on `fix/pre-launch-2` (`docs/review/PRE_
   `security`, `image` all **success**; the Graphify check **neutral**. PR #2: open, `mergeable: true`,
   `mergeable_state: clean`.
 - Full suite on 9ddaa44, run from a clean export with the git-ignored data linked (as on this machine):
-  **926 passed, 4 skipped, 0 failed, coverage 96%** (the 4: 2 need the external benchmark files in the export, 2 saved Stage 2 results). Without the data (as CI): 806 passed, 124 skipped (102 of them for the absent coffee_chain
-  demo files, see B4), 0 failed besides 4 tests that need a git checkout and the workflow file, which CI has.
+  **926 passed, 4 skipped, 0 failed, coverage 96%** (the 4: 2 need the external benchmark files in the export, 2 saved Stage 2 results). Without the data (as CI): 802 passed, 124 skipped (102 of them for the absent coffee_chain
+  demo files, see B4), 4 failed (they need a git checkout and the workflow file, which CI has).
+  *Correction, 26 Dec 2026 (`fix/pre-launch-3`): this line first said "806 passed, 124 skipped, … 0 failed besides 4
+  tests". 806 + 124 = 930, the whole suite, so the 4 failing tests were counted as passed. The same run reads 802
+  passed, 124 skipped in `PRE_LAUNCH_2_REPORT.md` §2.*
 - ruff, ruff format, mypy (115 files) clean; contract docs up to date.
 
 ## 2. One failing branch cannot fail the tenant (parallel.py)

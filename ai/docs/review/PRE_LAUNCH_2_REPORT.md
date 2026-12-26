@@ -41,10 +41,22 @@ c8) and by the final data-free run of the head.
 | 11 | `4402674` | `BE_FORECAST_CALENDAR`: **recommend keeping it off**, with dev-window evidence (`docs/review/CALENDAR_DEFAULT.md`). Not flipped. | none | docs only |
 | 12 | `7db2440` | `PRE_LAUNCH_2_REPORT.md` | none | docs only |
 | **26 Dec** | | **After the 24 Dec stop was lifted** | | |
-| 13 | this commit | **A1 fixed:** a data check (`check_branch`) that crashes on one branch now excludes only that branch, in the serial loop, the parallel path's pre-check and `safe_forecast_branch`'s handler alike (`data_checks.safe_check_branch`). The reason is `forecast failed: data check failed: <error>`. The other branches' points are identical to a run without the fault, and a crash on every branch still fails the run visibly. No forecast number changes. This report is updated in the same commit. | 3, all failing before the fix (serial 7 branches; parallel 9 branches, 2 workers; every branch) | 971 / 4 / 0, 96% |
+| 13 | this commit | **A1 fixed:** a data check (`check_branch`) that crashes on one branch now excludes only that branch, in the serial loop, the parallel path's pre-check and `safe_forecast_branch`'s handler alike (`data_checks.safe_check_branch`). The reason is `forecast failed: data check failed: <error>`. The other branches' points are identical to a run without the fault, and a crash on every branch still fails the run visibly. No forecast number changes. This report is updated in the same commit. | 3 (serial 7 branches; parallel 9 branches, 2 workers; every branch); all 3 fail on the parent, but only the parallel one for the defect (see the correction below) | 971 / 4 / 0, 96% |
 
-Data-free run of the final head (no datasets, `BE_STRICT_SKIPS=1`, as CI): **934 passed, 38 skipped, 0 failed, coverage 96%** (9ddaa44:
-802 passed, 124 skipped). The 38: 18 Rossmann (Kaggle files), 10 coffee reference-metrics comparisons, 6 coffee
+*Correction, 26 Dec 2026 (`fix/pre-launch-3`, owner review of de91b2a), row 13:* it first said the 3 new tests were
+"all failing before the fix". All 3 do fail on the parent (`7db2440`), but only the **parallel** test failed because of
+the defect (the branch whose pre-check crashed was not excluded: `assert 'forecast' == 'excluded'`). The **serial**
+test failed for a test-side reason: its fault hook did not reach the parent's engine, which imported `check_branch`
+itself, so the crash was raised from the hook, not observed as an exclusion. The **every-branch** test failed on an
+`ImportError` of `CHECK_FAILED`, a name added by the fix. The serial defect itself is real: a probe on the parent
+(no test hook) shows the whole run raising `ValueError` for one crashed branch. Row 13's reason text
+(`data check failed: <error>`) was replaced in pre-launch 3 by `forecast failed: DATA_CHECK_FAILED: <ExceptionType>`
+(C-029).
+
+Data-free run (no datasets, `BE_STRICT_SKIPS=1`, as CI): **934 passed, 38 skipped, 0 failed, coverage 96%** (9ddaa44:
+802 passed, 124 skipped, 4 failed). *Correction, 26 Dec 2026: this line first said "of the final head"; it was
+measured at commit 12 (`7db2440`), not repeated for commit 13 (`de91b2a`, 3 more tests); and the 9ddaa44 figure
+left out its 4 failures (tests that need a git checkout and the workflow file, `LAUNCH_AUDIT_0.15.0.md` §1).* The 38: 18 Rossmann (Kaggle files), 10 coffee reference-metrics comparisons, 6 coffee
 real-data facts, 2 external benchmark files, 2 saved Stage 2 results. All are allowed reasons under strict skips.
 The new `test-foundation` CI job could not be run here: it runs on GitHub once the branch is pushed.
 
