@@ -25,6 +25,7 @@ from typing import Any
 import pandas as pd
 
 from contracts.common import Period
+from connect.text import clean_text
 from contracts.data import money_currency
 from contracts.results import EngineRun, MenuEngineeringResult, MenuItem, MenuScope
 from data.marts import sum_or_unknown
@@ -42,7 +43,9 @@ def _r(v: Any, n: int = 2) -> float | None:
 class MenuEngineeringEngine(Engine):
     name = "menu_engineering"
     version = "0.1.0"
-    depends_on = ("metrics",)
+    depends_on = ()  # C-055: no engine reads the metrics output (every engine reads the shared marts), so a failed
+    # metrics run must not skip it; `metrics` stays an ordering dependency
+    optional_deps = ("metrics",)
     requires = ("sales",)
     result_kind = "menu-engineering"
 
@@ -89,9 +92,9 @@ class MenuEngineeringEngine(Engine):
         if products is None:
             return {}, {}
         ids = products["product_id"].astype(str)
-        return dict(zip(ids, products["name"].astype(str), strict=True)), dict(
-            zip(ids, products["category"].astype(str), strict=True)
-        )
+        return {i: clean_text(n) for i, n in zip(ids, products["name"], strict=True)}, {
+            i: clean_text(c) for i, c in zip(ids, products["category"], strict=True)
+        }  # tenant-written: plain text (C-059)
 
     def _scope(self, rows: pd.DataFrame, branch: str | None, key: str, names: dict[str, str], cats: dict[str, str],
                w: tuple[pd.Timestamp, pd.Timestamp]) -> MenuScope:  # fmt: skip

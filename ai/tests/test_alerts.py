@@ -338,7 +338,8 @@ def test_a_source_that_gave_no_result_keeps_its_types_out_of_the_replacement() -
     scored = EngineOutput(status="completed", data={"accuracy": {}})
     all_done = {"metrics": done, "anomaly": done, "product_performance": done, "forecast": scored}
     assert set(_run(snap, all_done).result["types_evaluated"]) == set(al.TYPES)
-    assert _run(snap).result["types_evaluated"] == []  # nothing ran: .NET keeps every stored alert
+    # nothing ran: the sales, product and drift types keep their stored alerts; the cost types read the marts (C-055)
+    assert _run(snap).result["types_evaluated"] == ["food_cost_pct_high", "waste_pct_high"]
 
 
 def test_a_row_that_only_switches_a_type_off_needs_no_threshold() -> None:

@@ -50,7 +50,9 @@ def _pct(now: float | None, before: float | None) -> float | None:
 class PeakHoursEngine(Engine):
     name = "peak_hours"
     version = "0.1.0"
-    depends_on = ("metrics",)
+    depends_on = ()  # C-055: no engine reads the metrics output (every engine reads the shared marts), so a failed
+    # metrics run must not skip it; `metrics` stays an ordering dependency
+    optional_deps = ("metrics",)
     requires = ("sales",)
     result_kind = "peak-hours"
 

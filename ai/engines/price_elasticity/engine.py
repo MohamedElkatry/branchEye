@@ -34,6 +34,7 @@ import numpy as np
 import pandas as pd
 
 from contracts.common import Period
+from connect.text import clean_text
 from contracts.data import money_currency
 from contracts.results import (
     ElasticityItem,
@@ -125,7 +126,9 @@ def impact(price: float, cost: float | None, units: float, elasticity: float, st
 class PriceElasticityEngine(Engine):
     name = "price_elasticity"
     version = "0.1.0"
-    depends_on = ("metrics",)
+    depends_on = ()  # C-055: no engine reads the metrics output (every engine reads the shared marts), so a failed
+    # metrics run must not skip it; `metrics` stays an ordering dependency
+    optional_deps = ("metrics",)
     requires = ("sales",)
     result_kind = "price-elasticity"
 
@@ -138,7 +141,7 @@ class PriceElasticityEngine(Engine):
         )
         names = {}
         if (prod := snap.tables.get("products")) is not None:
-            names = dict(zip(prod["product_id"].astype(str), prod["name"].astype(str), strict=True))
+            names = {str(i): clean_text(n) for i, n in zip(prod["product_id"], prod["name"], strict=True)}
         items: list[ElasticityItem] = []
         for branch, until in m.complete_until.items():
             end = pd.Timestamp(until)

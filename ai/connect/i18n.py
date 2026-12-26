@@ -331,7 +331,7 @@ MESSAGES: dict[str, dict[str, str]] = {
     },
     "root_cause.driver.mix_shift": {
         "en": "Sales moved towards costlier items such as {product_id} (+{points} points of food cost from the mix).",
-        "ar": "اتجهت المبيعات نحو أصناف أعلى تكلفة مثل {product_id} (+{points} نقطة من تكلفة الطعام بسبب المزيج).",
+        "ar": "اتجهت المبيعات نحو أصناف أعلى تكلفة مثل {product_id} (+{points} نقطة من تكلفة الطعام مرتبطة بالمزيج).",
     },
     "root_cause.driver.discounts_up": {
         "en": "Discounts rose to {now}% of gross sales from {before}%.",
@@ -343,7 +343,7 @@ MESSAGES: dict[str, dict[str, str]] = {
     },
     "root_cause.driver.waste_reason": {
         "en": 'Waste logged as "{key}" rose to {now} a day from {before}.',
-        "ar": 'ارتفع الهدر المسجل بسبب "{key}" إلى {now} يوميًا من {before}.',
+        "ar": 'ارتفع الهدر المسجل تحت بند "{key}" إلى {now} يوميًا من {before}.',
     },
     "root_cause.driver.sales_down": {
         "en": "Sales fell {pct}% a day, so the same waste is a bigger share of sales.",
@@ -448,7 +448,7 @@ MESSAGES: dict[str, dict[str, str]] = {
     },
     "action.waste_reason": {
         "en": 'Review the waste logged as "{key}" with the shift leads; check for duplicate entries.',
-        "ar": 'راجع الهدر المسجل بسبب "{key}" مع مشرفي الورديات؛ وتحقق من التسجيلات المكررة.',
+        "ar": 'راجع الهدر المسجل تحت بند "{key}" مع مشرفي الورديات؛ وتحقق من التسجيلات المكررة.',
     },
     "action.sales_down": {
         "en": "Lower daily prep to match the lower sales.",

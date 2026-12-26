@@ -633,9 +633,19 @@ class PlanningNote(Contract):
     dates: list[Day] = []
 
 
+SCREEN_BRANCH_STATUSES = ("available", "short_history", "excluded", "not_forecast")
+ScreenBranchStatus = Annotated[str, *_open(SCREEN_BRANCH_STATUSES, "forecast screen branch status")]
+
+
 class ForecastScreenScope(Contract):
     scope: ScreenScope
     branch_id: str | None = None  # null for the network
+    # C-056: EVERY branch has a row. available: forecast served; short_history: a new branch, forecast served from
+    # a short history (read the accuracy card: collecting); excluded: the forecast left it out (`status_reasons`,
+    # no days);
+    # not_forecast: the branch is in the snapshot but the forecast has no result for it
+    status: ScreenBranchStatus = "available"
+    status_reasons: list[str] = []
     branches_included: list[str]
     branches_missing: list[str] = []  # forecast excluded: the network total leaves them out
     data_until: Day | None = None  # the last day the forecast learned from (the latest of the included branches)
@@ -679,12 +689,14 @@ DRIVERS = (
     "calendar_season",
 )  # fmt: skip
 CONFIDENCES = ("low", "medium", "high")
+EVIDENCE_STRENGTHS = ("low", "medium", "high")
 EVIDENCE_UNITS = ("money", "count", "pct", "ratio")
 ROOT_CAUSE_CONTRACT_VERSION: Final = "root_causes.v1"
 
 RootCauseContractVersion = Annotated[str, *_open(ROOT_CAUSE_CONTRACT_VERSIONS, "root cause contract version")]
 DriverKind = Annotated[str, *_open(DRIVERS, "root cause driver")]
 Confidence = Annotated[str, *_open(CONFIDENCES, "confidence")]
+EvidenceStrength = Annotated[str, *_open(EVIDENCE_STRENGTHS, "evidence strength")]
 
 
 class Evidence(Contract):
@@ -711,7 +723,12 @@ class Driver(Contract):
     text_key: str  # root_cause.driver.<driver>, filled with params (connect/i18n.py)
     params: dict[str, Any] = {}
     share_pct: float | None = None
-    confidence: Confidence
+    # C-057 (replaces `confidence`): how directly the numbers shown account for the change. NOT a probability and
+    # not calibrated. Defined in code (engines/root_cause/engine.py `evidence_strength`): with a share, high when the
+    # driver accounts for 60% or more of the change, medium from 30%, else low; a driver with no numbers is always low;
+    # drivers without a share carry a fixed strength set where they are built (a data gap is observed: high; a
+    # before/after comparison: medium; a channel shift: low). Show it as "evidence strength", never as likelihood.
+    evidence_strength: EvidenceStrength
     evidence: list[Evidence] = []
 
 
@@ -1053,9 +1070,13 @@ class SupplierOption(Contract):
     effective_from: Day
     previous_unit_cost: float | None = None  # the supplier's own price before that one
     change_pct: float | None = None  # unit_cost vs previous_unit_cost
-    gap: float  # money per unit above the cheapest option (0 for the cheapest)
+    gap: float | None = None  # money per unit above the lowest fresh price (0 for it); null for a stale price (C-058)
     gap_pct: float | None = None
+    # C-058: the lowest FRESH price per the item's unit among comparable options, NOT a recommendation or "best
+    # supplier": pack size, VAT, minimum order, lead time and payment terms are not compared (`not_compared`)
     is_cheapest: bool
+    price_age_days: int | None = None  # the snapshot's last day minus effective_from
+    stale: bool = False  # older than max_price_age_days: shown, never compared or used for a saving
     qty_bought: float | None = (
         None  # units bought from this supplier over the window (purchases), null: no purchase data
     )
@@ -1066,7 +1087,10 @@ class ItemPriceComparison(Contract):
     name: str | None = None
     category: str | None = None
     unit: str | None = None
-    comparable: bool  # false: one supplier only, nothing to compare
+    comparable: bool  # false: one fresh price only, unit unknown or prices stale: nothing to compare
+    not_comparable_reason: str | None = None  # single_supplier, stale_prices, unit_unknown (C-058)
+    price_basis: str = "unit_price_only"  # C-058: lowest price per the item's unit; terms are not compared
+    not_compared: list[str] = ["pack_size", "vat", "minimum_order", "lead_time", "payment_terms"]
     cheapest_supplier_id: str | None = None
     spread: float | None = None  # money per unit between the dearest and the cheapest option
     options: list[SupplierOption]
@@ -1082,6 +1106,7 @@ class SupplierPriceSummary(Contract):
     items_with_cheaper_option: int = Field(ge=0)
     estimated_saving: float | None = None  # sum over the items that have it; null if none has
     items_without_purchase_data: int = Field(ge=0)
+    stale_prices: int = Field(default=0, ge=0)  # supplier prices older than max_price_age_days (C-058)
 
 
 class SupplierPricesResult(Contract):
@@ -1094,6 +1119,7 @@ class SupplierPricesResult(Contract):
     run: EngineRun
     currency: str
     window_days: int
+    max_price_age_days: int = 90  # C-058: an older price is shown as stale and never compared
     summary: SupplierPriceSummary
     items: list[ItemPriceComparison]
     data_origin: str = "unknown"

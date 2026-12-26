@@ -43,6 +43,7 @@ from typing import Any
 import pandas as pd
 
 from contracts.common import Period
+from connect.text import clean_text
 from contracts.data import money_currency
 from contracts.results import (
     Alert,
@@ -85,8 +86,8 @@ TYPES: dict[str, TypeSpec] = {
     "sales_drop": TypeSpec("sales", "sales", -15.0, "below", "anomaly", False),  # % vs expected
     "sales_spike": TypeSpec("sales", "sales", 25.0, "above", "anomaly", False),
     "product_decline": TypeSpec("products", "sales", -30.0, "below", "product_performance", True),  # % vs before
-    "food_cost_pct_high": TypeSpec("food_cost", "sales", 35.0, "above", "metrics", True),  # % of net sales
-    "waste_pct_high": TypeSpec("waste", "waste", 5.0, "above", "metrics", True),
+    "food_cost_pct_high": TypeSpec("food_cost", "sales", 35.0, "above", "marts", True),  # % of net sales
+    "waste_pct_high": TypeSpec("waste", "waste", 5.0, "above", "marts", True),
     "forecast_drift": TypeSpec("forecast", "sales", None, "above", "forecast", True),
 }
 COST_SHARES = {"food_cost_pct_high": ("food_cost_pct", "cogs"), "waste_pct_high": ("waste_pct", "waste_cost")}
@@ -169,8 +170,9 @@ class Calendar:
 class AlertsEngine(Engine):
     name = "alerts"
     version = "0.1.0"
-    depends_on = ("metrics",)
-    optional_deps = ("anomaly", "product_performance", "forecast")
+    depends_on = ()  # C-055: no engine reads the metrics output (every engine reads the shared marts), so a failed
+    # metrics run must not skip it; `metrics` stays an ordering dependency
+    optional_deps = ("metrics", "anomaly", "product_performance", "forecast")
     requires = ("sales",)
     result_kind = "alerts"
 
@@ -378,7 +380,7 @@ class AlertsEngine(Engine):
                 threshold_source=source,
                 basis=sig.details.get("basis") if sig else None,
                 data_sources=[
-                    src.name or src.vendor or src.source_id
+                    clean_text(src.name or src.vendor or src.source_id)
                     for src in snap.capabilities.sources
                     if branch in src.branch_ids and spec.capability in src.capabilities
                 ],
@@ -389,6 +391,8 @@ class AlertsEngine(Engine):
     def _evaluated(ctx: RunContext, kind: str, source: str) -> bool:
         """The type was checked this run: its source completed (and, for drift, live accuracy scored). Else .NET
         keeps its previous alerts: a skipped or failed source must not empty them."""
+        if source == "marts":  # read from the shared marts, not from another engine's output
+            return True
         out = ctx.upstream(source)
         return out is not None and (kind != "forecast_drift" or "accuracy" in out.data)
 

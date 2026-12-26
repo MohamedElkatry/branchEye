@@ -38,9 +38,9 @@ def _snap(prices: list[tuple], purchases: list[tuple] | None = None):
 
 PRICES = [
     ("milk", "a", "2024-01-01", 5.0), ("milk", "a", "2024-06-01", 5.4),  # a rose 8%
-    ("milk", "b", "2024-03-01", 5.1), ("milk", "c", "2024-09-15", 3.0),  # c's price starts after the last day
+    ("milk", "b", "2024-07-01", 5.1), ("milk", "c", "2024-09-15", 3.0),  # c's price starts after the last day
     ("beans", "a", "2024-02-01", 60.0),  # one supplier only
-    ("cups", "a", "2024-02-01", 0.30), ("cups", "b", "2024-02-01", 0.30),  # same price
+    ("cups", "a", "2024-07-15", 0.30), ("cups", "b", "2024-07-15", 0.30),  # same price
 ]  # fmt: skip
 BOUGHT = [("milk", "a", "2024-08-20", 100.0), ("milk", "b", "2024-08-25", 40.0), ("milk", "a", "2024-07-01", 999.0),
           ("milk", "b", "2024-09-02", 500.0)]  # fmt: skip

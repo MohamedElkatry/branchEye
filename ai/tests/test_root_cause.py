@@ -51,7 +51,7 @@ def test_a_sales_drop_is_split_into_orders_and_order_value(planted) -> None:
     assert res.label == "hypothesis" and res.alerts_run_id == alerts.result["run"]["run_id"]
     ruh = _by(out, "sales_drop", "fdx:RUH-01")
     first = ruh.drivers[0]
-    assert first.driver == "order_value_change" and first.share_pct > 80 and first.confidence == "high"
+    assert first.driver == "order_value_change" and first.share_pct > 80 and first.evidence_strength == "high"
     assert [d.rank for d in ruh.drivers] == list(range(1, len(ruh.drivers) + 1))
     dxb = {d.driver: d for d in _by(out, "sales_drop", "sq:DXB-07").drivers}
     shares = [dxb[k].share_pct for k in ("orders_change", "order_value_change") if k in dxb]
@@ -67,7 +67,7 @@ def test_every_driver_is_labelled_rendered_and_never_uses_later_data(planted) ->
         assert item.label == "hypothesis"
         end = by_id[item.alert_id].period.end
         for d in item.drivers:
-            assert d.driver in DRIVERS and d.confidence in ("low", "medium", "high")
+            assert d.driver in DRIVERS and d.evidence_strength in ("low", "medium", "high")
             assert i18n.render(d.text_key, d.params, "en") and i18n.render(d.text_key, d.params, "ar")
             for ev in d.evidence:  # no leakage: nothing after the alert's last day, the baseline before its first
                 assert ev.period.end <= end
@@ -88,7 +88,7 @@ def test_a_gap_in_the_sales_is_the_first_driver(planted) -> None:
         (gap,) = rc.RootCauseEngine()._gap(ctx, moved)
     finally:
         ctx.marts.__dict__["branch_daily"] = d
-    assert gap.driver == "data_gap" and gap.confidence == "high" and gap.params["count"] == 1
+    assert gap.driver == "data_gap" and gap.evidence_strength == "high" and gap.params["count"] == 1
     assert gap.params["dates"] == "2024-08-27" and i18n.render(gap.text_key, gap.params, "ar")
 
 

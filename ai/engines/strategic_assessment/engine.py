@@ -133,7 +133,7 @@ class StrategicAssessmentEngine(Engine):
         outlook += self._peak(_scope_of(docs.get("peak-hours"), branch))
         critical = any(a["severity"] == "high" for a in mine)
         gaps = [] if status in FULL else ["alerts"]
-        gaps += [kind for kind in KEY_INPUTS.values() if _scope_of(docs.get(kind), branch) is None]
+        gaps += [kind for kind in KEY_INPUTS.values() if self._no_input(docs.get(kind), branch)]
         if critical or recon_open:
             headline = "attention_needed"
         elif len(docs) == 1:
@@ -149,6 +149,13 @@ class StrategicAssessmentEngine(Engine):
             sections=[AssessmentSection(kind="attention", lines=attention),
                       AssessmentSection(kind="opportunities", lines=opportunities),
                       AssessmentSection(kind="outlook", lines=outlook)])  # fmt: skip
+
+    @staticmethod
+    def _no_input(doc: dict[str, Any] | None, branch: str | None) -> bool:
+        """The key input has nothing for the scope: no document, no scope row, or a row of a branch the forecast did
+        not serve (C-056: excluded / not_forecast)."""
+        scope = _scope_of(doc, branch)
+        return scope is None or scope.get("status", "available") in ("excluded", "not_forecast")
 
     def _opportunities(self, branch: str | None, docs: dict[str, dict[str, Any]], currency: str) -> list[SummaryLine]:
         lines: list[SummaryLine] = []

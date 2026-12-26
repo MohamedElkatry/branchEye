@@ -7692,6 +7692,26 @@
               "default": null,
               "title": "Branch Id"
             },
+            "status": {
+              "default": "available",
+              "description": "forecast screen branch status. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Status",
+              "type": "string",
+              "x-known-values": [
+                "available",
+                "short_history",
+                "excluded",
+                "not_forecast"
+              ]
+            },
+            "status_reasons": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "title": "Status Reasons",
+              "type": "array"
+            },
             "branches_included": {
               "items": {
                 "type": "string"
@@ -8407,6 +8427,26 @@
           "default": null,
           "title": "Branch Id"
         },
+        "status": {
+          "default": "available",
+          "description": "forecast screen branch status. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+          "title": "Status",
+          "type": "string",
+          "x-known-values": [
+            "available",
+            "short_history",
+            "excluded",
+            "not_forecast"
+          ]
+        },
+        "status_reasons": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Status Reasons",
+          "type": "array"
+        },
         "branches_included": {
           "items": {
             "type": "string"
@@ -8931,9 +8971,9 @@
               "default": null,
               "title": "Share Pct"
             },
-            "confidence": {
-              "description": "confidence. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
-              "title": "Confidence",
+            "evidence_strength": {
+              "description": "evidence strength. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Evidence Strength",
               "type": "string",
               "x-known-values": [
                 "low",
@@ -8954,7 +8994,7 @@
             "driver",
             "rank",
             "text_key",
-            "confidence"
+            "evidence_strength"
           ],
           "title": "Driver",
           "type": "object"
@@ -9454,9 +9494,9 @@
               "default": null,
               "title": "Share Pct"
             },
-            "confidence": {
-              "description": "confidence. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
-              "title": "Confidence",
+            "evidence_strength": {
+              "description": "evidence strength. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Evidence Strength",
               "type": "string",
               "x-known-values": [
                 "low",
@@ -9477,7 +9517,7 @@
             "driver",
             "rank",
             "text_key",
-            "confidence"
+            "evidence_strength"
           ],
           "title": "Driver",
           "type": "object"
@@ -9839,9 +9879,9 @@
           "default": null,
           "title": "Share Pct"
         },
-        "confidence": {
-          "description": "confidence. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
-          "title": "Confidence",
+        "evidence_strength": {
+          "description": "evidence strength. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+          "title": "Evidence Strength",
           "type": "string",
           "x-known-values": [
             "low",
@@ -9862,7 +9902,7 @@
         "driver",
         "rank",
         "text_key",
-        "confidence"
+        "evidence_strength"
       ],
       "title": "Driver",
       "type": "object"
@@ -13229,6 +13269,37 @@
               "title": "Comparable",
               "type": "boolean"
             },
+            "not_comparable_reason": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Not Comparable Reason"
+            },
+            "price_basis": {
+              "default": "unit_price_only",
+              "title": "Price Basis",
+              "type": "string"
+            },
+            "not_compared": {
+              "default": [
+                "pack_size",
+                "vat",
+                "minimum_order",
+                "lead_time",
+                "payment_terms"
+              ],
+              "items": {
+                "type": "string"
+              },
+              "title": "Not Compared",
+              "type": "array"
+            },
             "cheapest_supplier_id": {
               "anyOf": [
                 {
@@ -13451,8 +13522,16 @@
               "title": "Change Pct"
             },
             "gap": {
-              "title": "Gap",
-              "type": "number"
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Gap"
             },
             "gap_pct": {
               "anyOf": [
@@ -13468,6 +13547,23 @@
             },
             "is_cheapest": {
               "title": "Is Cheapest",
+              "type": "boolean"
+            },
+            "price_age_days": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Price Age Days"
+            },
+            "stale": {
+              "default": false,
+              "title": "Stale",
               "type": "boolean"
             },
             "qty_bought": {
@@ -13487,7 +13583,6 @@
             "supplier_id",
             "unit_cost",
             "effective_from",
-            "gap",
             "is_cheapest"
           ],
           "title": "SupplierOption",
@@ -13527,6 +13622,12 @@
               "minimum": 0,
               "title": "Items Without Purchase Data",
               "type": "integer"
+            },
+            "stale_prices": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Stale Prices",
+              "type": "integer"
             }
           },
           "required": [
@@ -13560,6 +13661,11 @@
         },
         "window_days": {
           "title": "Window Days",
+          "type": "integer"
+        },
+        "max_price_age_days": {
+          "default": 90,
+          "title": "Max Price Age Days",
           "type": "integer"
         },
         "summary": {
@@ -13621,6 +13727,12 @@
         "items_without_purchase_data": {
           "minimum": 0,
           "title": "Items Without Purchase Data",
+          "type": "integer"
+        },
+        "stale_prices": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Stale Prices",
           "type": "integer"
         }
       },
@@ -13713,8 +13825,16 @@
               "title": "Change Pct"
             },
             "gap": {
-              "title": "Gap",
-              "type": "number"
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Gap"
             },
             "gap_pct": {
               "anyOf": [
@@ -13730,6 +13850,23 @@
             },
             "is_cheapest": {
               "title": "Is Cheapest",
+              "type": "boolean"
+            },
+            "price_age_days": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Price Age Days"
+            },
+            "stale": {
+              "default": false,
+              "title": "Stale",
               "type": "boolean"
             },
             "qty_bought": {
@@ -13749,7 +13886,6 @@
             "supplier_id",
             "unit_cost",
             "effective_from",
-            "gap",
             "is_cheapest"
           ],
           "title": "SupplierOption",
@@ -13801,6 +13937,37 @@
         "comparable": {
           "title": "Comparable",
           "type": "boolean"
+        },
+        "not_comparable_reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Not Comparable Reason"
+        },
+        "price_basis": {
+          "default": "unit_price_only",
+          "title": "Price Basis",
+          "type": "string"
+        },
+        "not_compared": {
+          "default": [
+            "pack_size",
+            "vat",
+            "minimum_order",
+            "lead_time",
+            "payment_terms"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "title": "Not Compared",
+          "type": "array"
         },
         "cheapest_supplier_id": {
           "anyOf": [
@@ -13915,8 +14082,16 @@
           "title": "Change Pct"
         },
         "gap": {
-          "title": "Gap",
-          "type": "number"
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Gap"
         },
         "gap_pct": {
           "anyOf": [
@@ -13932,6 +14107,23 @@
         },
         "is_cheapest": {
           "title": "Is Cheapest",
+          "type": "boolean"
+        },
+        "price_age_days": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Price Age Days"
+        },
+        "stale": {
+          "default": false,
+          "title": "Stale",
           "type": "boolean"
         },
         "qty_bought": {
@@ -13951,7 +14143,6 @@
         "supplier_id",
         "unit_cost",
         "effective_from",
-        "gap",
         "is_cheapest"
       ],
       "title": "SupplierOption",

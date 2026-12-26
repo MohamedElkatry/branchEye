@@ -31,6 +31,7 @@ from typing import Any, Literal
 import pandas as pd
 
 from contracts.common import Period
+from connect.text import clean_text
 from contracts.data import money_currency
 from contracts.results import Alert, AlertRootCause, Driver, EngineRun, Evidence, RootCausesResult
 from engines.base import Engine, EngineOutput, RunContext
@@ -51,9 +52,11 @@ BIAS_PCT = 5.0
 LEVEL_DAYS = 14
 
 
-def confidence(share: float | None) -> str:
-    """high / medium / low from the share of the change a driver accounts for; low without a share."""
-    if share is None:
+def evidence_strength(share: float | None, has_evidence: bool = True) -> str:
+    """low / medium / high by how directly the shown numbers account for the change (C-057): the share of the change
+    the driver accounts for (>= 60 high, >= 30 medium, else low); low without a share or without any evidence. It is
+    NOT a probability: nothing here is calibrated against outcomes."""
+    if share is None or not has_evidence:
         return "low"
     return "high" if abs(share) >= 60 else "medium" if abs(share) >= 30 else "low"
 
@@ -115,8 +118,10 @@ class RootCauseEngine(Engine):
     @staticmethod
     def _driver(kind: str, share: float | None = None, conf: str | None = None, evidence: list[Evidence] | None = None,
                 **params: Any) -> Driver:  # fmt: skip
+        """`conf`: the fixed evidence strength of a driver without a share (see Driver.evidence_strength)."""
+        strength = "low" if not evidence else (conf or evidence_strength(share))
         return Driver(driver=kind, rank=1, text_key=f"root_cause.driver.{kind}", params=params,
-                      share_pct=_r(share, 1), confidence=conf or confidence(share), evidence=evidence or [])  # fmt: skip
+                      share_pct=_r(share, 1), evidence_strength=strength, evidence=evidence or [])  # fmt: skip
 
     @staticmethod
     def _baseline(period: Period, days: int = BASELINE_DAYS) -> Period:
@@ -135,8 +140,11 @@ class RootCauseEngine(Engine):
         tables): a different level is normal then, so a seasonal change is never presented as a fault."""
         if a.calendar_context is None:
             return []
+        ev = Evidence(
+            metric="calendar_context", unit="count", period=a.period, source="calendar"
+        )  # the calendar tables
         return [Driver(driver="calendar_season", rank=1, text_key=f"root_cause.driver.calendar_season_{a.calendar_context}",
-                       params={}, confidence="medium", evidence=[])]  # fmt: skip
+                       params={}, evidence_strength="medium", evidence=[ev])]  # fmt: skip
 
     def _gap(self, ctx: RunContext, a: Alert) -> list[Driver]:
         d = self._branch_days(ctx, a.branch_id, a.period)
@@ -400,7 +408,8 @@ class RootCauseEngine(Engine):
                 ev = Evidence(metric="waste_cost_per_day", unit="money", value=_r(float(per_day_now.get(key, 0.0))),
                               baseline=_r(float(per_day_base.get(key, 0.0))), period=a.period, baseline_period=base,
                               source="waste", item_id=str(key) if col == "item_id" else None)  # fmt: skip
-                drivers.append(self._driver(kind, share, evidence=[ev], key=str(key), now=_r(float(per_day_now.get(key, 0.0))),
+                drivers.append(self._driver(kind, share, evidence=[ev], key=(clean_text(key, 60) or "?") if col == "reason" else str(key),
+                                            now=_r(float(per_day_now.get(key, 0.0))),
                                             before=_r(float(per_day_base.get(key, 0.0)))))  # fmt: skip
         sales_now = self._branch_days(ctx, a.branch_id, a.period)
         sales_base = self._branch_days(ctx, a.branch_id, base)

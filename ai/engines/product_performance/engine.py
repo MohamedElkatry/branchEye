@@ -69,8 +69,9 @@ def menu_classes(frame: pd.DataFrame) -> pd.Series:
 class ProductPerformanceEngine(Engine):
     name = "product_performance"
     version = "0.1.0"
-    depends_on = ("metrics",)
-    optional_deps = ("supplier_prices",)
+    depends_on = ()  # C-055: no engine reads the metrics output (every engine reads the shared marts), so a failed
+    # metrics run must not skip it; `metrics` stays an ordering dependency
+    optional_deps = ("metrics", "supplier_prices")
     requires = ("sales",)
     result_kind = "products"
 

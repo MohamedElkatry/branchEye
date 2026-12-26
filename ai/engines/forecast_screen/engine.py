@@ -109,12 +109,26 @@ class ForecastScreenEngine(Engine):
         tags = self._calendar_tags(ctx, points, branches, warnings)
         as_of = snap.window[1]
         ccy = money_currency(snap.capabilities)
+        info = {str(b["branch_id"]): b for b in fc.result["branches"]}
         scopes = [
             self._scope(ctx, b, [b], points, orders, actual, tags, summary, cutoffs, as_of, ccy, excluded=[])
             for b in branches
         ]
+        for scope in scopes:  # a new branch (short history) says so
+            row = info.get(str(scope.branch_id), {})
+            if row.get("status") == "short_history":
+                scope.status, scope.status_reasons = "short_history", [str(r) for r in row.get("reasons", [])]
+        known = (
+            {str(b) for b in ctx.snapshot.tables["branches"]["branch_id"]}
+            if "branches" in ctx.snapshot.tables
+            else set()
+        )
+        for b in sorted((set(info) | known) - set(branches)):  # C-056: no branch disappears from the screen
+            scopes.append(self._unserved(b, info.get(b), summary, as_of))
+        scopes.sort(key=lambda sc: str(sc.branch_id))
         scopes.append(self._scope(ctx, None, branches, points, orders, actual, tags, summary, cutoffs, as_of, ccy,
-                                  excluded))  # fmt: skip
+                                  sorted(set(excluded) | {str(sc.branch_id) for sc in scopes if sc.status in (
+                                      "excluded", "not_forecast")})))  # fmt: skip
         result = ForecastScreenResult(
             run=EngineRun(
                 run_id=ctx.run_id,
@@ -135,6 +149,20 @@ class ForecastScreenEngine(Engine):
             validation_label=fc.result.get("validation_label"),
         )
         return EngineOutput(result=result.model_dump(mode="json"), warnings=warnings)
+
+    @staticmethod
+    def _unserved(
+        branch: str, row: dict[str, Any] | None, summary: pd.DataFrame | None, as_of: date
+    ) -> ForecastScreenScope:
+        """A branch the forecast did not serve (excluded, or no result at all): a row with its status and why, never
+        a silent absence (C-056). No day, no number."""
+        status = "excluded" if row is not None else "not_forecast"
+        reasons = [str(r) for r in (row or {}).get("reasons", [])] or (["no_forecast_result"] if row is None else [])
+        cut = (row or {}).get("training_cutoff")
+        return ForecastScreenScope(
+            scope="branch", branch_id=branch, status=status, status_reasons=reasons, branches_included=[],
+            branches_missing=[branch], data_until=cut, accuracy=accuracy_card(summary, branch, as_of),
+        )  # fmt: skip
 
     # ------------------------------------------------------------ inputs
     @staticmethod

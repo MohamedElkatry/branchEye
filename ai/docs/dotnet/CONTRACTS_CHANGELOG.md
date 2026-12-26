@@ -584,3 +584,39 @@ result had no envelope at all, `period` was null on metrics and forecasts.
   never overwrite a newer result. A result without these fields (an older AI) is accepted as before. The mock implements it.
 - **Isolation.** `tenant_id` is in every envelope and `.NET` already scopes by it (C-022 scope: tenant, kind, key); two tenants
   with the same branch ids never share a document, a key or an order.
+
+## C-056 to C-059 (proposed): forecast screen rows, evidence strength, supplier price comparison, plain-text names (26 Dec 2026, branch `fix/engines-blockers`, not merged)
+
+**C-056 `forecast_screen.v1` (additive): every branch has a row.** `ForecastScreenScope.status` (`available`, `short_history`,
+`excluded`, `not_forecast`) and `status_reasons`. An excluded branch (the forecast left it out) or a branch of the snapshot with no
+forecast result gets a scope with no days and no number, its reasons, and the accuracy card's own state; a new branch shows
+`short_history` with the accuracy `collecting`. The network scope lists them in `branches_missing`. **.NET:** show the status
+instead of a missing row; never total a network from branches whose status is not `available` / `short_history`.
+
+**C-057 `root_causes.v1`: `Driver.confidence` is replaced by `Driver.evidence_strength`** (`low` / `medium` / `high`; the root
+causes contract is proposed and not merged, so this is not a break for a released client). It is how directly the shown numbers
+account for the change, NOT a probability and not calibrated: with a share, high from 60%, medium from 30%, else low; a driver
+with no numbers is always low; drivers without a share carry a fixed strength set where they are built. Every driver now has
+evidence (the calendar-season driver cites the calendar). **.NET/UI:** label it "evidence strength", never as likelihood.
+Two Arabic texts that said "بسبب" (because of) no longer imply a cause.
+
+**C-058 `supplier_prices.v1` (additive): a price comparison, never a best supplier.** The comparison is the lowest price per the
+item's unit among FRESH prices (at most `max_price_age_days` = 90 days old at the snapshot's last day). `ItemPriceComparison`:
+`not_comparable_reason` (`single_supplier`, `stale_prices`, `unit_unknown`), `price_basis = unit_price_only`, `not_compared`
+(`pack_size`, `vat`, `minimum_order`, `lead_time`, `payment_terms`). `SupplierOption`: `price_age_days`, `stale`; `gap` is null for a
+stale price (shown, never compared, never in a saving). An item with no unit, one supplier or fewer than two fresh prices has no
+cheapest, spread or saving. `summary.stale_prices`. **.NET:** serve pack size, VAT flag, currency, minimum order, lead time and
+payment terms per price (dataset `item-prices`) so a later version can compare terms; until then show "lowest unit price", not
+"best".
+
+**C-059 tenant-written text is plain text.** Product, category, supplier, item, data-source and waste-reason names are cleaned
+(`connect/text.py`): control, bidirectional-override and zero-width characters removed, tags removed and stray angle brackets made
+full-width, whitespace collapsed, at most 80 characters. Identifiers (`branch_id`, `product_id`, `item_id`, `supplier_id`) are opaque
+keys and are not changed. **.NET/UI MUST render every `name`, `category`, `key` and `data_sources` value as text, never as HTML**
+(escaped output / `textContent`); the cleaning is a second line, not the first. The assistant treats these values as data.
+
+**Dependencies (no contract change).** The `metrics` engine was a hard dependency of nine engines although none reads its output (they
+read the shared marts), so one failed metrics run skipped alerts, anomaly, menu engineering, peak hours, occasion plans, price
+elasticity, product performance and POS vs ERP. It is now an ordering dependency (`optional_deps`) of all of them; the alerts' food
+cost and waste types read the marts and are evaluated whenever the data allows. The forecast engine (owned by the forecast branch)
+still declares it: a one-line change there (`optional_deps`).

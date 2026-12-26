@@ -51,7 +51,9 @@ def _r(v: float | None, n: int = 2) -> float | None:
 class ReconciliationEngine(Engine):
     name = "reconciliation"
     version = "0.1.0"
-    depends_on = ("metrics",)
+    depends_on = ()  # C-055: no engine reads the metrics output (every engine reads the shared marts), so a failed
+    # metrics run must not skip it; `metrics` stays an ordering dependency
+    optional_deps = ("metrics",)
     requires = ("sales", "erp_sales")
     result_kind = "reconciliation"
 

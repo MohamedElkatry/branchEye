@@ -54,8 +54,9 @@ def _pct(now: float | None, before: float | None) -> float | None:
 class OccasionPlanEngine(Engine):
     name = "occasion_plans"
     version = "0.1.0"
-    depends_on = ("metrics",)
-    optional_deps = ("forecast_screen",)
+    depends_on = ()  # C-055: no engine reads the metrics output (every engine reads the shared marts), so a failed
+    # metrics run must not skip it; `metrics` stays an ordering dependency
+    optional_deps = ("metrics", "forecast_screen")
     requires = ("sales",)
     result_kind = "occasion-plans"
 

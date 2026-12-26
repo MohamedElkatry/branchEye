@@ -9,6 +9,10 @@ on the snapshot's last day (the latest `effective_from` on or before it; a later
 previous price and the change, the gap to the cheapest in money per unit and %. Estimated saving: for each non-cheapest
 supplier, quantity bought over the last WINDOW_DAYS days (purchases by delivery date) times its gap per unit; null when the
 item has no purchases (never a guess). Items with one supplier are listed as not comparable. The AI orders nothing.
+C-058: the comparison is the lowest price PER THE ITEM'S UNIT among FRESH prices (at most MAX_PRICE_AGE_DAYS old), a
+price comparison and never a "best supplier": pack size, VAT, minimum order, lead time and payment terms are not
+compared (`not_compared`). An item with no unit, or fewer than two fresh prices, is not comparable and shows no
+cheapest, gap or saving; a stale price is listed with its age.
 """
 
 from __future__ import annotations
@@ -17,6 +21,7 @@ import os
 
 import pandas as pd
 
+from connect.text import clean_text
 from contracts.common import Period
 from contracts.data import money_currency
 from contracts.results import (
@@ -32,6 +37,7 @@ from engines.base import Engine, EngineOutput, RunContext
 ENABLED = os.environ.get("BE_SUPPLIER_PRICES", "1").strip() != "0"
 WINDOW_DAYS = 28
 MAX_HISTORY = 24  # price changes kept per item
+MAX_PRICE_AGE_DAYS = 90  # a supplier price older than this (at the snapshot's last day) is stale: shown, never compared
 
 
 def _r(v: float | None, n: int = 2) -> float | None:
@@ -66,7 +72,7 @@ class SupplierPricesEngine(Engine):
         bought = self._bought(snap.tables.get("purchases"), end)
         out: list[ItemPriceComparison] = []
         for item, g in p.groupby("item_id"):
-            out.append(self._item(str(item), g, names, meta, bought))
+            out.append(self._item(str(item), g, names, meta, bought, end))
         out.sort(key=lambda c: (-(c.estimated_saving or 0.0), -(c.spread or 0.0), c.item_id))
         known = [c.estimated_saving for c in out if c.estimated_saving is not None]
         summary = SupplierPriceSummary(
@@ -74,12 +80,14 @@ class SupplierPricesEngine(Engine):
             items_with_cheaper_option=sum(c.comparable and (c.spread or 0) > 0 for c in out),
             estimated_saving=_r(sum(known)) if known else None,
             items_without_purchase_data=sum(c.comparable and c.estimated_saving is None for c in out),
+            stale_prices=sum(o.stale for c in out for o in c.options),
         )  # fmt: skip
         result = SupplierPricesResult(
             run=EngineRun(run_id=ctx.run_id, tenant_id=snap.tenant_id, engine_name=self.name,
                           engine_version=self.version, input_snapshot_id=snap.snapshot_id,
                           period=Period(start=snap.window[0], end=snap.window[1])),
-            currency=money_currency(snap.capabilities), window_days=WINDOW_DAYS, summary=summary, items=out,
+            currency=money_currency(snap.capabilities), window_days=WINDOW_DAYS,
+            max_price_age_days=MAX_PRICE_AGE_DAYS, summary=summary, items=out,
             data_origin=snap.capabilities.data_origin or "unknown",
         )  # fmt: skip
         return EngineOutput(data={"supplier_prices": out}, result=result.model_dump(mode="json"))
@@ -96,38 +104,55 @@ class SupplierPricesEngine(Engine):
         return d.groupby(["item_id", "supplier_id"])["qty"].sum().reset_index()
 
     def _item(self, item: str, g: pd.DataFrame, names: dict[str, str], meta: pd.DataFrame | dict[str, object],
-              bought: pd.DataFrame | None) -> ItemPriceComparison:  # fmt: skip
+              bought: pd.DataFrame | None, end: pd.Timestamp) -> ItemPriceComparison:  # fmt: skip
         cur = g.groupby("supplier_id").tail(1).set_index("supplier_id")  # the price in force per supplier
         before = (
             g.groupby("supplier_id").nth(-2).set_index("supplier_id")
             if (g.groupby("supplier_id").size() > 1).any()
             else None
         )
-        low = float(cur["unit_cost"].min())
+        row = meta.loc[item] if isinstance(meta, pd.DataFrame) and item in meta.index else None
+        unit = None if row is None or not str(row["unit"]).strip() or pd.isna(row["unit"]) else str(row["unit"])
+        age = (end - cur["effective_from"]).dt.days
+        fresh = cur[age <= MAX_PRICE_AGE_DAYS]
+        reason = (
+            "single_supplier"
+            if len(cur) < 2
+            else "unit_unknown"
+            if unit is None
+            else "stale_prices"
+            if len(fresh) < 2
+            else None
+        )
+        comparable = reason is None
+        low = float(fresh["unit_cost"].min()) if comparable else None
         qty = {} if bought is None else dict(bought[bought["item_id"] == item].set_index("supplier_id")["qty"])
         options = []
         for sid, r in cur.sort_values(["unit_cost"]).iterrows():
             prev = float(before.loc[sid, "unit_cost"]) if before is not None and sid in before.index else None
-            gap = float(r["unit_cost"]) - low
+            is_stale = int(age[sid]) > MAX_PRICE_AGE_DAYS
+            gap = None if low is None or is_stale else float(r["unit_cost"]) - low
             options.append(SupplierOption(
-                supplier_id=str(sid), name=names.get(str(sid)), unit_cost=_r(r["unit_cost"], 4) or 0.0,
+                supplier_id=str(sid), name=clean_text(names.get(str(sid))), unit_cost=_r(r["unit_cost"], 4) or 0.0,
                 effective_from=r["effective_from"].date(), previous_unit_cost=_r(prev, 4),
                 change_pct=None if not prev else _r((float(r["unit_cost"]) - prev) / prev * 100, 1),
-                gap=_r(gap, 4) or 0.0, gap_pct=None if not low else _r(gap / low * 100, 1), is_cheapest=gap <= 1e-12,
+                gap=None if gap is None else _r(gap, 4) or 0.0,
+                gap_pct=None if gap is None or not low else _r(gap / low * 100, 1),
+                is_cheapest=gap is not None and gap <= 1e-12, price_age_days=int(age[sid]), stale=is_stale,
                 qty_bought=None if bought is None else float(qty.get(str(sid), 0.0)),
             ))  # fmt: skip
         saving = None
-        if bought is not None and len(options) > 1:
-            saving = _r(sum((o.qty_bought or 0.0) * o.gap for o in options))
+        if comparable and bought is not None:
+            saving = _r(sum((o.qty_bought or 0.0) * (o.gap or 0.0) for o in options))
             if not qty:
                 saving = None  # no purchase of this item in the window: unknown, not zero
-        row = meta.loc[item] if isinstance(meta, pd.DataFrame) and item in meta.index else None
         history = [PricePoint(supplier_id=str(r["supplier_id"]), effective_from=r["effective_from"].date(),
                               unit_cost=float(r["unit_cost"])) for _, r in g.sort_values("effective_from").tail(MAX_HISTORY).iterrows()]  # fmt: skip
         cheapest = next((o.supplier_id for o in options if o.is_cheapest), None)
         return ItemPriceComparison(
-            item_id=item, name=None if row is None else str(row["name"]), category=None if row is None else str(row["category"]),
-            unit=None if row is None else str(row["unit"]), comparable=len(options) > 1, cheapest_supplier_id=cheapest,
-            spread=_r(max(o.gap for o in options), 4) if len(options) > 1 else None, options=options, history=history,
+            item_id=item, name=None if row is None else clean_text(row["name"]),
+            category=None if row is None else clean_text(row["category"]), unit=clean_text(unit),
+            comparable=comparable, not_comparable_reason=reason, cheapest_supplier_id=cheapest,
+            spread=_r(max(o.gap or 0.0 for o in options), 4) if comparable else None, options=options, history=history,
             estimated_saving=saving,
         )  # fmt: skip

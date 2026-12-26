@@ -201,8 +201,9 @@ def events(scored: pd.DataFrame, since: pd.Timestamp) -> list[pd.DataFrame]:
 class AnomalyEngine(Engine):
     name = "anomaly"
     version = "0.1.0"
-    depends_on = ("metrics",)
-    optional_deps = ("forecast",)
+    depends_on = ()  # C-055: no engine reads the metrics output (every engine reads the shared marts), so a failed
+    # metrics run must not skip it; `metrics` stays an ordering dependency
+    optional_deps = ("metrics", "forecast")
     requires = ("sales",)
 
     def run(self, ctx: RunContext) -> EngineOutput:
