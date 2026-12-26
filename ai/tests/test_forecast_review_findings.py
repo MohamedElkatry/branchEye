@@ -164,8 +164,10 @@ def test_saudi_moon_sightings_do_not_move_egypt_or_the_uae(monkeypatch, tmp_path
     monkeypatch.setattr(cal, "OVERRIDES", overrides)
     start, end = pd.Timestamp(ramadan_1447) - pd.Timedelta(days=3), pd.Timestamp(ramadan_1447) + pd.Timedelta(days=3)
 
+    monkeypatch.setattr(cf, "CALENDAR", True)  # the inputs themselves (pre-launch 3, B: no force= bypass any more)
+
     def first_ramadan_day(country):
-        f = cf.features_for(BranchMeta(country=country), start, end, as_of=None, force=True)
+        f = cf.features_for(BranchMeta(country=country), start, end, as_of=None)
         return f.index[f["ramadan"] == 1].min().date()
 
     assert first_ramadan_day("SA") == shifted  # the Saudi announcement moves Saudi branches

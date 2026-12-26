@@ -306,7 +306,7 @@ def tenant_present(snap: Snapshot, metas: Mapping[str, BranchMeta]) -> date | No
 
 class ForecastEngine(Engine):
     name = "forecast"
-    version = "0.15.1"  # 0.15.0 + C-027 Hijri day flags on the points (numbers unchanged); not merged
+    version = "0.16.0"  # 0.15.1 + BE_FORECAST_CALENDAR gates the pooled model too (pre-launch 3, B); not merged
     depends_on = ("metrics",)
     optional_deps = ()
     requires = ("sales",)

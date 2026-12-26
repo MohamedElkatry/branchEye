@@ -12,7 +12,9 @@ With `BE_FORECAST_CALENDAR=1`, the per-branch models take the calendar:
 - intervals get a width per Ramadan or Eid segment.
 
 Whatever the flag says:
-- the pooled model takes the calendar inputs;
+- the pooled model takes the calendar inputs; *(correction, 26 Dec 2026, engine 0.16.0, `fix/pre-launch-3`: no
+  longer. The flag now gates the pooled model too, at the owner's request; the evidence below is from 0.15.1, with
+  the pooled model taking them in both columns. Before/after of that change: `PRE_LAUNCH_3_REPORT.md` §B.)*
 - the hourly split uses the branch's own Ramadan and Eid hours;
 - every point is flagged (C-027).
 
@@ -51,7 +53,8 @@ way:
 - the synthetic demo tenant carries no Hijri effect.
 
 What the forecast does on those days today, with the flag off:
-- the pooled model takes the Ramadan, last-ten-nights and Eid inputs, wherever it is served;
+- the pooled model takes the Ramadan, last-ten-nights and Eid inputs, wherever it is served; *(correction, 26 Dec
+  2026, engine 0.16.0: no longer, as above)*
 - the per-branch models do not;
 - every point says which days are Eid or the last ten nights, and whether the date is still expected.
 

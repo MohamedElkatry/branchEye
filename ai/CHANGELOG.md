@@ -16,6 +16,17 @@ The owner's review of de91b2a: three items, one commit each. Report `docs/review
   check, branch failure, backtest, live fit, cold start, foundation models, optional targets and live accuracy; the
   orchestrator's engine failure and publish failure; the anomaly calendar; promotion, schedule and closure rows; the
   quality checks. Branch `reasons` and warnings read differently; no forecast number changes.
+- **B. Engine 0.16.0: `BE_FORECAST_CALENDAR` is the one gate for every model's calendar inputs.** Until 0.15.1 the
+  pooled LightGBM took the Ramadan, last-ten-nights, Eid and payday dummies whatever the flag said
+  (`features_for(..., force=True)`). The `force` parameter is gone. With the flag off (the default, which stays) the
+  pooled model's event columns are NaN, as for a branch whose calendar is unknown, so a branch without a calendar is
+  forecast exactly as before. Its Hijri-lag and distance inputs, both off by default, are gated too. The points'
+  `calendar_events` and `calendar_status` (C-027) are shown whatever the flag says. **Forecast numbers change** where
+  the pooled model takes part (served, or in the selection) for a branch with a known country or declared holidays:
+  before/after on the dev benchmarks in `PRE_LAUNCH_3_REPORT.md`. Model selection logic is unchanged. Tests:
+  `tests/test_forecast_calendar_gate.py`. With the flag off, moving Ramadan and Eid by announcement changes no
+  forecast value, per-branch or pooled, serial or in the workers; the three pooled tests fail on de91b2a. With it on,
+  the same move reaches ETS, Theta and the pooled model, and never the baselines.
 
 ## Branch `fix/pre-launch-2` (24 Dec 2026, from `fix/pre-launch-hardening` 9ddaa44; local commits, not pushed)
 

@@ -205,7 +205,10 @@ Requests to the .NET developer, each written up as a handoff (problem, fields, s
 **Additive, pending .NET confirmation.** `ForecastProvenance.calendar_version` (string, e.g. `cal-3f2a9c1e5b7d`): a
 hash of every calendar table the run used and of the hijridate release (`data.calendar.calendar_version()`). It
 changes whenever a calendar row changes (a moon-sighting announcement, a school-holiday table), which can change
-forecasts even with `BE_FORECAST_CALENDAR=0` because the pooled model takes calendar inputs. Also, without a schema
+forecasts even with `BE_FORECAST_CALENDAR=0` because the pooled model takes calendar inputs. *(Correction, 26 Dec
+2026, engine 0.16.0, branch `fix/pre-launch-3`: the pooled model no longer bypasses the flag. With
+`BE_FORECAST_CALENDAR=0` a calendar row changes no forecast number, only the points' `calendar_events` /
+`calendar_status` (C-027), so `calendar_version` still changes with it.)* Also, without a schema
 change: `provenance.libraries` lists `torch`, `chronos-forecasting` and `tirex-2` when the foundation models are on.
 **Persistence and matching (.NET):** store each result immutably, record `supersedes_run_id` lineage on the .NET side,
 and keep actual revisions; the AI's live accuracy (C-005) scores the forecast originally issued for each branch and

@@ -69,15 +69,17 @@ def config() -> dict[str, object] | bool:
 
 
 def applies_calendar(model: str) -> bool:
-    """Whether the served model takes calendar inputs: the pooled models always, the statistical ones that
-    accept them only with BE_FORECAST_CALENDAR on, the baselines, foundation models and cold start never."""
+    """Whether the served model takes calendar inputs: only with BE_FORECAST_CALENDAR on, then the pooled models and
+    the statistical ones that accept them; the baselines, foundation models and cold start never."""
     from engines.forecast import decompose, pooled
     from engines.forecast.models import CANDIDATES
 
+    if not cf.CALENDAR:
+        return False
     if model in (pooled.NAME, decompose.NAME):
         return True
     m = CANDIDATES.get(model)
-    return bool(cf.CALENDAR and m is not None and m.uses_calendar)
+    return bool(m is not None and m.uses_calendar)
 
 
 def render(key: str, params: Mapping[str, Any], lang: str = "en") -> str:
@@ -91,7 +93,7 @@ def _item(key: str, **params: Any) -> dict[str, Any]:
 def driver(usable: pd.Series, meta: BranchMeta, event: str, cutoff: pd.Timestamp) -> dict[str, Any]:
     """The event's past effect on this branch (see the module doc), from its usable values up to the cutoff."""
     hist = usable[usable.index <= cutoff]
-    cal = cf.features_for(meta, hist.index.min(), cutoff, as_of=cutoff.date(), force=True) if len(hist) else None
+    cal = cf.features_for(meta, hist.index.min(), cutoff, as_of=cutoff.date()) if len(hist) else None
     ratios = []
     if cal is not None:
         any_event = cal[list(cf.EVENT_COLUMNS)].sum(axis=1) > 0
@@ -128,7 +130,7 @@ def explain_branch(
     cutoff = pd.Timestamp(branch.training_cutoff)
     sel = branch.selection
     days = [pd.Timestamp(p.date) for p in points]
-    cal = cf.features_for(meta, cutoff, max(days), as_of=cutoff.date(), force=True) if days else None
+    cal = cf.features_for(meta, cutoff, max(days), as_of=cutoff.date()) if days else None
     learned: dict[str, dict[str, Any]] = {}
     out_points = []
     for p, day in zip(points, days, strict=True):

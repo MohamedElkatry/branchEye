@@ -81,14 +81,13 @@ def saudi_overrides(country: str | None, as_of: date | None) -> dict[tuple[int, 
     return {k: a.month_start for k, a in cc.known_overrides(moment).items()}
 
 
-def features_for(
-    meta: BranchMeta, start: pd.Timestamp, end: pd.Timestamp, as_of: date | None, force: bool = False
-) -> pd.DataFrame | None:
+def features_for(meta: BranchMeta, start: pd.Timestamp, end: pd.Timestamp, as_of: date | None) -> pd.DataFrame | None:
     """EVENT_COLUMNS (int 0/1) for start..end as known on as_of (None: everything known), or None when the calendar
-    is off or nothing is known about the branch's calendar. force: whatever BE_FORECAST_CALENDAR says (the pooled
-    model of step 7 takes the calendar as inputs while the per-branch models stay without it)."""
+    is off or nothing is known about the branch's calendar. BE_FORECAST_CALENDAR is the one gate for every model's
+    calendar inputs, the pooled model's included (pre-launch 3, B: until 0.15.1 the pooled model bypassed it). The
+    points' calendar_events / calendar_status (day_flags below) are shown whatever it says."""
     country = (meta.country or "").upper() or None
-    if not (CALENDAR or force) or (country is None and not meta.holidays):
+    if not CALENDAR or (country is None and not meta.holidays):
         return None
     known = saudi_overrides(country, as_of)
     return _features(
