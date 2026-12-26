@@ -516,6 +516,20 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "No open alerts.",
         "ar": "لا توجد تنبيهات مفتوحة.",
     },
+    "summary.alerts_partial": {
+        "en": "Alerts were checked only in part: {missing} alert types could not be checked. This is not an all-clear.",
+        "ar": "تم فحص التنبيهات جزئيًا فقط: تعذّر فحص {missing} من أنواع التنبيهات. هذا لا يعني عدم وجود مشكلات.",
+    },
+    "summary.alerts_unknown": {
+        "en": "Alerts could not be checked here (not enough recent data, or a check did not run). "
+        "This is not an all-clear.",
+        "ar": "تعذّر فحص التنبيهات هنا (بيانات حديثة غير كافية، أو لم يعمل أحد الفحوصات). "
+        "هذا لا يعني عدم وجود مشكلات.",
+    },
+    "assessment.inputs_missing": {
+        "en": "{count} inputs are not available, so no overall conclusion is shown.",
+        "ar": "{count} من المدخلات غير متاحة، لذلك لا يُعرض استنتاج عام.",
+    },
     "summary.alerts": {
         "en": "Open alerts: {total} ({high} critical).",
         "ar": "التنبيهات المفتوحة: {total} ({high} حرجة).",

@@ -436,6 +436,32 @@ class AlertsSummary(Contract):
                    by_branch=count("branch_id"))  # fmt: skip
 
 
+# C-052 (proposed): what this run checked, per branch. No alert is evidence only where its type was evaluated.
+BRANCH_ALERT_STATUSES = ("no_alerts", "alerts_found", "partial", "not_evaluated", "insufficient_data")
+NOT_EVALUATED_REASONS = ("source_not_run", "not_scored", "insufficient_data", "stale_data", "cost_unknown")
+BranchAlertStatus = Annotated[str, *_open(BRANCH_ALERT_STATUSES, "branch alert status")]
+NotEvaluatedReason = Annotated[str, *_open(NOT_EVALUATED_REASONS, "not evaluated reason")]
+
+
+class TypeNotEvaluated(Contract):
+    type: AlertType
+    reason: NotEvaluatedReason  # source_not_run: its engine did not complete; not_scored: live accuracy did not run;
+    # insufficient_data / stale_data: too few or too old days for the branch; cost_unknown: a day's cost is unknown
+
+
+class BranchAlertCoverage(Contract):
+    """What was checked for one branch. `no_alerts` only when EVERY applicable type was evaluated and none fired:
+    an empty list is never an all-clear on its own. `partial`: some types were not evaluated (see
+    `types_not_evaluated`). `not_evaluated`: none was (an engine did not run); `insufficient_data`: none was because
+    the branch's data is too short or too old (a POS outage). Types the tenant switched off, and waste where the POS
+    does not track it, are not applicable and appear in neither list."""
+
+    branch_id: str
+    status: BranchAlertStatus
+    types_evaluated: list[AlertType] = []
+    types_not_evaluated: list[TypeNotEvaluated] = []
+
+
 class AlertsResult(Contract):
     """POST /ai/results/alerts (C-040). The current alerts of the tenant: replace the previous run's list."""
 
@@ -447,6 +473,10 @@ class AlertsResult(Contract):
     # alert types this run evaluated: replace the stored alerts of these types only (a failed source engine leaves
     # its types out, so their previous alerts stay)
     types_evaluated: list[AlertType] = []
+    # C-052: types whose source did not complete this run, with the reason, and the per-branch truth (the type-level
+    # list above says only that the source ran; a branch can still be unchecked inside an evaluated type)
+    types_not_evaluated: list[TypeNotEvaluated] = []
+    branch_coverage: list[BranchAlertCoverage] = []
     summary: AlertsSummary
     impact_label: str = "estimate"  # every impact_estimate is an estimate: show it labelled as one
     data_origin: str = "unknown"
@@ -740,10 +770,26 @@ SUMMARY_LINE_KINDS = (
     "no_alerts",
     # added for the strategic assessment (C-051), additive to weekly_summary.v1
     "reconciliation", "supplier_saving", "price_suggestions", "occasion", "peak_hour", "staffing",
+    # C-052: the alerts were not (fully) checked, or an input is missing: never an all-clear
+    "alerts_partial", "alerts_unknown", "inputs_missing",
 )  # fmt: skip  # fmt: skip
 WEEKLY_CONTRACT_VERSION: Final = "weekly_summary.v1"
 WeeklyContractVersion = Annotated[str, *_open(WEEKLY_CONTRACT_VERSIONS, "weekly summary contract version")]
 SummaryLineKind = Annotated[str, *_open(SUMMARY_LINE_KINDS, "summary line kind")]
+
+
+SOURCE_MISSING_REASONS = ("not_run", "skipped", "failed", "not_delivered")
+COMPLETENESS = ("complete", "partial")
+SourceMissingReason = Annotated[str, *_open(SOURCE_MISSING_REASONS, "missing source reason")]
+Completeness = Annotated[str, *_open(COMPLETENESS, "completeness")]
+
+
+class SourceMissing(Contract):
+    """An input document this result could not use (its engine did not run, was skipped or failed, or its result was
+    not delivered to .NET). The lines that would come from it are absent, and that absence is not good news."""
+
+    kind: str
+    reason: SourceMissingReason
 
 
 class SummarySource(Contract):
@@ -763,6 +809,9 @@ class SummaryScope(Contract):
     scope: ScreenScope
     branch_id: str | None = None
     lines: list[SummaryLine] = []
+    # C-052: how far the alerts were checked for this scope (no_alerts, alerts_found, partial, not_evaluated,
+    # insufficient_data); `no_alerts` appears only when every applicable alert type was evaluated
+    alerts_status: str | None = None
 
 
 class WeeklySummaryResult(Contract):
@@ -774,6 +823,8 @@ class WeeklySummaryResult(Contract):
     run: EngineRun
     period: Period  # the week ending on the snapshot's last day
     sources: list[SummarySource]
+    sources_missing: list[SourceMissing] = []  # C-052: inputs that were not available
+    completeness: Completeness = "partial"  # complete only when no input is missing and every branch was checked
     scopes: list[SummaryScope]
     data_origin: str = "unknown"
 
@@ -1112,7 +1163,7 @@ class PriceElasticityResult(Contract):
 
 # ---------------------------------------------------------------- C-051: AI strategic assessment per branch
 ASSESSMENT_CONTRACT_VERSIONS = ("strategic_assessment.v1",)
-ASSESSMENT_HEADLINES = ("attention_needed", "steady", "limited_information")
+ASSESSMENT_HEADLINES = ("attention_needed", "steady", "limited_information", "partial")
 ASSESSMENT_SECTIONS = ("attention", "opportunities", "outlook")
 ASSESSMENT_CONTRACT_VERSION: Final = "strategic_assessment.v1"
 AssessmentContractVersion = Annotated[str, *_open(ASSESSMENT_CONTRACT_VERSIONS, "assessment contract version")]
@@ -1130,8 +1181,12 @@ class AssessmentScope(Contract):
     branch_id: str | None = None
     # attention_needed: a critical alert or an open POS vs ERP difference; limited_information: only alerts were
     # available; else steady
+    # partial (C-052): nothing critical was found but a key input (alerts for this scope, forecast screen, menu
+    # engineering, POS vs ERP) is missing: no overall conclusion, `inputs_missing` says what
     headline: AssessmentHeadline
     sections: list[AssessmentSection]
+    alerts_status: str | None = None
+    inputs_missing: list[str] = []
 
 
 class StrategicAssessmentResult(Contract):
@@ -1144,5 +1199,7 @@ class StrategicAssessmentResult(Contract):
     run: EngineRun
     period: Period
     sources: list[SummarySource]
+    sources_missing: list[SourceMissing] = []  # C-052
+    completeness: Completeness = "partial"
     scopes: list[AssessmentScope]
     data_origin: str = "unknown"

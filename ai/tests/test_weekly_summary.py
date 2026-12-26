@@ -55,14 +55,16 @@ def test_one_summary_per_branch_and_the_network_from_published_results(world) ->
     assert top.params["severity"] == "high" or all(a["severity"] != "high" for a in alerts)
 
 
-def test_no_number_of_its_own_and_branches_without_alerts_say_so(world) -> None:
+def test_no_number_of_its_own_and_unchecked_branches_say_so(world) -> None:
     snap, outputs = world
     doc = outputs["alerts"].result
     trimmed = {**doc, "items": [a for a in doc["items"] if a["branch_id"] != "sq:DXB-07"]}
     alerts = replace(outputs["alerts"], result=trimmed, data={"alerts": []})
     res = WeeklySummaryResult.model_validate(_run(snap, {**outputs, "alerts": alerts}).result)
     dxb = next(s for s in res.scopes if s.branch_id == "sq:DXB-07")
-    assert [x.kind for x in dxb.lines][0] == "no_alerts"
+    # the fixture's alerts engine ran with the anomaly source only: the other types were not checked, so it is NOT
+    # an all-clear (C-052); the full-coverage case is in test_engine_blockers_coverage.py
+    assert [x.kind for x in dxb.lines][0] == "alerts_partial" and dxb.alerts_status == "partial"
     menu = next(x for x in dxb.lines if x.kind == "menu")
     scope = next(s for s in outputs["menu_engineering"].result["scopes"] if s["branch_id"] == "sq:DXB-07")
     assert menu.params == {

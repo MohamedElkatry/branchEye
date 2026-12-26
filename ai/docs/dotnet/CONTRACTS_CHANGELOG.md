@@ -495,3 +495,23 @@ the same `SummaryLine` as C-045, built only from the results this run delivered 
 engineering, peak hours, supplier prices, reconciliation, price elasticity, occasion plans), each line naming its
 `source_kind`. `SummaryLine.kind` (C-045) gains `reconciliation`, `supplier_saving`, `price_suggestions`, `occasion`,
 `peak_hour`, `staffing` (additive). **.NET:** store and show.
+
+## C-052 (proposed): coverage, so an empty result is never an all-clear (26 Dec 2026, branch `fix/engines-blockers`, not merged)
+
+Additive to `alerts.v1`, `weekly_summary.v1` and `strategic_assessment.v1`.
+
+- **`AlertsResult.branch_coverage`** (`BranchAlertCoverage`: `branch_id`, `status`, `types_evaluated`,
+  `types_not_evaluated[{type, reason}]`) and **`types_not_evaluated`** (tenant level). `status`: `no_alerts` (every
+  applicable type was evaluated and none fired), `alerts_found`, `partial` (some types were not evaluated),
+  `not_evaluated` (none was: an engine did not run), `insufficient_data` (none was: too few or too old days, e.g. a POS
+  outage). Reasons: `source_not_run`, `not_scored`, `insufficient_data`, `stale_data` (the branch's last complete day is
+  more than 3 days behind the snapshot), `cost_unknown`. Types the tenant switched off, and waste where the POS does not
+  track it, are not applicable. An alert is raised only for a branch and type that were evaluated.
+- **`WeeklySummaryResult` / `StrategicAssessmentResult`**: `sources_missing[{kind, reason}]` (`not_run`, `skipped`,
+  `failed`, `not_delivered`), `completeness` (`complete` | `partial`); `SummaryScope.alerts_status`;
+  `AssessmentScope.alerts_status` and `inputs_missing`. New line kinds `alerts_partial`, `alerts_unknown`,
+  `inputs_missing`; new headline `partial`. `no_alerts` and `steady` are printed only when the alerts were fully
+  evaluated for the scope (and, for `steady`, the forecast screen, menu engineering and POS vs ERP have a document for
+  it). There is no score. A document without coverage (older run) is treated as `not_evaluated`.
+- **.NET:** show `partial` / `insufficient_data` as "not checked", never as "no problems"; do not treat a branch as
+  clear from an empty `items` list.

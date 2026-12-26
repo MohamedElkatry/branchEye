@@ -44,10 +44,18 @@ import pandas as pd
 
 from contracts.common import Period
 from contracts.data import money_currency
-from contracts.results import Alert, AlertProvenance, AlertsResult, AlertsSummary, EngineRun
+from contracts.results import (
+    Alert,
+    AlertProvenance,
+    AlertsResult,
+    AlertsSummary,
+    BranchAlertCoverage,
+    EngineRun,
+    TypeNotEvaluated,
+)
 from contracts.signals import Signal, _digest
 from data.quality import normalize_setting, setting_flag
-from engines.anomaly.engine import country_calendar
+from engines.anomaly.engine import MIN_HISTORY_DAYS, country_calendar
 from engines.base import Engine, EngineOutput, RunContext
 from engines.product_performance.engine import WINDOW_DAYS
 
@@ -56,6 +64,10 @@ KPI_DAYS = 7
 RECENT_DAYS = 7  # a sales drop / spike is a current alert only when it ends in the branch's last RECENT_DAYS final days
 MIN_KPI_DAYS = 5  # trading days the KPI window must hold
 HIGH_FACTOR = 1.5
+MAX_LAG_DAYS = 3  # a branch whose last complete day is older than this behind the snapshot is "stale_data"
+SALES_TYPES = ("sales_drop", "sales_spike")
+DATA_REASONS = ("insufficient_data", "stale_data")
+NOT_APPLICABLE = "n/a"  # a type that does not apply to the branch (switched off, or waste the POS does not track)
 
 
 @dataclass(frozen=True)
@@ -166,13 +178,16 @@ class AlertsEngine(Engine):
             return EngineOutput(status="skipped", warnings=["alerts: off (BE_ALERTS=0)"])
         snap = ctx.snapshot
         th, cal = Thresholds(snap.tables.get("alert-thresholds")), Calendar(ctx)
+        checks = self._checks(ctx, th)  # (branch, type) -> None evaluated | NOT_APPLICABLE | the reason it was not
         found = [*self._sales(ctx, th, cal), *self._products(ctx, th, cal), *self._kpis(ctx, th, cal),
                  *self._drift(ctx, cal)]  # fmt: skip
         alerts = sorted(
-            (a for a in found if a is not None),
+            # an alert is raised only where its type was evaluated for the branch (a stale or short window is not read)
+            (a for a in found if a is not None and checks.get((a.branch_id, a.type)) not in DATA_REASONS),
             key=lambda a: (a.severity != "high", a.branch_id, a.type, str(a.period.start), a.product_id or ""),
         )
         evaluated = [k for k, s in TYPES.items() if self._evaluated(ctx, k, s.source)]
+        not_evaluated, coverage = self._coverage(ctx, checks, alerts, evaluated)
         failed = sorted({s.source for k, s in TYPES.items() if k not in evaluated})
         warnings = [] if "alert-thresholds" in snap.tables else ["alerts: default thresholds (no alert-thresholds)"]
         warnings += th.warnings + cal.warnings
@@ -191,10 +206,104 @@ class AlertsEngine(Engine):
             as_of=snap.window[1],
             items=alerts,
             types_evaluated=evaluated,
+            types_not_evaluated=not_evaluated,
+            branch_coverage=coverage,
             summary=AlertsSummary.of([a.model_dump() for a in alerts]),
             data_origin=snap.capabilities.data_origin or "unknown",
         )
         return EngineOutput(data={"alerts": alerts}, result=result.model_dump(mode="json"), warnings=warnings)
+
+    # ------------------------------------------------------------ coverage (C-052)
+    @staticmethod
+    def _branches(ctx: RunContext) -> list[str]:
+        ids = set(ctx.marts.complete_until)
+        table = ctx.snapshot.tables.get("branches")
+        if table is not None and "branch_id" in table.columns:
+            ids |= {str(b) for b in table["branch_id"]}
+        return sorted(ids)
+
+    @staticmethod
+    def _window(
+        ctx: RunContext, branch: str, by_branch: dict[str, pd.DataFrame]
+    ) -> tuple[pd.DataFrame | None, str | None]:
+        """The branch's KPI window (its last KPI_DAYS complete days, trading days only) or the reason there is none:
+        insufficient_data (no sales, fewer than MIN_KPI_DAYS trading days, no net sales) or stale_data (its last
+        complete day is more than MAX_LAG_DAYS behind the snapshot)."""
+        until = ctx.marts.complete_until.get(branch)
+        if until is None or branch not in by_branch:
+            return None, "insufficient_data"
+        end = pd.Timestamp(until)
+        if (pd.Timestamp(ctx.snapshot.window[1]) - end).days > MAX_LAG_DAYS:
+            return None, "stale_data"
+        d = by_branch[branch]
+        d = d[
+            d["business_date"].between(end - pd.Timedelta(days=KPI_DAYS - 1), end) & ~d["is_missing_day"].astype(bool)
+        ]
+        if len(d) < MIN_KPI_DAYS or float(d["net_sales"].sum()) <= 0:
+            return None, "insufficient_data"
+        return d, None
+
+    def _checks(self, ctx: RunContext, th: Thresholds) -> dict[tuple[str, str], str | None]:
+        """For every branch and type: None (evaluated), NOT_APPLICABLE, or why it was not evaluated. Unknown is never
+        "nothing found": a type is evaluated only when its source ran and the branch has enough, recent data."""
+        daily = ctx.marts.branch_daily
+        by_branch = dict(tuple(daily.groupby(daily["branch_id"].astype(str))))
+        out: dict[tuple[str, str], str | None] = {}
+        for branch in self._branches(ctx):
+            window, why = self._window(ctx, branch, by_branch)
+            history = by_branch.get(branch)
+            enough_history = (
+                history is not None and int((~history["is_missing_day"].astype(bool)).sum()) >= MIN_HISTORY_DAYS
+            )
+            for kind, spec in TYPES.items():
+                if th.get(kind, branch) is None and spec.default is not None:
+                    out[(branch, kind)] = NOT_APPLICABLE  # switched off by the tenant
+                elif kind == "waste_pct_high" and window is not None and not bool(window["waste_tracked"].all()):
+                    out[(branch, kind)] = NOT_APPLICABLE  # the POS does not track waste: unknown, nothing to check
+                elif not self._evaluated(ctx, kind, spec.source):
+                    up = ctx.upstream(spec.source)
+                    out[(branch, kind)] = (
+                        "not_scored" if up is not None and kind == "forecast_drift" else "source_not_run"
+                    )
+                elif window is None:
+                    out[(branch, kind)] = why  # no recent actuals: nothing was scored for the branch, drift included
+                elif kind == "forecast_drift":
+                    out[(branch, kind)] = None  # live accuracy scored
+                elif kind in SALES_TYPES and not enough_history:
+                    out[(branch, kind)] = "insufficient_data"  # the anomaly engine needs MIN_HISTORY_DAYS of history
+                elif kind in COST_SHARES and (
+                    COST_SHARES[kind][1] not in window or window[COST_SHARES[kind][1]].isna().any()
+                ):
+                    out[(branch, kind)] = "cost_unknown"
+                else:
+                    out[(branch, kind)] = None
+        return out
+
+    def _coverage(
+        self, ctx: RunContext, checks: dict[tuple[str, str], str | None], alerts: list[Alert], evaluated: list[str]
+    ) -> tuple[list[TypeNotEvaluated], list[BranchAlertCoverage]]:
+        sources = {k: "source_not_run" for k in TYPES if k not in evaluated}
+        for k in sources:
+            if k == "forecast_drift" and ctx.upstream(TYPES[k].source) is not None:
+                sources[k] = "not_scored"
+        tenant = [TypeNotEvaluated(type=k, reason=r) for k, r in sources.items()]
+        have = {a.branch_id for a in alerts}
+        coverage: list[BranchAlertCoverage] = []
+        for branch in self._branches(ctx):
+            mine = {k: checks[(branch, k)] for k in TYPES if checks[(branch, k)] != NOT_APPLICABLE}
+            done = [k for k, r in mine.items() if r is None]
+            missing = [TypeNotEvaluated(type=k, reason=r) for k, r in mine.items() if r is not None]
+            if not missing:
+                status = "alerts_found" if branch in have else "no_alerts"
+            elif done:
+                status = "partial"
+            elif all(m.reason in ("insufficient_data", "stale_data") for m in missing):
+                status = "insufficient_data"
+            else:
+                status = "not_evaluated"
+            coverage.append(BranchAlertCoverage(branch_id=branch, status=status, types_evaluated=done,
+                                                types_not_evaluated=missing))  # fmt: skip
+        return tenant, coverage
 
     # ------------------------------------------------------------ builders
     def _alert(self, ctx: RunContext, cal: Calendar, kind: str, sig: Signal | None,
@@ -322,15 +431,12 @@ class AlertsEngine(Engine):
         daily = ctx.marts.branch_daily
         by_branch = dict(tuple(daily.groupby(daily["branch_id"].astype(str))))  # split once, not per branch
         for branch, until in ctx.marts.complete_until.items():
-            if branch not in by_branch:
+            d, _ = self._window(ctx, branch, by_branch)
+            if d is None:
                 continue
             end = pd.Timestamp(until)
             start = end - pd.Timedelta(days=KPI_DAYS - 1)
-            d = by_branch[branch]
-            d = d[d["business_date"].between(start, end) & ~d["is_missing_day"].astype(bool)]
             sales = float(d["net_sales"].sum())
-            if len(d) < MIN_KPI_DAYS or sales <= 0:
-                continue
             period = Period(start=start.date(), end=end.date())
             for kind, (metric, col) in COST_SHARES.items():
                 if kind == "waste_pct_high" and not bool(d["waste_tracked"].all()):

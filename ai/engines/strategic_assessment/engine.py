@@ -9,9 +9,12 @@ Three sections of lines (same SummaryLine as C-045: i18n key + params copied fro
                  puzzles and dogs
   outlook        the next 7 days' forecast and its error, the next calendar occasion and the busiest hour with the
                  staffing suggestion
-A result that was not delivered (`ctx.unpublished`) or did not run is left out, never filled in. The headline is
-`attention_needed` when a critical alert or an open POS vs ERP difference exists, `limited_information` when only the
-alerts result was available, else `steady`. The engine computes no number of its own (a sum of published figures at most).
+A result that was not delivered (`ctx.unpublished`) or did not run is left out, never filled in, and listed in
+`sources_missing`. The headline is `attention_needed` when a critical alert or an open POS vs ERP difference exists,
+`limited_information` when only the alerts result was available, `partial` when a KEY input is missing for the scope
+(the alerts were not fully checked, or the forecast screen, menu engineering or POS vs ERP has nothing for it: C-052),
+and `steady` only when every key input is present and no alert type went unchecked. There is no score: absence of a
+result is never evidence of no problem. The engine computes no number of its own (a sum of published figures at most).
 """
 
 from __future__ import annotations
@@ -19,6 +22,7 @@ from __future__ import annotations
 import os
 from typing import Any
 
+from connect.coverage import FULL, branch_alert_status, missing_sources, not_checked_count, tenant_alert_status
 from contracts.common import Period
 from contracts.results import (
     AssessmentScope,
@@ -35,6 +39,10 @@ ENABLED = os.environ.get("BE_STRATEGIC_ASSESSMENT", "1").strip() != "0"
 SOURCES = {"alerts": "alerts", "forecast_screen": "forecast-screen", "menu_engineering": "menu-engineering",
            "peak_hours": "peak-hours", "supplier_prices": "supplier-prices", "reconciliation": "reconciliation",
            "price_elasticity": "price-elasticity", "occasion_plans": "occasion-plans"}  # fmt: skip
+
+
+KEY_INPUTS = {"forecast_screen": "forecast-screen", "menu_engineering": "menu-engineering",
+              "reconciliation": "reconciliation"}  # fmt: skip  # beside the alerts: without them there is no `steady`
 
 
 def _scope_of(doc: dict[str, Any] | None, branch: str | None) -> dict[str, Any] | None:
@@ -66,14 +74,20 @@ class StrategicAssessmentEngine(Engine):
             )
         snap = ctx.snapshot
         alerts = docs["alerts"]["items"]
-        branches = sorted({str(a["branch_id"]) for a in alerts} | self._branches(docs))
-        scopes = [self._scope(b, alerts, docs) for b in branches] + [self._scope(None, alerts, docs)]
+        covered = {str(c["branch_id"]) for c in docs["alerts"].get("branch_coverage") or []}
+        branches = sorted({str(a["branch_id"]) for a in alerts} | covered | self._branches(docs))
+        scopes = [self._scope(b, alerts, docs, branches) for b in branches] + [
+            self._scope(None, alerts, docs, branches)
+        ]
+        missing = missing_sources(ctx, SOURCES)
+        complete = not missing and all(s.headline != "partial" and s.alerts_status in FULL for s in scopes)
         result = StrategicAssessmentResult(
             run=EngineRun(run_id=ctx.run_id, tenant_id=snap.tenant_id, engine_name=self.name,
                           engine_version=self.version, input_snapshot_id=snap.snapshot_id,
                           period=Period(start=snap.window[0], end=snap.window[1])),
             period=Period(start=snap.window[0], end=snap.window[1]),
             sources=[SummarySource(kind=k, run_id=str(d["run"]["run_id"])) for k, d in docs.items()],
+            sources_missing=missing, completeness="complete" if complete else "partial",
             scopes=scopes, data_origin=snap.capabilities.data_origin or "unknown",
         )  # fmt: skip
         return EngineOutput(data={"assessment": scopes}, result=result.model_dump(mode="json"))
@@ -88,13 +102,16 @@ class StrategicAssessmentEngine(Engine):
         return found
 
     def _scope(
-        self, branch: str | None, alerts: list[dict[str, Any]], docs: dict[str, dict[str, Any]]
-    ) -> AssessmentScope:
+        self, branch: str | None, alerts: list[dict[str, Any]], docs: dict[str, dict[str, Any]],
+        branches: list[str] | None = None,
+    ) -> AssessmentScope:  # fmt: skip
         mine = alerts if branch is None else [a for a in alerts if str(a["branch_id"]) == branch]
         weekly = WeeklySummaryEngine
         currency = str(docs["alerts"].get("currency", ""))
+        status = (tenant_alert_status(docs["alerts"], branches or []) if branch is None
+                  else branch_alert_status(docs["alerts"], branch))  # fmt: skip
         attention = weekly()._alert_lines(
-            mine, {}, currency
+            mine, {}, currency, status, not_checked_count(docs["alerts"], branch)
         )  # alerts and the top one; root causes belong to the Details
         attention = [x for x in attention if x.kind != "no_alerts"] or attention
         rec = _scope_of(docs.get("reconciliation"), branch)
@@ -109,10 +126,20 @@ class StrategicAssessmentEngine(Engine):
         outlook += self._occasion(branch, docs)
         outlook += self._peak(_scope_of(docs.get("peak-hours"), branch))
         critical = any(a["severity"] == "high" for a in mine)
-        headline = "attention_needed" if critical or recon_open else (
-            "limited_information" if len(docs) == 1 else "steady")  # fmt: skip
+        gaps = [] if status in FULL else ["alerts"]
+        gaps += [kind for kind in KEY_INPUTS.values() if _scope_of(docs.get(kind), branch) is None]
+        if critical or recon_open:
+            headline = "attention_needed"
+        elif len(docs) == 1:
+            headline = "limited_information"
+        else:
+            headline = "partial" if gaps else "steady"
+        if headline == "partial":
+            attention.append(SummaryLine(kind="inputs_missing", text_key="assessment.inputs_missing",
+                                         params={"count": len(gaps)}, source_kind="alerts"))  # fmt: skip
         return AssessmentScope(
             scope="branch" if branch else "network", branch_id=branch, headline=headline,
+            alerts_status=status, inputs_missing=gaps,
             sections=[AssessmentSection(kind="attention", lines=attention),
                       AssessmentSection(kind="opportunities", lines=opportunities),
                       AssessmentSection(kind="outlook", lines=outlook)])  # fmt: skip

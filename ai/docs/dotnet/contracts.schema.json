@@ -5383,6 +5383,59 @@
           "title": "AlertsSummary",
           "type": "object"
         },
+        "BranchAlertCoverage": {
+          "additionalProperties": false,
+          "description": "What was checked for one branch. `no_alerts` only when EVERY applicable type was evaluated and none fired:\nan empty list is never an all-clear on its own. `partial`: some types were not evaluated (see\n`types_not_evaluated`). `not_evaluated`: none was (an engine did not run); `insufficient_data`: none was because\nthe branch's data is too short or too old (a POS outage). Types the tenant switched off, and waste where the POS\ndoes not track it, are not applicable and appear in neither list.",
+          "properties": {
+            "branch_id": {
+              "title": "Branch Id",
+              "type": "string"
+            },
+            "status": {
+              "description": "branch alert status. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Status",
+              "type": "string",
+              "x-known-values": [
+                "no_alerts",
+                "alerts_found",
+                "partial",
+                "not_evaluated",
+                "insufficient_data"
+              ]
+            },
+            "types_evaluated": {
+              "default": [],
+              "items": {
+                "description": "alert type. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+                "type": "string",
+                "x-known-values": [
+                  "sales_drop",
+                  "sales_spike",
+                  "product_decline",
+                  "food_cost_pct_high",
+                  "waste_pct_high",
+                  "forecast_drift"
+                ]
+              },
+              "title": "Types Evaluated",
+              "type": "array"
+            },
+            "types_not_evaluated": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/TypeNotEvaluated"
+              },
+              "title": "Types Not Evaluated",
+              "type": "array"
+            }
+          },
+          "required": [
+            "branch_id",
+            "status"
+          ],
+          "title": "BranchAlertCoverage",
+          "type": "object"
+        },
         "EngineRun": {
           "additionalProperties": false,
           "properties": {
@@ -5472,6 +5525,42 @@
           ],
           "title": "Period",
           "type": "object"
+        },
+        "TypeNotEvaluated": {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "description": "alert type. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Type",
+              "type": "string",
+              "x-known-values": [
+                "sales_drop",
+                "sales_spike",
+                "product_decline",
+                "food_cost_pct_high",
+                "waste_pct_high",
+                "forecast_drift"
+              ]
+            },
+            "reason": {
+              "description": "not evaluated reason. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Reason",
+              "type": "string",
+              "x-known-values": [
+                "source_not_run",
+                "not_scored",
+                "insufficient_data",
+                "stale_data",
+                "cost_unknown"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "reason"
+          ],
+          "title": "TypeNotEvaluated",
+          "type": "object"
         }
       },
       "additionalProperties": false,
@@ -5520,6 +5609,22 @@
             ]
           },
           "title": "Types Evaluated",
+          "type": "array"
+        },
+        "types_not_evaluated": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/TypeNotEvaluated"
+          },
+          "title": "Types Not Evaluated",
+          "type": "array"
+        },
+        "branch_coverage": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/BranchAlertCoverage"
+          },
+          "title": "Branch Coverage",
           "type": "array"
         },
         "summary": {
@@ -13370,7 +13475,8 @@
               "x-known-values": [
                 "attention_needed",
                 "steady",
-                "limited_information"
+                "limited_information",
+                "partial"
               ]
             },
             "sections": {
@@ -13378,6 +13484,26 @@
                 "$ref": "#/$defs/AssessmentSection"
               },
               "title": "Sections",
+              "type": "array"
+            },
+            "alerts_status": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Alerts Status"
+            },
+            "inputs_missing": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "title": "Inputs Missing",
               "type": "array"
             }
           },
@@ -13507,6 +13633,33 @@
           "title": "Period",
           "type": "object"
         },
+        "SourceMissing": {
+          "additionalProperties": false,
+          "description": "An input document this result could not use (its engine did not run, was skipped or failed, or its result was\nnot delivered to .NET). The lines that would come from it are absent, and that absence is not good news.",
+          "properties": {
+            "kind": {
+              "title": "Kind",
+              "type": "string"
+            },
+            "reason": {
+              "description": "missing source reason. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Reason",
+              "type": "string",
+              "x-known-values": [
+                "not_run",
+                "skipped",
+                "failed",
+                "not_delivered"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "reason"
+          ],
+          "title": "SourceMissing",
+          "type": "object"
+        },
         "SummaryLine": {
           "additionalProperties": false,
           "properties": {
@@ -13529,7 +13682,10 @@
                 "price_suggestions",
                 "occasion",
                 "peak_hour",
-                "staffing"
+                "staffing",
+                "alerts_partial",
+                "alerts_unknown",
+                "inputs_missing"
               ]
             },
             "text_key": {
@@ -13608,6 +13764,24 @@
           "title": "Sources",
           "type": "array"
         },
+        "sources_missing": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/SourceMissing"
+          },
+          "title": "Sources Missing",
+          "type": "array"
+        },
+        "completeness": {
+          "default": "partial",
+          "description": "completeness. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+          "title": "Completeness",
+          "type": "string",
+          "x-known-values": [
+            "complete",
+            "partial"
+          ]
+        },
         "scopes": {
           "items": {
             "$ref": "#/$defs/AssessmentScope"
@@ -13682,7 +13856,10 @@
                 "price_suggestions",
                 "occasion",
                 "peak_hour",
-                "staffing"
+                "staffing",
+                "alerts_partial",
+                "alerts_unknown",
+                "inputs_missing"
               ]
             },
             "text_key": {
@@ -13747,7 +13924,8 @@
           "x-known-values": [
             "attention_needed",
             "steady",
-            "limited_information"
+            "limited_information",
+            "partial"
           ]
         },
         "sections": {
@@ -13755,6 +13933,26 @@
             "$ref": "#/$defs/AssessmentSection"
           },
           "title": "Sections",
+          "type": "array"
+        },
+        "alerts_status": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Alerts Status"
+        },
+        "inputs_missing": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Inputs Missing",
           "type": "array"
         }
       },
@@ -13790,7 +13988,10 @@
                 "price_suggestions",
                 "occasion",
                 "peak_hour",
-                "staffing"
+                "staffing",
+                "alerts_partial",
+                "alerts_unknown",
+                "inputs_missing"
               ]
             },
             "text_key": {
@@ -13944,6 +14145,33 @@
           "title": "Period",
           "type": "object"
         },
+        "SourceMissing": {
+          "additionalProperties": false,
+          "description": "An input document this result could not use (its engine did not run, was skipped or failed, or its result was\nnot delivered to .NET). The lines that would come from it are absent, and that absence is not good news.",
+          "properties": {
+            "kind": {
+              "title": "Kind",
+              "type": "string"
+            },
+            "reason": {
+              "description": "missing source reason. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Reason",
+              "type": "string",
+              "x-known-values": [
+                "not_run",
+                "skipped",
+                "failed",
+                "not_delivered"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "reason"
+          ],
+          "title": "SourceMissing",
+          "type": "object"
+        },
         "SummaryLine": {
           "additionalProperties": false,
           "properties": {
@@ -13966,7 +14194,10 @@
                 "price_suggestions",
                 "occasion",
                 "peak_hour",
-                "staffing"
+                "staffing",
+                "alerts_partial",
+                "alerts_unknown",
+                "inputs_missing"
               ]
             },
             "text_key": {
@@ -14031,6 +14262,18 @@
               },
               "title": "Lines",
               "type": "array"
+            },
+            "alerts_status": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Alerts Status"
             }
           },
           "required": [
@@ -14084,6 +14327,24 @@
           "title": "Sources",
           "type": "array"
         },
+        "sources_missing": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/SourceMissing"
+          },
+          "title": "Sources Missing",
+          "type": "array"
+        },
+        "completeness": {
+          "default": "partial",
+          "description": "completeness. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+          "title": "Completeness",
+          "type": "string",
+          "x-known-values": [
+            "complete",
+            "partial"
+          ]
+        },
         "scopes": {
           "items": {
             "$ref": "#/$defs/SummaryScope"
@@ -14130,7 +14391,10 @@
                 "price_suggestions",
                 "occasion",
                 "peak_hour",
-                "staffing"
+                "staffing",
+                "alerts_partial",
+                "alerts_unknown",
+                "inputs_missing"
               ]
             },
             "text_key": {
@@ -14195,6 +14459,18 @@
           },
           "title": "Lines",
           "type": "array"
+        },
+        "alerts_status": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Alerts Status"
         }
       },
       "required": [
@@ -14225,7 +14501,10 @@
             "price_suggestions",
             "occasion",
             "peak_hour",
-            "staffing"
+            "staffing",
+            "alerts_partial",
+            "alerts_unknown",
+            "inputs_missing"
           ]
         },
         "text_key": {

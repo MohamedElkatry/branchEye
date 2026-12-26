@@ -4,7 +4,10 @@
 
 Built ONLY from result documents this run published: alerts (C-040), root causes (C-042), action plans (C-043),
 forecast screen (C-041) and menu engineering (C-044), read as the dicts that went to .NET. A result whose delivery
-failed (`ctx.unpublished`) is treated as absent, so the summary never says more than .NET has. The engine computes no
+failed (`ctx.unpublished`) is treated as absent, so the summary never says more than .NET has.
+Absence is not good news (C-052): "no alerts" is printed only when the alerts document says every applicable alert
+type was evaluated for the branch; otherwise the line says the alerts were checked in part or not at all, and
+`sources_missing` lists the documents that were not available (`completeness` is then `partial`). The engine computes no
 number of its own: every param is copied from those documents. A line whose source is absent is left out (never a
 zero or a guess); `sources` lists what was used. Texts are i18n keys (`summary.*`), English and Arabic.
 """
@@ -15,6 +18,7 @@ import os
 from datetime import timedelta
 from typing import Any
 
+from connect.coverage import FULL, branch_alert_status, missing_sources, not_checked_count, tenant_alert_status
 from contracts.common import Period
 from contracts.results import (
     EngineRun,
@@ -54,16 +58,20 @@ class WeeklySummaryEngine(Engine):
             return EngineOutput(status="skipped", warnings=["weekly_summary: the alerts result was not published"])
         snap = ctx.snapshot
         alerts = docs["alerts"]["items"]
-        branches = sorted({str(a["branch_id"]) for a in alerts} | self._branches(docs))
+        covered = {str(c["branch_id"]) for c in docs["alerts"].get("branch_coverage") or []}
+        branches = sorted({str(a["branch_id"]) for a in alerts} | covered | self._branches(docs))
         scopes = [self._scope(b, alerts, docs) for b in branches]
         scopes.append(self._tenant(branches, alerts, docs))
         end = snap.window[1]
+        missing = missing_sources(ctx, SOURCES)
+        complete = not missing and all(s.alerts_status in FULL for s in scopes)
         result = WeeklySummaryResult(
             run=EngineRun(run_id=ctx.run_id, tenant_id=snap.tenant_id, engine_name=self.name,
                           engine_version=self.version, input_snapshot_id=snap.snapshot_id,
                           period=Period(start=snap.window[0], end=end)),
             period=Period(start=end - timedelta(days=WEEK_DAYS - 1), end=end),
             sources=[SummarySource(kind=k, run_id=str(d["run"]["run_id"])) for k, d in docs.items()],
+            sources_missing=missing, completeness="complete" if complete else "partial",
             scopes=scopes,
             data_origin=snap.capabilities.data_origin or "unknown",
         )  # fmt: skip
@@ -82,10 +90,17 @@ class WeeklySummaryEngine(Engine):
                                                         -(a["impact_estimate"] or 0.0), a["alert_id"]))  # fmt: skip
 
     def _alert_lines(
-        self, alerts: list[dict[str, Any]], docs: dict[str, dict[str, Any]], currency: str
-    ) -> list[SummaryLine]:
+        self, alerts: list[dict[str, Any]], docs: dict[str, dict[str, Any]], currency: str,
+        status: str = "no_alerts", missing: int = 0,
+    ) -> list[SummaryLine]:  # fmt: skip
+        """`status` is the alerts document's coverage of the scope: the all-clear line needs `no_alerts`."""
         if not alerts:
-            return [SummaryLine(kind="no_alerts", text_key="summary.no_alerts", source_kind="alerts")]
+            if status in FULL:
+                return [SummaryLine(kind="no_alerts", text_key="summary.no_alerts", source_kind="alerts")]
+            if status == "partial":
+                return [SummaryLine(kind="alerts_partial", text_key="summary.alerts_partial",
+                                    params={"missing": missing}, source_kind="alerts")]  # fmt: skip
+            return [SummaryLine(kind="alerts_unknown", text_key="summary.alerts_unknown", source_kind="alerts")]
         high = [a for a in alerts if a["severity"] == "high"]
         lines = [SummaryLine(kind="alerts", text_key="summary.alerts", params={"total": len(alerts), "high": len(high)},
                              refs=[a["alert_id"] for a in alerts], source_kind="alerts")]  # fmt: skip
@@ -110,21 +125,28 @@ class WeeklySummaryEngine(Engine):
             lines.append(SummaryLine(kind="actions", text_key="summary.actions",
                                      params={"count": sum(len(p["actions"]) for p in plans)},
                                      refs=[p["alert_id"] for p in plans], source_kind="action-plans"))  # fmt: skip
+        if status == "partial":  # alerts exist, but some types were not checked: say so next to them
+            lines.append(SummaryLine(kind="alerts_partial", text_key="summary.alerts_partial",
+                                     params={"missing": missing}, source_kind="alerts"))  # fmt: skip
         return lines
 
     def _scope(self, branch: str, alerts: list[dict[str, Any]], docs: dict[str, dict[str, Any]]) -> SummaryScope:
         mine = [a for a in alerts if str(a["branch_id"]) == branch]
-        lines = self._alert_lines(mine, docs, str(docs["alerts"].get("currency", "")))
+        status = branch_alert_status(docs["alerts"], branch)
+        lines = self._alert_lines(mine, docs, str(docs["alerts"].get("currency", "")), status,
+                                  not_checked_count(docs["alerts"], branch))  # fmt: skip
         lines += self._forecast_lines(next((s for s in docs.get("forecast-screen", {}).get("scopes", [])
                                             if s.get("branch_id") == branch), None))  # fmt: skip
         lines += self._menu_lines(next((s for s in docs.get("menu-engineering", {}).get("scopes", [])
                                         if s.get("branch_id") == branch), None))  # fmt: skip
-        return SummaryScope(scope="branch", branch_id=branch, lines=lines)
+        return SummaryScope(scope="branch", branch_id=branch, lines=lines, alerts_status=status)
 
     def _tenant(
         self, branches: list[str], alerts: list[dict[str, Any]], docs: dict[str, dict[str, Any]]
     ) -> SummaryScope:
-        lines = self._alert_lines(alerts, docs, str(docs["alerts"].get("currency", "")))
+        status = tenant_alert_status(docs["alerts"], branches)
+        lines = self._alert_lines(alerts, docs, str(docs["alerts"].get("currency", "")), status,
+                                  not_checked_count(docs["alerts"], None))  # fmt: skip
         worst = sorted({str(a["branch_id"]) for a in alerts if a["severity"] == "high"})[:MAX_ATTENTION]
         if worst:
             lines.append(SummaryLine(kind="attention_branches", text_key="summary.attention_branches",
@@ -133,7 +155,7 @@ class WeeklySummaryEngine(Engine):
                                             if s["scope"] == "network"), None))  # fmt: skip
         lines += self._menu_lines(next((s for s in docs.get("menu-engineering", {}).get("scopes", [])
                                         if s["scope"] == "network"), None))  # fmt: skip
-        return SummaryScope(scope="network", lines=lines)
+        return SummaryScope(scope="network", lines=lines, alerts_status=status)
 
     @staticmethod
     def _forecast_lines(scope: dict[str, Any] | None) -> list[SummaryLine]:
