@@ -523,8 +523,7 @@ MESSAGES: dict[str, dict[str, str]] = {
     "summary.alerts_unknown": {
         "en": "Alerts could not be checked here (not enough recent data, or a check did not run). "
         "This is not an all-clear.",
-        "ar": "تعذّر فحص التنبيهات هنا (بيانات حديثة غير كافية، أو لم يعمل أحد الفحوصات). "
-        "هذا لا يعني عدم وجود مشكلات.",
+        "ar": "تعذّر فحص التنبيهات هنا (بيانات حديثة غير كافية، أو لم يعمل أحد الفحوصات). هذا لا يعني عدم وجود مشكلات.",
     },
     "assessment.inputs_missing": {
         "en": "{count} inputs are not available, so no overall conclusion is shown.",
