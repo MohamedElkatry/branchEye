@@ -1,9 +1,9 @@
 """Alert lifecycle (C-054): new, active, monitoring_unavailable, resolved, reopened.
 
-The AI keeps no state of its own: the last published alerts result is the memory (`ctx.results_reader`, as the forecast
-and the anomaly engine read their earlier results). An open alert that this run could not check (a branch with too little
-or too old data, a source engine that did not run) is carried forward as `monitoring_unavailable` with no `resolved_at`;
-it is resolved only when an evaluated run no longer finds it. Absence is never resolution.
+The AI keeps no state of its own: the last published alerts result is the memory (`ctx.results_reader`, as the
+forecast and the anomaly engine read their earlier results). An open alert that this run could not check (a branch
+with too little or too old data, a source engine that did not run) is carried forward as `monitoring_unavailable`
+with no `resolved_at`; it is resolved only when an evaluated run no longer finds it. Absence is never resolution.
 """
 
 from __future__ import annotations
