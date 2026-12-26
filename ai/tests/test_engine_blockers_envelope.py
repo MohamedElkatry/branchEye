@@ -113,6 +113,24 @@ def test_an_input_from_another_snapshot_is_rejected_and_named() -> None:
     assert ws.WeeklySummaryEngine().run(ctx).status == "skipped"  # alerts are its hard input
 
 
+def test_root_causes_and_action_plans_refuse_alerts_of_another_snapshot_or_day() -> None:
+    from engines.action_plans.engine import ActionPlanEngine
+    from engines.root_cause.engine import RootCauseEngine
+
+    snap = planted_snapshot(DROP)
+    outputs = _outputs(snap)
+    for field, value, reason in (("input_snapshot_id", "an-older-snapshot", "other_snapshot"),
+                                 ("data_as_of", "2024-01-01", "other_period")):  # fmt: skip
+        foreign = copy.deepcopy(outputs["alerts"].result)
+        foreign["run"][field] = value
+        ctx = RunContext(
+            run_id="r", snapshot=snap, outputs={**outputs, "alerts": replace(outputs["alerts"], result=foreign)}
+        )
+        for engine in (RootCauseEngine(), ActionPlanEngine()):
+            assert engine.run(ctx).status == "skipped"
+        assert ctx.rejected["alerts"] == reason
+
+
 def test_an_input_for_another_data_day_is_rejected_in_best_available_mode_and_listed() -> None:
     snap = planted_snapshot(DROP)
     outputs = _outputs(snap)

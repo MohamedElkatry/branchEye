@@ -58,7 +58,9 @@ class ActionPlanEngine(Engine):
         if not ENABLED:
             return EngineOutput(status="skipped", warnings=["action_plans: off (BE_ACTION_PLANS=0)"])
         up = ctx.upstream("alerts")
-        assert up is not None and up.result is not None
+        if up is None or up.result is None:  # refused (another snapshot or day, C-055) or not available
+            why = ctx.rejected.get("alerts", "not available")
+            return EngineOutput(status="skipped", warnings=[f"action_plans: the alerts input was not used ({why})"])
         if "alerts" in ctx.unpublished:  # plans for alerts .NET never received would point at nothing
             return EngineOutput(status="skipped", warnings=["action_plans: the alerts result was not published"])
         alerts: list[Alert] = up.data.get("alerts", [])

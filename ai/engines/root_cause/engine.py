@@ -81,7 +81,9 @@ class RootCauseEngine(Engine):
         if not ENABLED:
             return EngineOutput(status="skipped", warnings=["root_cause: off (BE_ROOT_CAUSE=0)"])
         up = ctx.upstream("alerts")
-        assert up is not None and up.result is not None  # depends_on: the orchestrator runs it only after alerts
+        if up is None or up.result is None:  # refused (another snapshot or day, C-055) or not available
+            why = ctx.rejected.get("alerts", "not available")
+            return EngineOutput(status="skipped", warnings=[f"root_cause: the alerts input was not used ({why})"])
         alerts: list[Alert] = up.data.get("alerts", [])
         snap = ctx.snapshot
         handlers: dict[str, Callable[[RunContext, Alert], tuple[list[Driver], list[str]]]] = {
