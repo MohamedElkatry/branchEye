@@ -400,6 +400,7 @@ Each finding was reproduced by a test in `tests/test_hardening_code_review.py` t
   prefit. 8 of the 10 fail on b14d8d3. Output with no failure is unchanged (existing equivalence tests).
 - **Known limit:** a branch that kills its process every time (a native crash on its data) also kills the parent when
   redone there: the run then fails, visibly, as before.
+
 ## Assistant, unreleased (branch `feat/assistant-agents`, from `ai/main` b14d8d3; not merged, not pushed)
 
 ### Pre-launch finish (24 Dec 2026, `docs/review/ASSISTANT_PRE_LAUNCH_REPORT.md`)
