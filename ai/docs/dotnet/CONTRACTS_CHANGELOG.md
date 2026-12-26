@@ -535,3 +535,25 @@ price history (promotions, season and cost changes confound it) and has no holdo
   `label = "experimental"`.
 - **.NET:** hide any Expected Impact unless `expected_impact.status = "on"`; when on, show the label, currency, period and
   assumptions next to the figure; keep it out of customer-facing totals until the owner validates it.
+
+## C-054 (proposed): alert lifecycle, and missing data never resolves an alert (26 Dec 2026, branch `fix/engines-blockers`, not merged)
+
+Additive to `alerts.v1`. The AI keeps no state of its own: the last published alerts result (`GET /ai/results/alerts`, C-006)
+is its memory, so `lifecycle_basis` says `previous_result`, or `none` when it could not be read (then every alert is `new`
+and nothing may be inferred from absence).
+
+- **`Alert.state`**: `new` (first seen), `active` (still found), `monitoring_unavailable` (still open, but this run could
+  not check it), `resolved`, `reopened` (found again after it was resolved). Also `first_seen`, `last_seen`, `resolved_at`,
+  `state_history[{state, on, run_id, reason}]` (one line per change; an unchanged state adds none).
+- **`monitoring_unavailable`** is set when an open alert's branch and type were not evaluated this run: `monitoring_status`
+  `insufficient_data` (the branch's data is too short or more than 3 days old, a POS outage, or a cost is unknown) or
+  `monitoring_unavailable` (its source engine did not run / live accuracy was not scored); `monitoring_reason` has the
+  C-052 reason. The alert stays in `items` with the numbers of the last run that could check it, `resolved_at` stays null,
+  and `summary.monitoring_unavailable` counts it. It is re-evaluated by the next run: found again = `active` (reason
+  `monitoring_restored`); not found by an evaluated run = `resolved`.
+- **`AlertsResult.resolved_items`**: alerts an evaluated run no longer found (`state = resolved`, `resolved_at` set), kept 30
+  days so a return is `reopened`. An alert of a branch or type the run does not know is never resolved.
+- **.NET handoff:** resolve an alert only when it is in `resolved_items` (or `state = resolved`); **never because it is
+  absent from `items`**. Show `monitoring_unavailable` as "open, not checked since <last_seen>". `notify` fires once per
+  `alert_id`; a carried alert keeps the `notify` it had. The mock `GET /ai/results/alerts?branch_id=` trims `resolved_items`
+  and `branch_coverage` to the branch.

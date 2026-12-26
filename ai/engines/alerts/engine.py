@@ -56,6 +56,7 @@ from contracts.results import (
 from contracts.signals import Signal, _digest
 from data.quality import normalize_setting, setting_flag
 from engines.anomaly.engine import MIN_HISTORY_DAYS, country_calendar
+from engines.alerts import lifecycle
 from engines.base import Engine, EngineOutput, RunContext
 from engines.product_performance.engine import WINDOW_DAYS
 
@@ -187,10 +188,14 @@ class AlertsEngine(Engine):
             key=lambda a: (a.severity != "high", a.branch_id, a.type, str(a.period.start), a.product_id or ""),
         )
         evaluated = [k for k, s in TYPES.items() if self._evaluated(ctx, k, s.source)]
+        fresh = alerts  # found and evaluated this run: what the other engines analyse
+        previous, basis, notes = self._previous(ctx)
+        alerts, resolved = lifecycle.apply(alerts, previous, checks, ctx.run_id, snap.window[1], NOT_APPLICABLE)
+        alerts.sort(key=lambda a: (a.severity != "high", a.branch_id, a.type, str(a.period.start), a.product_id or ""))
         not_evaluated, coverage = self._coverage(ctx, checks, alerts, evaluated)
         failed = sorted({s.source for k, s in TYPES.items() if k not in evaluated})
         warnings = [] if "alert-thresholds" in snap.tables else ["alerts: default thresholds (no alert-thresholds)"]
-        warnings += th.warnings + cal.warnings
+        warnings += th.warnings + cal.warnings + notes
         warnings += [f"alerts: no result from {e}; its alert types keep the previous run's list" for e in failed]
         result = AlertsResult(
             run=EngineRun(
@@ -208,10 +213,26 @@ class AlertsEngine(Engine):
             types_evaluated=evaluated,
             types_not_evaluated=not_evaluated,
             branch_coverage=coverage,
+            resolved_items=resolved,
+            lifecycle_basis=basis,
             summary=AlertsSummary.of([a.model_dump() for a in alerts]),
             data_origin=snap.capabilities.data_origin or "unknown",
         )
-        return EngineOutput(data={"alerts": alerts}, result=result.model_dump(mode="json"), warnings=warnings)
+        return EngineOutput(
+            data={"alerts": fresh, "alerts_open": alerts}, result=result.model_dump(mode="json"), warnings=warnings
+        )
+
+    @staticmethod
+    def _previous(ctx: RunContext) -> tuple[dict | None, str, list[str]]:
+        """The last published alerts result (the lifecycle's memory), how it was obtained and any warning."""
+        reader = ctx.results_reader
+        if reader is None:
+            return None, "none", ["alerts: no results reader: every alert is new; .NET must not resolve by absence"]
+        try:
+            found = lifecycle.latest(reader.published_results("alerts"), ctx.snapshot.tenant_id)
+        except Exception as exc:  # noqa: BLE001 (an unreadable history must not stop the alerts)
+            return None, "none", [f"alerts: previous result not read ({type(exc).__name__}): every alert is new"]
+        return found, "previous_result", []
 
     # ------------------------------------------------------------ coverage (C-052)
     @staticmethod

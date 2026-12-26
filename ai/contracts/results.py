@@ -390,6 +390,20 @@ class AlertProvenance(Contract):
     data_sources: list[str] = []  # names of the branch's sources the alert reads (Capabilities.sources)
 
 
+# C-054 (proposed): an alert's life. The AI states it; .NET never resolves an alert because it is absent from a run.
+ALERT_STATES = ("new", "active", "monitoring_unavailable", "resolved", "reopened")
+MONITORING_STATUSES = ("ok", "monitoring_unavailable", "insufficient_data")
+AlertState = Annotated[str, *_open(ALERT_STATES, "alert state")]
+MonitoringStatus = Annotated[str, *_open(MONITORING_STATUSES, "alert monitoring status")]
+
+
+class AlertTransition(Contract):
+    state: AlertState
+    on: date  # the snapshot's last business day of the run that made the change
+    run_id: str
+    reason: str | None = None  # e.g. monitoring_restored, no_longer_found, stale_data, source_not_run
+
+
 class Alert(Contract):
     alert_id: str  # deterministic: type, branch, product, metric (+ first day for sales events); upsert by id
     type: AlertType
@@ -413,6 +427,16 @@ class Alert(Contract):
     impact_basis: ImpactBasis | None = None
     calendar_context: CalendarContext | None = None
     provenance: AlertProvenance
+    # C-054: lifecycle. `monitoring_unavailable`: the alert is still open but this run could not check it (the
+    # branch's data is too short or too old, or its source engine did not run): its numbers are those of the last run
+    # that could, `resolved_at` stays null, and it is re-evaluated when data returns.
+    state: AlertState = "new"
+    monitoring_status: MonitoringStatus = "ok"
+    monitoring_reason: str | None = None
+    first_seen: date | None = None
+    last_seen: date | None = None  # the last business day on which the condition was observed
+    resolved_at: date | None = None  # set only when an evaluated run no longer found the condition
+    state_history: list[AlertTransition] = []
 
 
 class AlertsSummary(Contract):
@@ -423,6 +447,7 @@ class AlertsSummary(Contract):
     by_severity: dict[str, int] = {}
     by_type: dict[str, int] = {}
     by_branch: dict[str, int] = {}
+    monitoring_unavailable: int = Field(default=0, ge=0)  # open alerts this run could not check (C-054)
 
     @classmethod
     def of(cls, items: list[dict[str, Any]]) -> AlertsSummary:
@@ -433,7 +458,8 @@ class AlertsSummary(Contract):
 
         n = sum(bool(a["notify"]) for a in items)
         return cls(total=len(items), notify=n, by_severity=count("severity"), by_type=count("type"),
-                   by_branch=count("branch_id"))  # fmt: skip
+                   by_branch=count("branch_id"),
+                   monitoring_unavailable=sum(a.get("state") == "monitoring_unavailable" for a in items))  # fmt: skip
 
 
 # C-052 (proposed): what this run checked, per branch. No alert is evidence only where its type was evaluated.
@@ -477,6 +503,11 @@ class AlertsResult(Contract):
     # list above says only that the source ran; a branch can still be unchecked inside an evaluated type)
     types_not_evaluated: list[TypeNotEvaluated] = []
     branch_coverage: list[BranchAlertCoverage] = []
+    # C-054: alerts resolved by an evaluated run (kept 30 days so a return is `reopened`), and where the lifecycle
+    # came from: `previous_result` (the last published alerts result was read) or `none` (it could not be: every
+    # alert is `new` and nothing can be inferred from absence)
+    resolved_items: list[Alert] = []
+    lifecycle_basis: Literal["previous_result", "none"] = "none"
     summary: AlertsSummary
     impact_label: str = "estimate"  # every impact_estimate is an estimate: show it labelled as one
     data_origin: str = "unknown"

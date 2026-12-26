@@ -169,7 +169,7 @@ def test_food_cost_and_waste_alerts_count_cost_above_threshold() -> None:
         assert a.impact_estimate == pytest.approx((cost / sales * 100 - 1.0) / 100 * sales, abs=0.05)
         assert a.impact_basis == "cost_above_threshold" and a.provenance.engine == "alerts"
         assert (a.period.end - a.period.start).days == al.KPI_DAYS - 1
-    assert [w for w in out.warnings if "no result from" not in w] == []  # sources did not run here
+    assert [w for w in out.warnings if "no result" not in w] == []  # sources did not run here
 
 
 def test_no_cost_alert_on_an_unknown_cost_and_defaults_are_said() -> None:
@@ -392,7 +392,7 @@ def test_the_mock_trims_an_alerts_document_to_the_asked_branch(monkeypatch) -> N
     (doc,) = mock.get_results("alerts", tenant="t", branch_id="A")["items"]
     assert [a["branch_id"] for a in doc["items"]] == ["A"]
     assert doc["summary"] == {"total": 1, "notify": 1, "by_severity": {"high": 1}, "by_type": {"sales_drop": 1},
-                              "by_branch": {"A": 1}}  # fmt: skip
+                              "by_branch": {"A": 1}, "monitoring_unavailable": 0}  # fmt: skip
     (empty,) = mock.get_results("alerts", tenant="t", branch_id="C")["items"]  # the document, with no item
     assert empty["items"] == [] and empty["summary"]["total"] == 0
 

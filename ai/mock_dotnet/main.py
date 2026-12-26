@@ -195,7 +195,9 @@ def get_results(
             return body
         items = [a for a in body["items"] if a.get("branch_id") == branch_id]
         summary = AlertsSummary.of(items).model_dump()
-        return {**body, "items": items, "summary": summary}
+        mine = [a for a in body.get("resolved_items", []) if a.get("branch_id") == branch_id]
+        cover = [c for c in body.get("branch_coverage", []) if c.get("branch_id") == branch_id]
+        return {**body, "items": items, "summary": summary, "resolved_items": mine, "branch_coverage": cover}
 
     return {"kind": kind, "items": [trim(b) for b in _RESULTS.get((tenant, kind), []) if keep(b)]}
 

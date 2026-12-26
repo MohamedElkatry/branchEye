@@ -5246,6 +5246,89 @@
             },
             "provenance": {
               "$ref": "#/$defs/AlertProvenance"
+            },
+            "state": {
+              "default": "new",
+              "description": "alert state. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "State",
+              "type": "string",
+              "x-known-values": [
+                "new",
+                "active",
+                "monitoring_unavailable",
+                "resolved",
+                "reopened"
+              ]
+            },
+            "monitoring_status": {
+              "default": "ok",
+              "description": "alert monitoring status. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Monitoring Status",
+              "type": "string",
+              "x-known-values": [
+                "ok",
+                "monitoring_unavailable",
+                "insufficient_data"
+              ]
+            },
+            "monitoring_reason": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Monitoring Reason"
+            },
+            "first_seen": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "First Seen"
+            },
+            "last_seen": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Last Seen"
+            },
+            "resolved_at": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Resolved At"
+            },
+            "state_history": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/AlertTransition"
+              },
+              "title": "State History",
+              "type": "array"
             }
           },
           "required": [
@@ -5337,6 +5420,51 @@
           "title": "AlertProvenance",
           "type": "object"
         },
+        "AlertTransition": {
+          "additionalProperties": false,
+          "properties": {
+            "state": {
+              "description": "alert state. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "State",
+              "type": "string",
+              "x-known-values": [
+                "new",
+                "active",
+                "monitoring_unavailable",
+                "resolved",
+                "reopened"
+              ]
+            },
+            "on": {
+              "format": "date",
+              "title": "On",
+              "type": "string"
+            },
+            "run_id": {
+              "title": "Run Id",
+              "type": "string"
+            },
+            "reason": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Reason"
+            }
+          },
+          "required": [
+            "state",
+            "on",
+            "run_id"
+          ],
+          "title": "AlertTransition",
+          "type": "object"
+        },
         "AlertsSummary": {
           "additionalProperties": false,
           "description": "Counts for the Overview and the bell.",
@@ -5374,6 +5502,12 @@
               "default": {},
               "title": "By Branch",
               "type": "object"
+            },
+            "monitoring_unavailable": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Monitoring Unavailable",
+              "type": "integer"
             }
           },
           "required": [
@@ -5627,6 +5761,23 @@
           "title": "Branch Coverage",
           "type": "array"
         },
+        "resolved_items": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Alert"
+          },
+          "title": "Resolved Items",
+          "type": "array"
+        },
+        "lifecycle_basis": {
+          "default": "none",
+          "enum": [
+            "previous_result",
+            "none"
+          ],
+          "title": "Lifecycle Basis",
+          "type": "string"
+        },
         "summary": {
           "$ref": "#/$defs/AlertsSummary"
         },
@@ -5720,6 +5871,51 @@
             "threshold_source"
           ],
           "title": "AlertProvenance",
+          "type": "object"
+        },
+        "AlertTransition": {
+          "additionalProperties": false,
+          "properties": {
+            "state": {
+              "description": "alert state. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "State",
+              "type": "string",
+              "x-known-values": [
+                "new",
+                "active",
+                "monitoring_unavailable",
+                "resolved",
+                "reopened"
+              ]
+            },
+            "on": {
+              "format": "date",
+              "title": "On",
+              "type": "string"
+            },
+            "run_id": {
+              "title": "Run Id",
+              "type": "string"
+            },
+            "reason": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Reason"
+            }
+          },
+          "required": [
+            "state",
+            "on",
+            "run_id"
+          ],
+          "title": "AlertTransition",
           "type": "object"
         },
         "Period": {
@@ -5923,6 +6119,89 @@
         },
         "provenance": {
           "$ref": "#/$defs/AlertProvenance"
+        },
+        "state": {
+          "default": "new",
+          "description": "alert state. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+          "title": "State",
+          "type": "string",
+          "x-known-values": [
+            "new",
+            "active",
+            "monitoring_unavailable",
+            "resolved",
+            "reopened"
+          ]
+        },
+        "monitoring_status": {
+          "default": "ok",
+          "description": "alert monitoring status. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+          "title": "Monitoring Status",
+          "type": "string",
+          "x-known-values": [
+            "ok",
+            "monitoring_unavailable",
+            "insufficient_data"
+          ]
+        },
+        "monitoring_reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Monitoring Reason"
+        },
+        "first_seen": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "First Seen"
+        },
+        "last_seen": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Last Seen"
+        },
+        "resolved_at": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resolved At"
+        },
+        "state_history": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/AlertTransition"
+          },
+          "title": "State History",
+          "type": "array"
         }
       },
       "required": [
@@ -6051,6 +6330,12 @@
           "default": {},
           "title": "By Branch",
           "type": "object"
+        },
+        "monitoring_unavailable": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Monitoring Unavailable",
+          "type": "integer"
         }
       },
       "required": [
