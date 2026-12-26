@@ -11,3 +11,9 @@
 - Re-run the checks from `ai/` with `PYTHONPATH=.`: `pytest -o addopts="" --cov=app --cov=contracts --cov=clients --cov=data --cov=engines
   --cov=connect --cov=agent --cov-fail-under=90` (needs `datasets/coffee_chain`, git-ignored), `ruff check .`, `ruff format --check .`,
   `mypy`, `python -m scripts.export_contracts` (no diff).
+
+
+## Final state (26 Dec 2026, after the integration)
+`fix/engines-blockers`: code `4f5a077` (all P0, P1 and P2 items of the audit; deferred items are in the audit), tip `7163d26`. Pushed to
+the remote `brancheye`. Integrated in `release/pre-launch-integration`; see `docs/review/PRE_LAUNCH_FINAL_REPORT.md` (merge order, numbers,
+deferred and blocked items). Nothing is merged.

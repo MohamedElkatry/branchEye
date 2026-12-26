@@ -1,3 +1,119 @@
+# Pre-launch final report: forecast, engines and assistant, integrated for review (26 Dec 2026)
+
+Written on `release/pre-launch-integration`. **Nothing is merged, no PR was opened or changed, `ai/main` and PR #2 were not
+touched, no flag was switched on, no model was pulled.** Mohamed reviews and merges.
+
+## 1. What to review first
+1. `release/pre-launch-integration`: the one tree that has everything (below). Review this tree; the three source branches are the
+   same commits split by owner so each can be read alone.
+2. In it, read in this order: this report, `docs/review/ENGINES_PRODUCTION_AUDIT.md` ("Fixes applied", round 1 and round 2, the
+   deferred table and the .NET handoffs), `docs/review/PRE_LAUNCH_3_REPORT.md`, `docs/review/ASSISTANT_REBASE_REPORT.md`.
+3. The contract entries C-052 to C-066 in `docs/dotnet/CONTRACTS_CHANGELOG.md` (the .NET team needs these before anything is
+   switched on).
+
+## 2. Branches and SHAs (all pushed to the remote `brancheye` = MohamedElkatry/branchEye, normal push, no force)
+| Branch | Based on | Tip | What it is |
+|---|---|---|---|
+| `fix/pre-launch-3` | `de91b2a` (`fix/pre-launch-2`) | `a447d19` | forecast: failures go to .NET as a code and an exception type; `BE_FORECAST_CALENDAR` gates the pooled model too; reports state passed/failed/skipped; engine 0.16.0. Unchanged here. |
+| `fix/engines-blockers` | `feat/engines-launch` `2e68019` | `7163d26` | the 5 production blockers (P0-1 to P1-2) and every remaining P1/P2 of the audit; contracts C-052 to C-066 |
+| `feat/assistant-agents-rebased-2` | `fix/pre-launch-3` `a447d19` | `0b5f5a4` | `feat/assistant-agents` (`cb48c5c`, `7284de5`) rebased on `fix/pre-launch-3`, with the earlier rebase's fixes |
+| `release/pre-launch-integration` | `fix/pre-launch-3` | the commit that adds this report (tested tree `98e8054`) | `fix/pre-launch-3` + `fix/engines-blockers` + `feat/assistant-agents-rebased-2`, merge commits, no squash |
+
+Not touched: PR #2's branch `fix/pre-launch-hardening` (`9ddaa44`), `ai/main`, `feat/assistant-agents` and `feat/assistant-agents-rebased`
+(`e330889`, kept as the fallback), every other worktree. No branch was deleted.
+
+The remote is named `brancheye` in this clone; `origin` here is a different repository (BranchEye-DT/brancheye). The pushes went
+to the remote whose URL is MohamedElkatry/branchEye, as asked.
+
+## 3. What changed, per branch
+**Engines (`fix/engines-blockers`, 2e68019 to `4f5a077`).** Round 1 (see the audit): an empty alert result is never "all clear" (per
+branch coverage, partial status, weekly summary and strategic assessment read it); Expected Impact off by default and validated when
+on; missing data never resolves an alert (`monitoring_unavailable`, state history); one envelope on every result, monotonic
+publishing, Insights use only this run's signals; a row for every branch on the forecast screen, `evidence_strength` instead of
+`confidence`, supplier "lowest unit price" with a 90-day limit, plain-text names, `metrics` no longer a hard gate. Round 2: no menu
+class below 80% cost coverage or for an item with fewer than 14 selling days; no staffing suggestion on fewer than 14 labour days;
+POS vs ERP grace days (`pending`); one calendar function for occasions and anomaly; no sales signal for a branch under 10 orders
+a day; action-plan baseline value and period; one rounding function; false-discovery control on price elasticity;
+`plan(only=)` includes optional inputs; menu cost basis labelled (recipe or today's master cost). 21 commits, one per item.
+
+**Assistant (`feat/assistant-agents-rebased-2`).** The 26 commits of the earlier rebase replayed on `a447d19` (one real conflict,
+`app/main.py` imports; the changelog files conflicted by appending, both sides kept), the resume note of 26 Dec, and two follow-ups:
+no absolute local path in the rebase report, and the golden fixtures' fingerprint now ignores the engines' new run-envelope fields
+(`data_as_of`, `contract_version`, `result_version`, `input_result_ids`, `inputs`, `coverage`) only while they are empty (a value in
+any of them changes the hash; `tests/test_golden_projection.py`). Golden v1 to v3 are untouched; a missing `tenant_id` still raises
+`FixtureError`, a wrong one gives `SCOPE_VIOLATION`, and the tool gateway still rejects an insight with no `tenant_id`
+(`tests/test_golden_projection.py`, `tests/test_tool_gateway_security.py`, both in the suite).
+
+**Forecast (`fix/pre-launch-3`).** As in `docs/review/PRE_LAUNCH_3_REPORT.md`. No change.
+
+## 4. Conflicts, resolved on the integration branch only
+| Merge | File | Resolution |
+|---|---|---|
+| engines into `fix/pre-launch-3` | `CHANGELOG.md`, `docs/dotnet/CONTRACTS_CHANGELOG.md` | both sides kept (forecast C-011 to C-029, assistant C-030 to C-035, engines C-040 to C-066: no number clash; C-002, C-035 and C-041 appear twice in the file already on their own branches) |
+| | `connect/orchestrator.py` | pre-launch 3's coded failure report (`contracts.failures`) and the engines' envelope stamp, both |
+| | `connect/insight_builder.py` | C-023's `InsightsResult` kept; the run names `insights.v1` as its contract version |
+| | `engines/anomaly/engine.py` | version 0.1.1 (served forecast by training cutoff) with `metrics` as an ordering dependency only |
+| assistant into the result | `docs/dotnet/CONTRACTS_CHANGELOG.md` | both sides kept |
+| | `mock_dotnet/main.py` | the assistant's per-(tenant, kind) idempotency with a payload digest (409 on a reused key for another payload) and the engines' 409 `older_result`; a retry of a stored result is answered as a duplicate before the older check |
+| after the merges | `tests/test_pre_launch_2.py` | the insight-id test now builds its signals for the run's own snapshot (the C-055 rule: the builder uses only the run's snapshot and completed engines) |
+The first full run on the integrated tree failed 5 tests (4 golden-fixture fingerprints from the engines' envelope fields, 1 this
+insight test). Both causes are fixed on the right branch (assistant branch, integration branch) and the full suite was run again.
+
+## 5. Verification (exact numbers)
+Environment: Python 3.12.15, Darwin arm64, the forecast worktree's venv; CI's own flags (`BE_STRICT_SKIPS=1`, `--timeout=300`). Tested
+tree: `98e8054` (the integration tip before this report; the report commits after it change documents only).
+
+| Check | Command (as in `.github/workflows/ai.yml`) | Result |
+|---|---|---|
+| Full suite, coverage | `pytest -o addopts="" -rs --timeout=300 --durations=25 --cov=app --cov=contracts --cov=clients --cov=data --cov=engines --cov=connect --cov=agent --cov-report=term:skip-covered --cov-fail-under=90` | **2,011 passed, 0 failed, 22 skipped**, 0 errors, 979.9 s; coverage **96.85%** (gate 90%) |
+| Skips | `-rs` with `BE_STRICT_SKIPS=1` | the same 22 as before, all "no Kaggle / external benchmark data here" (Rossmann 18, benchmarks 2, Stage 2 saved results 2); no new skip |
+| Lint | `ruff check .` | all checks passed |
+| Format | `ruff format --check .` | 398 files already formatted |
+| Types | `mypy` (project config, strict on app, contracts, clients, agent) | no issues in 170 source files |
+| Contracts | `python -m scripts.export_contracts`, then `git diff --exit-code -- docs/dotnet` | no diff |
+| Assistant mock release gate | `python -m eval.release_gate --mock` | passed: 121 cases, tool choice 1.0, numbers faithful 1.0, refusals correct 1.0, security failures none |
+| Forecast parity vs `a447d19` | 9 synthetic branches x 200 days, production models, foundation off, serial and 2 workers (`eval.runtime_scale.synthetic_snapshot`) | serial 126/126 points identical, parallel 126/126 identical, branch records identical (model version fields compared separately: the same `@0.16.0`); serial equals parallel in both trees |
+| Engines demo audit (22 engines, same mock tenant and window) | the audit script of `ENGINES_PRODUCTION_AUDIT.md` | statuses and order identical to the end of Phase 1 (15 completed, 7 skipped); menu engineering, metrics, occasion plans, peak hours, price elasticity, strategic assessment, supplier prices, weekly summary and action plans identical; alerts, forecast screen, root cause and forecast differ only in input engine versions (anomaly 0.1.0 to 0.1.1, forecast 0.15.0 to 0.16.0), the forecast's own new fields and its output hash |
+| Scenarios | POS outage, partial data, data restored, duplicate result, out-of-order result, two tenants with overlapping branch ids | tests in `test_engine_blockers_lifecycle.py`, `_coverage.py`, `_envelope.py` (all in the 2,011); the mock now answers a duplicate before the older-result check |
+| Diff scan vs `fix/pre-launch-3` (220 files) | regex scan of added lines and file names | no data files (csv, parquet, xlsx, db, gguf, bin, zip), no secret patterns (private keys, `sk-`, `AKIA`, `ghp_`), `ai/.env.example` is placeholders only, no edited benchmark or evidence result file, no absolute local path in added lines after two were removed (in the engines resume note and the assistant rebase report) |
+
+Earlier runs on the way, so the numbers can be checked: engines branch alone, final code: 1,115 passed, 0 failed, 22 skipped, 96.57%
+(`4f5a077`); assistant branch alone after the rebase (`a15e7d4`): 1,803 passed, 0 failed, 22 skipped, 96.35%, mock gate passed; first
+full run on the integrated tree: **5 failed**, 2,005 passed, 22 skipped (4 golden-fixture fingerprint tests and the insight-id test,
+section 4), fixed and rerun as above.
+
+## 6. Deferred and blocked
+**Deferred, needs the owner or .NET (not built, by rule):** dated product costs (`product-costs` with `effective_from`); the
+forecast package's own calendar and its `metrics` edge (forecast-owned files); supplier terms (pack size, VAT, minimum order, lead
+time, payment terms); per-tenant Expected Impact switch; staffing visibility; the `erp-daily-sales` dataset. Details: the audit's
+"Deferred, needs owner / .NET".
+**Blocked:** the real-model (Qwen) gate. The download was stopped by Mohamed on 26 Dec; no model was pulled and the real-model benchmark
+was not run. Only the mock gate (the code's part: refusals, scope, evidence, the basis line) passes; tool choice and wording on a real
+model are unproven. `BE_ASSISTANT_MULTI_AGENT` stays off. **.NET endpoints** the assistant calls but that have no producer yet stay hidden by
+`tool availability` ("not available yet").
+**Left as found:** `BE_FORECAST_CALENDAR` off by default; the pooled model without holiday or payday inputs; Expected Impact off; no
+launch date in code.
+
+## 7. Known exceptions
+- `docs/review/PRE_LAUNCH_3_REPORT.md` (already on `fix/pre-launch-3`, `a447d19`) contains one absolute local path (a venv); not edited
+  so that `a447d19` stays the parity reference.
+- `gh`, `gitleaks` and `hadolint` are not installed here, so CI status on the pushed branches was not read and the secret scan was a
+  regex scan of the diff (below), not gitleaks. `ai/.env.example` holds placeholders only (`dev-*` tokens, empty keys).
+- Tests were run with the repo venv of the forecast worktree; coverage is for the packages the CI workflow lists.
+
+## 8. Order to review and merge
+1. Review `release/pre-launch-integration` as one tree (this report, then the three reports above).
+2. Merge PR #2 (`fix/pre-launch-hardening` `9ddaa44`) into `ai/main` first: all branches contain it.
+3. Then, either (a) merge `release/pre-launch-integration` as one pull request (its merge commits keep the three parts visible), or
+   (b) merge in this order: `fix/pre-launch-3` (it contains `fix/pre-launch-2`), `fix/engines-blockers`, `feat/assistant-agents-rebased-2`.
+   (b) repeats the conflicts of section 4; (a) already has them resolved.
+4. Before switching anything on: hand the .NET team the handoffs (audit section 6 and the C-052 to C-066 entries), and decide the
+   deferred items above. Re-run `python -m eval.release_gate --profile qwen-local` only after Mohamed restarts the model download.
+
+---
+
+# Earlier report (PR #2), kept as it was
+
 # Pre-launch hardening and forecast accuracy: final report (Final Approval Gate)
 
 22–23 Dec 2026. Workflow: "Production Hardening & Forecast Accuracy Improvement" v3.2 (Mohamed). **Nothing is

@@ -44,3 +44,10 @@ system prompt, `config/models.yaml`, `agent/policy.py` or golden v3 needs `pytho
 - Decision 3 is done: `data_until` and branch facts come from `snapshot.json` (commit `cb48c5c`), no Parquet in a turn.
   Snapshots saved before it give unknown branch facts until the next refresh.
 - Decision 2 (Report and Document Analysis): after launch, not built.
+
+
+## Final state (26 Dec 2026, after the integration)
+`feat/assistant-agents-rebased-2`, tip `0b5f5a4`: `feat/assistant-agents` rebased on `fix/pre-launch-3` `a447d19`; 1,803 passed, 22 skipped,
+0 failed alone; in `release/pre-launch-integration` 2,011 passed, 22 skipped, 0 failed, 96.85%; mock gate passed (121 cases). **The
+real-model (Qwen) gate is still BLOCKED** (download stopped by Mohamed on 26 Dec, nothing pulled). Pushed to the remote `brancheye`;
+nothing merged. See `docs/review/PRE_LAUNCH_FINAL_REPORT.md`.
