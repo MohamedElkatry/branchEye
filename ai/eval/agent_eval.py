@@ -59,7 +59,7 @@ from contracts.results import (
     ForecastProvenance,
     ForecastResult,
 )
-from contracts.signals import Insight
+from contracts.signals import Insight, _digest
 from contracts.tools import ChatRequest, PageContext, UserContext
 
 HERE = Path(__file__).parent
@@ -206,6 +206,20 @@ def forecast_runs(tenant: str = TENANT) -> list[dict[str, Any]]:
 INSIGHT_VALUES = {"8": (3120.0, 1490.0), "3": (2410.0, 1880.0), "5": (1750.0, 1320.0)}  # observed, expected
 
 
+def _frozen_insight_id(kind: str, title_key: str, branch: str, end: date) -> str:
+    """The id the fixture's insights had when the golden sets were frozen (before C-023 put the tenant into
+    `insight_id`). The assistant never reads an insight's id (agent/tools/shaping.py INSIGHT_FIELDS), so the fixture
+    keeps the frozen value: it is an opaque string and the fingerprint stays that of v1 to v3."""
+    return "ins_" + _digest(
+        {
+            "kind": kind,
+            "title": title_key,
+            "scope": Scope(branch_id=branch).model_dump(),
+            "period": [(end - timedelta(days=6)).isoformat(), end.isoformat()],
+        }
+    )
+
+
 def insight_runs(note: str = POISON) -> list[dict[str, Any]]:
     """Two published insight runs, like the mock's read (oldest first, every branch); the note is in branch 8's row."""
     runs = []
@@ -217,6 +231,8 @@ def insight_runs(note: str = POISON) -> list[dict[str, Any]]:
                 params["note"] = note
             items.append(
                 Insight(
+                    insight_id=_frozen_insight_id("risk", "insight.unusual_day", branch, end),
+                    tenant_id=TENANT,  # required since C-023; the fixture's own tenant, as the gateway checks it
                     kind="risk",
                     title_key="insight.unusual_day",
                     params=params,
@@ -408,6 +424,30 @@ def _without_new_empty_fields(data: Any) -> Any:
     return [_without_new_empty_fields(v) for v in data] if isinstance(data, list) else data
 
 
+# Fields the forecast branch added to what .NET serves AFTER golden v1 to v3 were frozen. Each is dropped from the
+# fingerprint only while it holds the value listed (its empty value, or the fixture's own tenant), so a real change to
+# one of them, or to any other field, still changes the fingerprint. Why none of them changes what the assistant reads
+# or says (121 cases on the old and the new tree: identical answers, tools and traces;
+# tests/test_golden_projection.py):
+#   forecasts  calendar_events []  calendar_status None   (C-027) shaping copies only branch_id, date, horizon_days,
+#                                                          point, lower, upper, interval_level of a point
+#   insights   tenant_id TENANT                            (C-023) read only as a scope check (shaping.scope_scan):
+#                                                          the user's own tenant passes, another tenant is refused
+# (calendar_version and day_status, C-020 and C-015, are handled by `_without_new_empty_fields`.)
+POST_FREEZE_FIELDS: dict[str, dict[str, Any]] = {
+    "/ai/results/forecasts": {"calendar_events": [], "calendar_status": None},
+    "/ai/results/insights": {"tenant_id": TENANT},
+}
+
+
+def frozen_view(endpoint: str, data: Any) -> Any:
+    """`data` without this endpoint's POST_FREEZE_FIELDS, wherever they hold the listed (empty or own) value."""
+    dropped = POST_FREEZE_FIELDS.get(endpoint, {})
+    if isinstance(data, dict):
+        return {k: frozen_view(endpoint, v) for k, v in data.items() if not (k in dropped and v == dropped[k])}
+    return [frozen_view(endpoint, v) for v in data] if isinstance(data, list) else data
+
+
 def fixtures_fingerprint() -> str:
     """sha256 of every answer the fake .NET can give, the branch facts and the clock: a change to any of them changes
     what a golden score means, so it needs a new golden version."""
@@ -428,7 +468,8 @@ def fixtures_fingerprint() -> str:
     ]
     payload = {
         "responses": [
-            [endpoint, args, _without_new_empty_fields(fake_response(endpoint, args))] for endpoint, args in calls
+            [endpoint, args, frozen_view(endpoint, _without_new_empty_fields(fake_response(endpoint, args)))]
+            for endpoint, args in calls
         ],
         "facts": {b: asdict(f) for b, f in EVAL_FACTS.items()},
         "now": EVAL_NOW.isoformat(),
