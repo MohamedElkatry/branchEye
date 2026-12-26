@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
+from typing import Any
 
 import pandas as pd
 
@@ -58,7 +59,7 @@ def calendar_for(
     read it here, so no two screens can disagree on the day of Eid; a change to which overrides apply is made once,
     here. `payday_day` only when the caller knows it (the service's default otherwise)."""
     overrides = cal.OVERRIDES if country == "SA" else None
-    extra = {} if payday_day is None else {"payday_day": payday_day}
+    extra: dict[str, Any] = {} if payday_day is None else {"payday_day": payday_day}
     return cal.build_calendar(start, end, country, as_of=as_of, overrides=overrides, **extra)
 
 

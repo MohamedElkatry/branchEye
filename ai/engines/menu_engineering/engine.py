@@ -30,6 +30,7 @@ from connect.text import clean_text
 from contracts.data import money_currency
 from contracts.results import EngineRun, MenuEngineeringResult, MenuItem, MenuScope
 from data.marts import sum_or_unknown
+from engines.rounding import r as _round
 from engines.base import Engine, EngineOutput, RunContext
 from engines.product_performance.engine import POPULARITY_FACTOR, WINDOW_DAYS, menu_classes
 
@@ -39,8 +40,7 @@ MIN_COST_COVERAGE_PCT = 80.0  # below this share of net sales with a known cost,
 MIN_DAYS_SOLD = 14  # an item that sold on fewer days of the window is new or seasonal: no class (C-060)
 
 
-def _r(v: Any, n: int = 2) -> float | None:
-    return None if v is None or pd.isna(v) else round(float(v), n)
+_r = _round
 
 
 class MenuEngineeringEngine(Engine):

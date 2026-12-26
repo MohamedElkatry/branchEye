@@ -17,6 +17,8 @@ MIN_DAYS trading days are needed, else the scope says `not_enough_data`. Prep ti
 
 from __future__ import annotations
 
+from typing import Any
+
 import math
 import os
 
@@ -31,6 +33,7 @@ from contracts.results import (
     PeakHoursScope,
     StaffingSuggestion,
 )
+from engines.rounding import r as _round
 from engines.base import Engine, EngineOutput, RunContext
 
 ENABLED = os.environ.get("BE_PEAK_HOURS", "1").strip() != "0"
@@ -40,8 +43,8 @@ MIN_LABOUR_DAYS = 14  # staffing needs labour data on at least this many trading
 PRODUCTIVITY_QUANTILE = 0.75
 
 
-def _r(v: float | None, n: int = 1) -> float | None:
-    return None if v is None or pd.isna(v) else round(float(v), n)
+def _r(v: Any, n: int = 1) -> float | None:
+    return _round(v, n)
 
 
 def _pct(now: float | None, before: float | None) -> float | None:

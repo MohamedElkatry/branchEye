@@ -32,6 +32,7 @@ from contracts.results import (
     SupplierPriceSummary,
     SupplierPricesResult,
 )
+from engines.rounding import r as _round
 from engines.base import Engine, EngineOutput, RunContext
 
 ENABLED = os.environ.get("BE_SUPPLIER_PRICES", "1").strip() != "0"
@@ -40,8 +41,7 @@ MAX_HISTORY = 24  # price changes kept per item
 MAX_PRICE_AGE_DAYS = 90  # a supplier price older than this (at the snapshot's last day) is stale: shown, never compared
 
 
-def _r(v: float | None, n: int = 2) -> float | None:
-    return None if v is None or pd.isna(v) else round(float(v), n)
+_r = _round
 
 
 class SupplierPricesEngine(Engine):

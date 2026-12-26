@@ -45,6 +45,7 @@ from contracts.results import (
     PriceElasticityResult,
     PriceSuggestion,
 )
+from engines.rounding import r as _round
 from engines.base import Engine, EngineOutput, RunContext
 
 ENABLED = os.environ.get("BE_PRICE_ELASTICITY", "1").strip() != "0"
@@ -63,8 +64,7 @@ Z95 = 1.96
 MIN_T = 2.5  # daily data is autocorrelated, so the plain standard error is optimistic: stricter than 2
 
 
-def _r(v: float | None, n: int = 2) -> float | None:
-    return None if v is None or not math.isfinite(v) else round(float(v), n)
+_r = _round
 
 
 def _basis_sum(sugg: list[PriceSuggestion], basis: str) -> float | None:

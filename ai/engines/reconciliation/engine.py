@@ -33,6 +33,7 @@ from contracts.results import (
     ReconHypothesis,
     ReconScope,
 )
+from engines.rounding import r as _round
 from engines.base import Engine, EngineOutput, RunContext
 
 ENABLED = os.environ.get("BE_RECONCILIATION", "1").strip() != "0"
@@ -45,8 +46,7 @@ GRACE_DAYS = int(os.environ.get("BE_RECON_GRACE_DAYS", "2"))  # the newest days 
 MAX_HYPOTHESES = 3
 
 
-def _r(v: float | None, n: int = 2) -> float | None:
-    return None if v is None or pd.isna(v) else round(float(v), n)
+_r = _round
 
 
 class ReconciliationEngine(Engine):
@@ -130,7 +130,7 @@ class ReconciliationEngine(Engine):
                 diff = float(q - p)
                 pct = diff / float(p) * 100 if p else None
                 status = "matched" if diff == 0 or (pct is not None and abs(pct) <= TOLERANCE_PCT) else "discrepancy"
-            if status in ("discrepancy", "pos_only") and (last - day.date()).days < GRACE_DAYS:  # type: ignore[operator]
+            if status in ("discrepancy", "pos_only") and (last - day.date()).days < GRACE_DAYS:
                 status = "pending"  # the ERP may simply not have posted it yet: not judged, no hypotheses (C-062)
             hyps: list[ReconHypothesis] = []
             if status not in ("matched", "pending"):

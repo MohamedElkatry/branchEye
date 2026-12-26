@@ -34,6 +34,7 @@ from contracts.common import Period
 from connect.text import clean_text
 from contracts.data import money_currency
 from contracts.results import Alert, AlertRootCause, Driver, EngineRun, Evidence, RootCausesResult
+from engines.rounding import r as _round
 from engines.base import Engine, EngineOutput, RunContext
 
 ENABLED = os.environ.get("BE_ROOT_CAUSE", "1").strip() != "0"
@@ -65,8 +66,7 @@ def _pct(now: float, before: float) -> float | None:
     return None if not before or not math.isfinite(before) else (now - before) / abs(before) * 100
 
 
-def _r(v: float | None, n: int = 2) -> float | None:
-    return None if v is None or not math.isfinite(v) else round(float(v), n)
+_r = _round
 
 
 class RootCauseEngine(Engine):
