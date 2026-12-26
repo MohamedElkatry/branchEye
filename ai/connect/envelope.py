@@ -1,8 +1,8 @@
 """The result envelope (C-055), stamped by the orchestrator on every published result.
 
 One place, so no engine can forget a field: `data_as_of`, `period`, `contract_version`, `result_version`, the
-results the engine consumed (`input_result_ids`, `inputs`) and how complete they were (`coverage`). Engines keep building their own
-`run` block; this fills what they did not and never overwrites what they set.
+results the engine consumed (`input_result_ids`, `inputs`) and how complete they were (`coverage`). Engines keep
+building their own `run` block; this fills what they did not and never overwrites what they set.
 """
 
 from __future__ import annotations
