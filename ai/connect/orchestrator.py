@@ -116,7 +116,9 @@ class Orchestrator:
                 n = stack.pop()
                 if n not in needed:
                     needed.add(n)
-                    stack.extend(self.engines[n].depends_on)
+                    # optional inputs too: an engine run alone still reads what it can use (P2-6)
+                    stack.extend(d for d in (*self.engines[n].depends_on, *self.engines[n].optional_deps)
+                                 if d in self.engines)  # fmt: skip
             order = [n for n in order if n in needed]
         return order
 
