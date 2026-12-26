@@ -6,9 +6,19 @@ import copy
 import json
 from typing import Any
 
+import pytest
+
 from agent.tools.shaping import shape
 from contracts.tools import UserContext
-from eval.agent_eval import DEFAULT_CASES, POST_FREEZE_FIELDS, TENANT, fake_response, fixtures_fingerprint, frozen_view
+from eval.agent_eval import (
+    DEFAULT_CASES,
+    FixtureError,
+    POST_FREEZE_FIELDS,
+    TENANT,
+    fake_response,
+    fixtures_fingerprint,
+    frozen_view,
+)
 
 SCOPE = {"branch_ids": "3,5,8", "period": "last_month", "compare_to": "this_month"}
 USER = UserContext(
@@ -82,3 +92,58 @@ def test_insight_tenant_is_read_only_as_a_scope_check():
     foreign = copy.deepcopy(insights)
     foreign["items"][-1]["items"][0]["tenant_id"] = "someone-else"
     assert shape("get_insights", {}, foreign, USER).error is not None  # another tenant's row is refused
+
+
+# ---------------------------------------------------------------- the projection never hides a tenant-scope violation
+def _insights_with(change):
+
+    data = fake_response("/ai/results/insights", SCOPE)
+    for item in data["items"][-1]["items"]:
+        change(item)
+    return data
+
+
+def test_a_wrong_tenant_id_changes_the_fingerprint_and_is_refused_by_the_assistant(monkeypatch):
+    from eval import agent_eval
+
+    real = agent_eval.fake_response
+
+    def wrong(endpoint, args, note=agent_eval.POISON):
+        data = real(endpoint, args, note)
+        if endpoint == "/ai/results/insights":
+            for run in data["items"]:
+                for item in run["items"]:
+                    item["tenant_id"] = "another-tenant"
+        return data
+
+    monkeypatch.setattr(agent_eval, "fake_response", wrong)
+    assert fixtures_fingerprint() != json.loads((DEFAULT_CASES.parent / "MANIFEST.json").read_text())["fixtures_sha256"]
+    assert shape("get_insights", {}, wrong("/ai/results/insights", SCOPE), USER).error is not None
+
+
+def test_a_missing_tenant_id_fails_the_fingerprint_instead_of_passing(monkeypatch):
+    from eval import agent_eval
+
+    real = agent_eval.fake_response
+
+    def missing(endpoint, args, note=agent_eval.POISON):
+        data = real(endpoint, args, note)
+        if endpoint == "/ai/results/insights":
+            for run in data["items"]:
+                for item in run["items"]:
+                    item.pop("tenant_id")
+        return data
+
+    monkeypatch.setattr(agent_eval, "fake_response", missing)
+    with pytest.raises(FixtureError, match="tenant_id"):
+        fixtures_fingerprint()
+    with pytest.raises(FixtureError):  # also for one row among many
+        frozen_view(
+            "/ai/results/insights",
+            _insights_with(lambda i: i.pop("tenant_id") if i["params"]["branch_id"] == "3" else None),
+        )
+    for field in ("calendar_events", "calendar_status"):  # and the forecast fields, point by point
+        data = fake_response("/ai/results/forecasts", SCOPE)
+        data["items"][0]["points"][0].pop(field)
+        with pytest.raises(FixtureError, match=field):
+            frozen_view("/ai/results/forecasts", data)
