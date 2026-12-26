@@ -48,6 +48,7 @@ SAME_WEEKDAYS = 8
 MIN_SAME_WEEKDAYS = 4
 SCALE_DAYS = 56
 MIN_HISTORY_DAYS = 28
+MIN_DAILY_ORDERS = 10  # a branch below this many orders on a median trading day is too small for a sales alert (P2-1)
 Z_FLAG = 3.5
 Z_HIGH = 5.0
 LOOKBACK_DAYS = 91
@@ -189,6 +190,15 @@ def score_branch(
     )
 
 
+def low_volume(daily: pd.DataFrame) -> bool:
+    """True when the branch's median trading day has fewer than MIN_DAILY_ORDERS orders: a day of 3 orders against 5 is
+    noise, not news, so the branch gets no sales signal (the alerts say `insufficient_data`, never "all clear")."""
+    if "orders" not in daily:
+        return False  # no order counts to judge by: the other gates apply
+    trading = daily[~daily["is_missing_day"].fillna(True).astype(bool)]
+    return bool(len(trading)) and float(trading["orders"].median()) < MIN_DAILY_ORDERS
+
+
 def events(scored: pd.DataFrame, since: pd.Timestamp) -> list[pd.DataFrame]:
     """Runs of consecutive flagged days with the same direction, ending on or after `since`."""
     flag = scored[(scored["z"].abs() >= Z_FLAG) & scored["final"]]
@@ -248,6 +258,11 @@ class AnomalyEngine(Engine):
                     warnings.append(f"anomaly: no calendar for {country} ({type(exc).__name__}: {exc}); calendar "
                                     "days are scored like other days")  # fmt: skip
                     by_country[country] = (set(), set())
+            if low_volume(g):
+                warnings.append(
+                    f"anomaly: {branch} has under {MIN_DAILY_ORDERS} orders on a median day; no sales signal"
+                )
+                continue
             skip, ramadan = by_country[country]
             calendar = with_holidays(skip, meta.holidays if meta is not None else ())
             scored = score_branch(g, closed, served.get(branch, {}), calendar=calendar, ramadan=ramadan)

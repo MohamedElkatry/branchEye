@@ -56,7 +56,7 @@ from contracts.results import (
 )
 from contracts.signals import Signal, _digest
 from data.quality import normalize_setting, setting_flag
-from engines.anomaly.engine import MIN_HISTORY_DAYS, country_calendar
+from engines.anomaly.engine import MIN_HISTORY_DAYS, country_calendar, low_volume
 from engines.alerts import lifecycle
 from engines.base import Engine, EngineOutput, RunContext
 from engines.product_performance.engine import WINDOW_DAYS
@@ -292,8 +292,8 @@ class AlertsEngine(Engine):
                     out[(branch, kind)] = why  # no recent actuals: nothing was scored for the branch, drift included
                 elif kind == "forecast_drift":
                     out[(branch, kind)] = None  # live accuracy scored
-                elif kind in SALES_TYPES and not enough_history:
-                    out[(branch, kind)] = "insufficient_data"  # the anomaly engine needs MIN_HISTORY_DAYS of history
+                elif kind in SALES_TYPES and (not enough_history or low_volume(history)):
+                    out[(branch, kind)] = "insufficient_data"  # MIN_HISTORY_DAYS of history and MIN_DAILY_ORDERS (P2-1)
                 elif kind in COST_SHARES and (
                     COST_SHARES[kind][1] not in window or window[COST_SHARES[kind][1]].isna().any()
                 ):
