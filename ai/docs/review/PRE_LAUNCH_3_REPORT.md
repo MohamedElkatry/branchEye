@@ -374,7 +374,7 @@ passed.
 - **Found in this review, and fixed:** the two stale test assertions (commit 4). Nothing else.
 
 ## State
-- **Worktree:** `/Users/mohamedfouda/Desktop/brancheye-ai-prelaunch3`, branch `fix/pre-launch-3`. Nothing is in
+- **Worktree:** the worktree `../brancheye-ai-prelaunch3`, branch `fix/pre-launch-3`. Nothing is in
   progress.
 - **Untracked:** the `ai/datasets` link (to the git-ignored data) and `RESUME_PRE_LAUNCH_3.md` at the worktree root.
 - **Other branches:** `fix/pre-launch-2` is still `de91b2a`, and its worktree has no change from this work.
