@@ -71,7 +71,9 @@ def test_foundation_weights_missing_or_failing_fall_back_cleanly(monkeypatch: py
     assert not calls
 
 
-def test_the_engine_warns_when_a_foundation_model_cannot_load(snapshot, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_engine_warns_when_a_foundation_model_cannot_load(
+    snapshot, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
     from engines.base import RunContext
     from engines.forecast.engine import ForecastEngine
 
@@ -85,7 +87,10 @@ def test_the_engine_warns_when_a_foundation_model_cannot_load(snapshot, monkeypa
     out = ForecastEngine().run(RunContext(run_id="run_x", snapshot=snapshot, outputs={}))
     assert out.result is not None and out.result["points"]
     assert {b["model"] for b in out.result["branches"]}.isdisjoint({"chronos3", "tirex2"})
-    assert any("chronos3 not used" in w and "weights missing" in w for w in out.warnings)
+    # pre-launch 3 (A): the warning carries the code and type; the message goes to the internal log only
+    assert any("chronos3 not used" in w and "FOUNDATION_FAILED: OSError" in w for w in out.warnings)
+    assert not any("weights missing" in w for w in out.warnings)
+    assert any("weights missing" in r.getMessage() for r in caplog.records if r.name == "brancheye.failures")
 
 
 @pytest.mark.parametrize("days", [1, 7, MIN_OBSERVED_DAYS - 1])

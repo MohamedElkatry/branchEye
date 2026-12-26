@@ -110,13 +110,17 @@ def test_one_off_closures_openings_and_cancellations():
     assert days[date(2026, 1, 25)] == date(2025, 12, 20)  # the weekly closure survives the cancelled one-off
 
 
-def test_invalid_schedule_rows_are_dropped_with_a_reason():
+def test_invalid_schedule_rows_are_dropped_with_a_reason(caplog):
     no_offset = pd.DataFrame(_week("b1", "v1", "2026-01-01", "2025-12-20T10:00:00"))
     all_closed = pd.DataFrame(_week("b2", "v1", "2026-01-01", "2025-12-20T10:00:00+03:00", closed=tuple(range(7))))
     six_days = pd.DataFrame(_week("b3", "v1", "2026-01-01", "2025-12-20T10:00:00+03:00")[:6])
     out, warnings = sc.closures_from_tables(pd.concat([no_offset, all_closed, six_days]), None, until=date(2026, 1, 31))
     assert out == {} and len(warnings) == 3
-    assert any("no UTC offset" in w for w in warnings) and any("every day closed" in w for w in warnings)
+    # pre-launch 3 (A): a row that raises is reported by code and type; its value stays in the internal log
+    assert any("INPUT_ROW_INVALID: ValueError" in w for w in warnings)
+    assert any("every day closed" in w for w in warnings)
+    assert not any("2025-12-20T10:00:00" in w for w in warnings)
+    assert any("no UTC offset" in r.getMessage() for r in caplog.records if r.name == "brancheye.failures")
 
 
 # ---------------------------------------------------------------- Task 10: promotions as known-future inputs
