@@ -620,3 +620,11 @@ read the shared marts), so one failed metrics run skipped alerts, anomaly, menu 
 elasticity, product performance and POS vs ERP. It is now an ordering dependency (`optional_deps`) of all of them; the alerts' food
 cost and waste types read the marts and are evaluated whenever the data allows. The forecast engine (owned by the forecast branch)
 still declares it: a one-line change there (`optional_deps`).
+
+## C-060 (proposed): menu classes need cost coverage and selling days (26 Dec 2026, branch `fix/engines-blockers`, not merged)
+
+`menu-engineering` (additive). An item gets a class only when its scope's cost coverage is at least `min_cost_coverage_pct` (80) and the
+item sold on at least `min_days_sold` (14) days of the window. Otherwise `menu_class` is null and `MenuItem.class_reason` says why
+(`cost_unknown`, `new_item`, `low_cost_coverage`); `MenuItem.days_sold` is published. `MenuScope.classes_withheld` is true when the whole
+scope is under the coverage minimum; `unclassified` counts every item without a class. **.NET/UI:** show "not enough data" with the
+reason instead of a class; never treat a missing class as a "dog".

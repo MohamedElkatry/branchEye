@@ -18659,6 +18659,30 @@
               "default": null,
               "title": "Menu Class"
             },
+            "class_reason": {
+              "anyOf": [
+                {
+                  "description": "why a menu item has no class. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+                  "type": "string",
+                  "x-known-values": [
+                    "cost_unknown",
+                    "new_item",
+                    "low_cost_coverage"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Class Reason"
+            },
+            "days_sold": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Days Sold",
+              "type": "integer"
+            },
             "cost_known": {
               "title": "Cost Known",
               "type": "boolean"
@@ -18796,6 +18820,35 @@
               "minimum": 0,
               "title": "Unclassified",
               "type": "integer"
+            },
+            "min_cost_coverage_pct": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Min Cost Coverage Pct"
+            },
+            "min_days_sold": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Min Days Sold"
+            },
+            "classes_withheld": {
+              "default": false,
+              "title": "Classes Withheld",
+              "type": "boolean"
             },
             "items": {
               "default": [],
@@ -19080,6 +19133,30 @@
               "default": null,
               "title": "Menu Class"
             },
+            "class_reason": {
+              "anyOf": [
+                {
+                  "description": "why a menu item has no class. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+                  "type": "string",
+                  "x-known-values": [
+                    "cost_unknown",
+                    "new_item",
+                    "low_cost_coverage"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Class Reason"
+            },
+            "days_sold": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Days Sold",
+              "type": "integer"
+            },
             "cost_known": {
               "title": "Cost Known",
               "type": "boolean"
@@ -19239,6 +19316,35 @@
           "title": "Unclassified",
           "type": "integer"
         },
+        "min_cost_coverage_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Min Cost Coverage Pct"
+        },
+        "min_days_sold": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Min Days Sold"
+        },
+        "classes_withheld": {
+          "default": false,
+          "title": "Classes Withheld",
+          "type": "boolean"
+        },
         "items": {
           "default": [],
           "items": {
@@ -19373,6 +19479,30 @@
           ],
           "default": null,
           "title": "Menu Class"
+        },
+        "class_reason": {
+          "anyOf": [
+            {
+              "description": "why a menu item has no class. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "type": "string",
+              "x-known-values": [
+                "cost_unknown",
+                "new_item",
+                "low_cost_coverage"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Class Reason"
+        },
+        "days_sold": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Days Sold",
+          "type": "integer"
         },
         "cost_known": {
           "title": "Cost Known",

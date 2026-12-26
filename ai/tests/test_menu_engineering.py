@@ -81,7 +81,8 @@ def test_an_unknown_cost_is_never_a_class_or_zero(run) -> None:
     s = _scope(out, "fdx:RUH-01")
     item = next(i for i in s.items if i.product_id == "fdx:P2")
     assert item.menu_class is None and not item.cost_known and item.unit_cost is None and item.unit_margin is None
-    assert s.unclassified == 1 and s.cost_coverage_pct < 100.0  # the plate cost leaves the unknown item out
+    assert item.class_reason == "cost_unknown" and s.cost_coverage_pct < 100.0  # the plate cost leaves it out
+    assert s.unclassified >= 1
     net = next(x for x in out.data["menu"] if x.scope == "network")
     assert net.items and all(i.name for i in net.items)  # a master item carries a branch product's name
 
@@ -90,3 +91,45 @@ def test_off_switch_and_nothing_to_classify(monkeypatch, run) -> None:
     snap, ctx, _ = run
     monkeypatch.setattr(me, "ENABLED", False)
     assert me.MenuEngineeringEngine().run(ctx).status == "skipped"
+
+
+def _with_costs(ctx, branch: str, unknown: set[str] = frozenset(), only_days: dict[str, int] | None = None):
+    """Run the engine on the branch's lines with some products' costs removed and some products cut to N days."""
+    p = ctx.marts.product_daily
+    b, pid = p["branch_id"].astype(str), p["product_id"].astype(str)
+    q = p.assign(cost=p["cost"].where(~((b == branch) & pid.isin(unknown)), float("nan")))
+    for product, n in (only_days or {}).items():
+        mine = (b == branch) & (pid == product)
+        keep = sorted(q.loc[mine, "business_date"].unique())[-n:]
+        q = q[~mine | q["business_date"].isin(keep)]
+    ctx.marts.__dict__["product_daily"] = q
+    try:
+        return me.MenuEngineeringEngine().run(ctx)
+    finally:
+        ctx.marts.__dict__["product_daily"] = p
+
+
+def test_low_cost_coverage_gives_no_class(run) -> None:
+    """P1-7 (C-060): under MIN_COST_COVERAGE_PCT of net sales with a known cost, no item gets a class."""
+    _, ctx, base = run
+    assert not _scope(base, "fdx:RUH-01").classes_withheld and _scope(base, "fdx:RUH-01").by_class  # control
+    out = _with_costs(ctx, "fdx:RUH-01", unknown={"fdx:P1", "fdx:P2"})  # P3 alone is the known third of the menu
+    s = _scope(out, "fdx:RUH-01")
+    assert s.cost_coverage_pct < me.MIN_COST_COVERAGE_PCT and s.classes_withheld
+    assert all(i.menu_class is None for i in s.items) and s.unclassified == s.active_items
+    assert {i.class_reason for i in s.items} <= {"cost_unknown", "low_cost_coverage"}
+    assert any(i.class_reason == "low_cost_coverage" for i in s.items)  # P3's cost is known: the scope is the reason
+    assert s.min_cost_coverage_pct == me.MIN_COST_COVERAGE_PCT and s.min_days_sold == me.MIN_DAYS_SOLD
+
+
+def test_new_item_gets_no_class(run) -> None:
+    """P1-7 (C-060): an item that sold on fewer than MIN_DAYS_SOLD days of the window gets no class, never a "dog"."""
+    _, ctx, _ = run
+    out = _with_costs(ctx, "fdx:RUH-01", only_days={"fdx:P3": 3})
+    s = _scope(out, "fdx:RUH-01")
+    new = next(i for i in s.items if i.product_id == "fdx:P3")
+    assert new.days_sold == 3 and new.menu_class is None and new.class_reason == "new_item"
+    assert all(i.menu_class and i.class_reason is None for i in s.items if i is not new)  # the others keep theirs
+    assert not s.classes_withheld and s.unclassified == 1
+    edge = _scope(_with_costs(ctx, "fdx:RUH-01", only_days={"fdx:P3": me.MIN_DAYS_SOLD}), "fdx:RUH-01")
+    assert next(i for i in edge.items if i.product_id == "fdx:P3").menu_class  # exactly the minimum is enough

@@ -10,7 +10,8 @@ Over each branch's last WINDOW_DAYS final days (the network: every branch's, pro
              POPULARITY_FACTOR / number of items; high margin = unit contribution margin at least the unit-weighted
              average of the items with a known cost. star (popular, high margin), plowhorse (popular, low margin),
              puzzle (unpopular, high margin), dog (unpopular, low margin). An unknown cost gives no class (unknown is
-             never zero). The class name "plowhorse" (the design also says "Workhorse") waits on Mohamed.
+             never zero), and so does an item that sold on fewer than MIN_DAYS_SOLD days of the window; a scope whose
+             cost coverage is under MIN_COST_COVERAGE_PCT shows no class at all (C-060). The class name "plowhorse" (the design also says "Workhorse") waits on Mohamed.
   summary    active items (sold in the window), plate cost % (cost / net sales of the items with a known cost, with
              the share of sales that covers), the highest margin % item, count per class, dogs ("underperforming")
 Numbers are AI working numbers from the POS lines (metric_source ai_working), not official KPIs. No price suggestion:
@@ -34,6 +35,8 @@ from engines.product_performance.engine import POPULARITY_FACTOR, WINDOW_DAYS, m
 
 ENABLED = os.environ.get("BE_MENU_ENGINEERING", "1").strip() != "0"
 CLASSES = ("star", "plowhorse", "puzzle", "dog")
+MIN_COST_COVERAGE_PCT = 80.0  # below this share of net sales with a known cost, no class is shown (C-060)
+MIN_DAYS_SOLD = 14  # an item that sold on fewer days of the window is new or seasonal: no class (C-060)
 
 
 def _r(v: Any, n: int = 2) -> float | None:
@@ -101,8 +104,12 @@ class MenuEngineeringEngine(Engine):
         g = rows.groupby(key).agg(qty=("qty", "sum"), net_sales=("net_sales", "sum"))
         g["cost"] = sum_or_unknown(rows, key, "cost")
         g = g[g["qty"] > 0]
-        classes = menu_classes(g.reset_index().rename(columns={key: "product_id"}))
+        days = rows[rows["qty"] > 0].groupby(key)["business_date"].nunique()
         known = g["cost"].notna()
+        all_sales = float(g["net_sales"].sum())
+        coverage = float(g.loc[known, "net_sales"].sum()) / all_sales * 100 if all_sales else None
+        withheld = coverage is None or coverage < MIN_COST_COVERAGE_PCT
+        classes = {} if withheld else menu_classes(g.reset_index().rename(columns={key: "product_id"}))
         avg_cm = ((g.loc[known, "net_sales"] - g.loc[known, "cost"]).sum() / g.loc[known, "qty"].sum()
                   if known.any() else None)  # fmt: skip
         total_units = float(g["qty"].sum())
@@ -111,16 +118,19 @@ class MenuEngineeringEngine(Engine):
             unit_cost = r["cost"] / r["qty"] if pd.notna(r["cost"]) else None
             price = r["net_sales"] / r["qty"]
             margin = None if unit_cost is None else price - unit_cost
+            sold_days = int(days.get(pid, 0))
+            klass = None if sold_days < MIN_DAYS_SOLD else classes.get(pid)
+            reason = (None if klass else "cost_unknown" if unit_cost is None
+                      else "low_cost_coverage" if withheld else "new_item")  # fmt: skip
             items.append(MenuItem(
                 product_id=str(pid), name=names.get(str(pid)) or None, category=cats.get(str(pid)) or None, units=_r(r["qty"], 1) or 0.0,
                 net_sales=_r(r["net_sales"]) or 0.0, net_price=_r(price), unit_cost=_r(unit_cost),
                 unit_margin=_r(margin), margin_pct=None if margin is None or not price else _r(margin / price * 100, 1),
                 popularity_share=_r(r["qty"] / total_units * 100, 2) if total_units else None,
-                menu_class=classes.get(pid), cost_known=unit_cost is not None,
+                menu_class=klass, class_reason=reason, days_sold=sold_days, cost_known=unit_cost is not None,
             ))  # fmt: skip
         items.sort(key=lambda i: (-i.net_sales, i.product_id))
         cost_sales = float(g.loc[known, "net_sales"].sum())
-        all_sales = float(g["net_sales"].sum())
         by_class = {c: sum(i.menu_class == c for i in items) for c in CLASSES}
         best = max((i for i in items if i.margin_pct is not None), key=lambda i: i.margin_pct or 0, default=None)
         return MenuScope(
@@ -131,4 +141,5 @@ class MenuEngineeringEngine(Engine):
             if items else None, highest_margin_item=best.product_id if best else None,
             highest_margin_pct=best.margin_pct if best else None, by_class=by_class,
             underperforming=by_class["dog"], unclassified=sum(i.menu_class is None for i in items), items=items,
+            min_cost_coverage_pct=MIN_COST_COVERAGE_PCT, min_days_sold=MIN_DAYS_SOLD, classes_withheld=withheld,
         )  # fmt: skip
