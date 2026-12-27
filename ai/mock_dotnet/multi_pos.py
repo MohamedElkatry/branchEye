@@ -140,7 +140,7 @@ def capabilities(days: int = DAYS) -> dict:
         "currency": "SAR",
         "reporting_currency": "SAR",
         "timezone": "Asia/Riyadh",
-        "available": ["sales", "orders", "waste", "inventory", "expenses"],
+        "available": ["sales", "orders", "waste", "inventory", "expenses", "alert_thresholds"],
         "labour_account_codes": ["6100"],
         "vocabulary": {"product": "menu item"},
         "sources": [
@@ -262,5 +262,13 @@ def load_tables(n_days: int = DAYS) -> dict[str, pd.DataFrame]:
             columns=["count_date", "branch_id", "item_id", "book_qty", "counted_qty", "unit", "variance_qty"]
         ),
         "expenses": pd.DataFrame(expenses),
+        # C-040 (proposed): the tenant's alert settings, as .NET would serve them; Dubai tolerates a deeper sales dip
+        "alert-thresholds": pd.DataFrame(
+            [
+                {"alert_type": "sales_drop", "branch_id": None, "threshold": -15.0, "enabled": True},
+                {"alert_type": "sales_drop", "branch_id": "sq:DXB-07", "threshold": -20.0, "enabled": True},
+                {"alert_type": "food_cost_pct_high", "branch_id": None, "threshold": 33.0, "enabled": True},
+            ]
+        ),
     }
     return {k: v.astype(object).where(pd.notna(v), None) for k, v in out.items()}

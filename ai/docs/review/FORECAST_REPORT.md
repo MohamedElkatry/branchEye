@@ -88,7 +88,8 @@ change stays on by default only if it beats 0.11.0 on both datasets (§11.2), or
 
 ## 4. Trust and evidence
 
-- Tests: 630 passed, coverage 95.44%. ruff, ruff format and mypy are clean. A security review of the diff since 0.11.0
+- Tests: 630 passed, coverage 95.44%. *(Note, 26 Dec 2026: the skipped and failed counts of this run were not
+  recorded, here or in commit `0aa0fed`, so they are unknown, not zero.)* ruff, ruff format and mypy are clean. A security review of the diff since 0.11.0
   found no high-confidence issue. One open dependency: .NET must enforce the tenant scope on
   `GET /ai/results/{kind}` (C-006).
 - The benchmark key is version, config hash and source fingerprint. A source change during a run voids it. Test

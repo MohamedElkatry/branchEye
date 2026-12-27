@@ -7,8 +7,10 @@ One model per origin, fitted on ALL the tenant's branches with the data each had
     direct      one training row per (day, horizon 1..H); every lag is at least MIN_LAG days before the day it
                 describes, so all features of a forecast day are known at the origin (nothing is fed back)
     features    horizon, weekday, same-weekday lags LAGS (scaled), the mean of the 7 days ending MIN_LAG days back
-                (scaled), the calendar dummies (calendar_features.EVENT_COLUMNS, as known at the origin, whatever
-                BE_FORECAST_CALENDAR says; NaN where the branch's calendar is unknown). No day of month, no branch id.
+                (scaled), the calendar dummies (calendar_features.EVENT_COLUMNS, as known at the origin) with
+                BE_FORECAST_CALENDAR=1, else NaN, as where the branch's calendar is unknown (pre-launch 3, B: until
+                0.15.1 they bypassed the flag; NaN keeps the columns, so a branch without a calendar is forecast as
+                before). No day of month, no branch id.
     forecast    prediction x the branch's scale at the origin; baselines.finish (finite, >= 0, declared closures 0)
 
 Only usable values go in (data_checks.usable_values, point in time per origin). A day without a usable value is NaN
@@ -350,10 +352,12 @@ class PooledLightGBM:
         val_cols.append(_shift(mean_at, MIN_LAG))
         plain = [days.day_of_week.to_numpy(dtype=float)]
         as_of = origin.date()
-        calendar = cf.features_for(meta, days[0], days[-1], as_of=as_of, force=True)
+        calendar = cf.features_for(meta, days[0], days[-1], as_of=as_of)  # None with BE_FORECAST_CALENDAR off
         for c in cf.EVENT_COLUMNS:
             plain.append(np.full(len(days), np.nan) if calendar is None else calendar[c].to_numpy(dtype=float))
-        if self.options.hijri_lag:
+        if self.options.hijri_lag and not cf.CALENDAR:  # Hijri dates are calendar inputs: the flag gates them too
+            val_cols += [np.full(len(days), np.nan), np.full(len(days), np.nan)]
+        elif self.options.hijri_lag:
             back = cf.hijri_year_ago(meta, days, as_of)
             src = np.arange(len(days)) - back
             ok = src >= 0
@@ -379,7 +383,7 @@ class PooledLightGBM:
     def _distance_columns(self, meta: BranchMeta, days: pd.DatetimeIndex, as_of) -> list[np.ndarray]:
         nan = np.full(len(days), np.nan)
         ahead = days[-1] + pd.Timedelta(days=DISTANCE_CAP + 1)  # an event just past the horizon still counts
-        f = cf.features_for(meta, days[0], ahead, as_of=as_of, force=True)
+        f = cf.features_for(meta, days[0], ahead, as_of=as_of)  # None with BE_FORECAST_CALENDAR off: NaN distances
         country = (meta.country or "").upper()
         eid = [nan, nan]
         if f is not None and country in cf.HIJRI_COUNTRIES:

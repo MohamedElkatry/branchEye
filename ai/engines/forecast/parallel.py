@@ -18,10 +18,12 @@ How the work splits, so every branch gets exactly the serial run's forecasts, in
    a model the run reports as not used (engine._forecast_branches).
 4. Failures stay where they happen, as in the serial run. Every branch, in a worker or here, goes through
    engine.safe_forecast_branch: an unexpected error excludes that branch with its reason, and the others go on (every
-   branch failing still fails the engine). A pooled origin whose prefit fails is not preloaded: the branch that needs
-   it fits it on demand, as the serial run does. A worker that dies (BrokenProcessPool: killed, out of memory) loses
-   no branch: the branches it had not returned are forecast here, each with a warning. A failure shared by every
-   branch (a broken install) then fails every branch here too, so it still fails the run, visibly.
+   branch failing still fails the engine). The data checks run here first go through data_checks.safe_check_branch,
+   so a check that crashes on one branch excludes only that branch too. A pooled origin whose prefit fails is not
+   preloaded: the branch that needs it fits it on demand, as the serial run does. A worker that dies
+   (BrokenProcessPool: killed, out of memory) loses no branch: the branches it had not returned are forecast here,
+   each with a warning. A failure shared by every branch (a broken install) then fails every branch here too, so it
+   still fails the run, visibly.
 Spawned processes, not forked: torch and OpenMP are not fork-safe, and macOS does not allow it. Not part of the
 config hash: the output does not depend on it (tests/test_forecast_parallel.py).
 """
@@ -43,6 +45,8 @@ from types import SimpleNamespace
 from typing import Any
 
 import pandas as pd
+
+from contracts import failures
 
 MIN_BRANCHES = 8
 PARENT_GB = 3.0  # the parent: both foundation models, the snapshot and every branch's frame
@@ -195,6 +199,7 @@ def _init(state: dict[str, Any]) -> None:
 
     _STATE_LIMITS.append(threadpool_limits(limits=1))
     _apply_switches(state.pop("switches"))
+    failures.set_run_context(*state.pop("run", (None, None)))  # a failure logged here names the parent's run
     if "engine" in state:  # the engine class, with the parent's candidates by name (they hold closures)
         from engines.forecast.models import CANDIDATES
 
@@ -267,7 +272,8 @@ def prefit(pools: Sequence[Any], origins: list[pd.Timestamp], workers: int) -> d
     executor = None
     if pooled and origins:
         objectives = [_objectives(p) for p in pooled]
-        executor = _spawn(workers, _init, {"pooled": pooled, "objectives": objectives, "switches": _switches()})
+        state = {"pooled": pooled, "objectives": objectives, "switches": _switches(), "run": failures.current_run()}
+        executor = _spawn(workers, _init, state)
         futures = [executor.submit(_fit_pooled, (i, o)) for o in origins for i in range(len(pooled))]
     t0 = time.perf_counter()
     failed = 0
@@ -307,12 +313,12 @@ def forecast_branches(
 ) -> list[tuple[Any, list[Any], list[str]]]:
     """forecast_branch for every branch in `ids` order, in `workers` processes (module doc)."""
     from engines.forecast.closures import BranchMeta
-    from engines.forecast.data_checks import check_branch, trained_cutoff
+    from engines.forecast.data_checks import safe_check_branch, trained_cutoff
 
     window_end = ctx.snapshot.window[1]
     cutoffs, firsts = [], []
     for b in ids:
-        check = check_branch(frames[b], window_end, metas.get(b, BranchMeta()))
+        check = safe_check_branch(frames[b], window_end, metas.get(b, BranchMeta()), b)  # a crash excludes only b
         if check.status != "excluded" and not check.day_class.empty:
             cutoffs.append(pd.Timestamp(trained_cutoff(check.day_class, window_end)))
             firsts.append(check.day_class.index.min())
@@ -340,6 +346,7 @@ def forecast_branches(
         "target": target,
         "frames": dict(frames),
         "switches": _switches(),
+        "run": failures.current_run(),
     }
     results: dict[str, Any] = {}
     redo: list[str] = []

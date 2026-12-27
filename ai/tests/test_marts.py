@@ -5,6 +5,7 @@ import pytest
 
 from data.marts import Marts
 from scripts.run_metrics import CHECK
+from tests.synthetic_coffee_chain import needs_real_demo_data
 
 
 @pytest.fixture(scope="module")
@@ -30,6 +31,7 @@ def test_branch_month_matches_consistency_check(marts):
     assert (m["operating_profit"] - m["profit_ref"]).abs().max() <= 0.51  # reference rounded to dollars
 
 
+@needs_real_demo_data  # exact facts of the real demo file
 def test_product_cost_follows_price_changes(marts, snapshot):
     """Recipe x price on the last day = the product file's June cost (the mock serves unit_cost_jun)."""
     june = marts.product_cost_wide.iloc[-1]
@@ -46,6 +48,7 @@ def test_branch_daily_is_a_full_grid_without_invented_zeros(marts):
     assert d["net_sales_lag_7"].isna().groupby(d["branch_id"]).sum().eq(7).all()  # leakage-free lags
 
 
+@needs_real_demo_data  # exact facts of the real demo file
 def test_product_daily_fills_real_zeros(marts):
     p = marts.product_daily
     # no gaps: each pair has one row per day from its start to the last day
@@ -55,6 +58,7 @@ def test_product_daily_fills_real_zeros(marts):
     assert abs(p["net_sales"].sum() - marts.sales["net_amount"].sum()) < 0.01
 
 
+@needs_real_demo_data  # exact facts of the real demo file
 def test_product_rows_start_at_launch_not_before(marts):
     """Flavour syrups (63) first sell on 7 Jan anywhere, then ~10 a day: that is a launch, so no zero rows
     before it. Chocolate (19) is on sale from 7 Jan but first sells at branch 3 on 8 Feb: its zero days at
@@ -67,6 +71,7 @@ def test_product_rows_start_at_launch_not_before(marts):
     assert len(pre) == 32 and (pre["qty"] == 0).all()
 
 
+@needs_real_demo_data  # exact facts of the real demo file
 def test_inventory_balances(marts):
     bal = marts.inventory_balance
     assert len(bal) == 188 and (bal["gap_pct_of_flow"] < 1).all()

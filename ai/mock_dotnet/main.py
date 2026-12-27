@@ -19,6 +19,8 @@ Run:  uvicorn mock_dotnet.main:app --port 8001 --reload
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import threading
 from datetime import date
@@ -28,6 +30,7 @@ import pandas as pd
 from fastapi import Depends, FastAPI, Header, HTTPException, Query
 
 from contracts.data import DATASETS, Capabilities
+from contracts.results import AlertsSummary
 from mock_dotnet import multi_pos, rossmann
 from mock_dotnet.csv_repo import DATE_COLUMN, load_tables
 
@@ -138,7 +141,21 @@ def get_data(
     }
 
 
-_RESULT_KEYS: dict[tuple[str, str], set[str]] = {}  # Idempotency-Key values seen per tenant and kind (C-022)
+def _order(body: dict[str, Any]) -> tuple[str, int] | None:
+    """(data_as_of, result_version) of a result, or None for one without the C-055 envelope."""
+    run = body.get("run") or {}
+    if run.get("data_as_of") is None or run.get("result_version") is None:
+        return None
+    return str(run["data_as_of"]), int(run["result_version"])
+
+
+def _newest(stored: list[dict[str, Any]], target: str | None) -> dict[str, Any] | None:
+    scoped = [b for b in stored if b.get("target") == target and _order(b) is not None]
+    return max(scoped, key=lambda b: _order(b) or ("", 0), default=None)
+
+
+# Idempotency-Key -> payload digest, per (tenant, result kind): the scope .NET must use (dotnet/IDEMPOTENCY_SCOPE.md)
+_RESULT_KEYS: dict[tuple[str, str], dict[str, str]] = {}
 _RESULTS_LOCK = threading.Lock()  # FastAPI runs sync endpoints in a thread pool: check and store as one step
 
 
@@ -153,11 +170,21 @@ def post_result(
     if run.get("tenant_id") not in (None, tenant):
         raise HTTPException(status_code=403, detail="result belongs to another tenant")
     with _RESULTS_LOCK:
-        seen = _RESULT_KEYS.setdefault((tenant, kind), set())
-        if idempotency_key and idempotency_key in seen:  # a repeat of a stored result: answered, never stored twice
+        stored = _RESULTS.get((tenant, kind), [])
+        seen = _RESULT_KEYS.setdefault((tenant, kind), {})
+        digest = hashlib.sha256(json.dumps(body, sort_keys=True, default=str).encode()).hexdigest()
+        if idempotency_key and idempotency_key in seen:
+            if seen[idempotency_key] != digest:  # the same key for another payload in the same scope
+                raise HTTPException(status_code=409, detail="Idempotency-Key was used for a different payload")
+            # a repeat of a stored result: answered, never stored twice (checked before "older": a retry is no news)
             return {"stored": False, "duplicate": True, "kind": kind, "count": len(_RESULTS.get((tenant, kind), []))}
+        newer = _newest(stored, body.get("target"))
+        new_order, stored_order = _order(body), None if newer is None else _order(newer)
+        if new_order is not None and stored_order is not None and new_order < stored_order:
+            # C-055: a result older than the stored one of the same scope is refused, never applied
+            raise HTTPException(status_code=409, detail={"error": "older_result", "stored": stored_order})
         if idempotency_key:
-            seen.add(idempotency_key)
+            seen[idempotency_key] = digest
         _RESULTS.setdefault((tenant, kind), []).append(body)
     return {"stored": True, "kind": kind, "count": len(_RESULTS[(tenant, kind)])}
 
@@ -171,20 +198,34 @@ def get_results(
     issued_from: date | None = None,
     issued_to: date | None = None,
 ) -> dict[str, Any]:
-    """C-006: the payloads as published, oldest first. Optional filters: results holding `branch_id` (whole payloads,
-    not trimmed), of `target`, and whose run.created_at day is within issued_from..issued_to (inclusive)."""
+    """C-006: the payloads as published, oldest first. Optional filters: `branch_id` (forecasts holding it, whole;
+    every alerts document, trimmed to the branch's items, possibly none, C-040), `target`, and run.created_at day
+    within issued_from..issued_to (inclusive)."""
 
     def keep(body: dict[str, Any]) -> bool:
         if target is not None and body.get("target") != target:
             return False
-        if branch_id is not None and not any(b.get("branch_id") == branch_id for b in body.get("branches", [])):
+        # forecasts: only those holding the branch. Alerts: every document, trimmed below (possibly to no item), so
+        # a newer run where the branch has no alert is never hidden behind an older one that had some
+        rows = body.get("branches", [])
+        if branch_id is not None and kind != "alerts" and not any(b.get("branch_id") == branch_id for b in rows):
             return False
         created = str((body.get("run") or {}).get("created_at") or "")[:10]
         if issued_from is not None and (not created or created < issued_from.isoformat()):
             return False
         return issued_to is None or (bool(created) and created <= issued_to.isoformat())
 
-    return {"kind": kind, "items": [b for b in _RESULTS.get((tenant, kind), []) if keep(b)]}
+    def trim(body: dict[str, Any]) -> dict[str, Any]:
+        """C-040: an alerts document keeps only the branch's items, with its counts recomputed from them."""
+        if branch_id is None or kind != "alerts":
+            return body
+        items = [a for a in body["items"] if a.get("branch_id") == branch_id]
+        summary = AlertsSummary.of(items).model_dump()
+        mine = [a for a in body.get("resolved_items", []) if a.get("branch_id") == branch_id]
+        cover = [c for c in body.get("branch_coverage", []) if c.get("branch_id") == branch_id]
+        return {**body, "items": items, "summary": summary, "resolved_items": mine, "branch_coverage": cover}
+
+    return {"kind": kind, "items": [trim(b) for b in _RESULTS.get((tenant, kind), []) if keep(b)]}
 
 
 @app.get("/health")

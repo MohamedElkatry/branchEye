@@ -5,7 +5,7 @@
 Per branch, on each final trading day (not a missing day, not a declared closed day, not a calendar day, inside the
 data the source confirms complete):
   expected  the served forecast for that day, when one was published before it (read back through C-006, the
-            latest forecast whose training cutoff is before the day), else the median of the same weekday over
+            forecast with the latest training cutoff before the day, whatever order they are read in), else the median of the same weekday over
             the previous SAME_WEEKDAYS weeks (trading days only, at least MIN_SAME_WEEKDAYS of them);
   residual  actual - expected;
   robust z  0.6745 x (residual - median) / MAD, the median and MAD of the branch's residuals over the previous
@@ -20,7 +20,7 @@ snapshot's end, for Saudi branches only. A calendar that cannot be built is a wa
 forecast's calendar features are a separate switch and stay off.
 Consecutive flagged days in the same direction are one event, so one signal: its period is the run of days, observed
 and expected are their totals. Only events ending in the last LOOKBACK_DAYS of the snapshot are reported.
-Signals only: the `alerts` result shape is not in the .NET contract yet, so nothing is published from here.
+Signals only: the alerts engine (engines/alerts) turns them into published alerts (C-040).
 """
 
 from __future__ import annotations
@@ -35,9 +35,11 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from contracts import failures
 from contracts.common import Period, Scope
 from contracts.signals import Signal
 from data import calendar as cal
+from data.occasions import calendar_for
 from engines.base import Engine, EngineOutput, RunContext
 from engines.forecast.calendar_features import EID_GROUPS
 from engines.forecast.closures import branch_meta
@@ -47,6 +49,7 @@ SAME_WEEKDAYS = 8
 MIN_SAME_WEEKDAYS = 4
 SCALE_DAYS = 56
 MIN_HISTORY_DAYS = 28
+MIN_DAILY_ORDERS = 10  # a branch below this many orders on a median trading day is too small for a sales alert (P2-1)
 Z_FLAG = 3.5
 Z_HIGH = 5.0
 LOOKBACK_DAYS = 91
@@ -54,13 +57,30 @@ FORECAST_HORIZON_DAYS = 28  # a forecast issued this long before the scored days
 MAD_TO_SIGMA = 0.6745
 
 
+NEVER = pd.Timestamp.min.tz_localize("UTC")
+
+
+def _issued(created_at: Any) -> pd.Timestamp:
+    """run.created_at as a UTC instant (a naive time is UTC); missing or unreadable sorts first."""
+    try:
+        t = pd.Timestamp(created_at)
+    except (TypeError, ValueError):
+        return NEVER
+    if pd.isna(t):
+        return NEVER
+    return t.tz_localize("UTC") if t.tzinfo is None else t.tz_convert("UTC")
+
+
 def served_forecasts(published: Iterable[Mapping[str, Any]]) -> dict[tuple[str, pd.Timestamp], float]:
-    """(branch, day) -> the point of the latest published net_sales forecast made before that day (its training
-    cutoff is earlier). Results are read oldest first, so a later forecast replaces an earlier one."""
-    out: dict[tuple[str, pd.Timestamp], float] = {}
+    """(branch, day) -> the point of the published net_sales forecast with the latest training cutoff before that
+    day. Chosen by cutoff, never by the order .NET returns the results in (C-006 promises no order); two results with
+    the same cutoff (a rerun) are decided by the later run.created_at, then run_id, so the choice is deterministic."""
+    best: dict[tuple[str, pd.Timestamp], tuple[tuple[pd.Timestamp, pd.Timestamp, str], float]] = {}
     for res in published:
         if res.get("target", "net_sales") != "net_sales":
             continue
+        run = res.get("run") or {}
+        issued, run_id = _issued(run.get("created_at")), str(run.get("run_id") or "")
         cutoffs = {
             str(b["branch_id"]): pd.Timestamp(b["training_cutoff"])
             for b in res.get("branches", [])
@@ -68,9 +88,12 @@ def served_forecasts(published: Iterable[Mapping[str, Any]]) -> dict[tuple[str, 
         }
         for p in res.get("points", []):
             branch, day, point = str(p.get("branch_id")), pd.Timestamp(p.get("date")), p.get("point")
-            if point is not None and branch in cutoffs and day > cutoffs[branch]:
-                out[(branch, day)] = float(point)
-    return out
+            if point is None or branch not in cutoffs or day <= cutoffs[branch]:
+                continue
+            rank = (cutoffs[branch], issued, run_id)
+            if (branch, day) not in best or rank > best[(branch, day)][0]:
+                best[(branch, day)] = (rank, float(point))
+    return {k: v for k, (_, v) in best.items()}
 
 
 # the eve (0) and days 1 to 7: the forecast's Eid groups, from one definition
@@ -87,7 +110,7 @@ def calendar_info(
     Saudi Arabia and Hijri countries; Saudi moon-sighting overrides apply to Saudi branches only."""
     if country not in HIJRI:  # Saudi Arabia is one of them
         return set(), set()
-    c = cal.build_calendar(start, end, country, as_of=as_of, overrides=cal.OVERRIDES if country == "SA" else None)
+    c = calendar_for(start, end, country, as_of)
     skip = pd.Series(False, index=c.index)
     if country == "SA":
         skip |= c["founding_day"].astype(bool) | c["national_day"].astype(bool)
@@ -96,6 +119,24 @@ def calendar_info(
     skip |= (c["ramadan_day"] == 1).fillna(False).astype(bool)
     ramadan = c["ramadan_day"].notna()
     return set(c.index[skip.to_numpy()]), set(c.index[ramadan.to_numpy()])
+
+
+def country_calendar(
+    cache: dict[str | None, tuple[set[pd.Timestamp], set[pd.Timestamp]]],
+    warnings: list[str],
+    who: str,
+    span: tuple[date, date],
+    country: str | None,
+) -> tuple[set[pd.Timestamp], set[pd.Timestamp]]:
+    """calendar_info over `span` (as known at its end), once per country per run; a broken calendar table is a
+    warning and an empty calendar, never a stopped engine."""
+    if country not in cache:
+        try:
+            cache[country] = calendar_info(span[0], span[1], country, span[1])
+        except Exception as exc:  # noqa: BLE001
+            warnings.append(f"{who}: no calendar for {country} ({type(exc).__name__})")
+            cache[country] = (set(), set())
+    return cache[country]
 
 
 def with_holidays(days: set[pd.Timestamp], holidays: Iterable[date]) -> set[pd.Timestamp]:
@@ -170,6 +211,15 @@ def score_branch(
     )
 
 
+def low_volume(daily: pd.DataFrame) -> bool:
+    """True when the branch's median trading day has fewer than MIN_DAILY_ORDERS orders: a day of 3 orders against 5 is
+    noise, not news, so the branch gets no sales signal (the alerts say `insufficient_data`, never "all clear")."""
+    if "orders" not in daily:
+        return False  # no order counts to judge by: the other gates apply
+    trading = daily[~daily["is_missing_day"].fillna(True).astype(bool)]
+    return bool(len(trading)) and float(trading["orders"].median()) < MIN_DAILY_ORDERS
+
+
 def events(scored: pd.DataFrame, since: pd.Timestamp) -> list[pd.DataFrame]:
     """Runs of consecutive flagged days with the same direction, ending on or after `since`."""
     flag = scored[(scored["z"].abs() >= Z_FLAG) & scored["final"]]
@@ -182,11 +232,11 @@ def events(scored: pd.DataFrame, since: pd.Timestamp) -> list[pd.DataFrame]:
 
 class AnomalyEngine(Engine):
     name = "anomaly"
-    version = "0.1.0"
-    depends_on = ("metrics",)
-    optional_deps = ("forecast",)
+    version = "0.1.1"  # 0.1.1: the served forecast is chosen by training cutoff, not by read order
+    depends_on = ()  # C-055: no engine reads the metrics output (every engine reads the shared marts), so a failed
+    # metrics run must not skip it; `metrics` stays an ordering dependency
+    optional_deps = ("metrics", "forecast")
     requires = ("sales",)
-    result_kind = "alerts"
 
     def run(self, ctx: RunContext) -> EngineOutput:
         if not ENABLED:
@@ -226,9 +276,15 @@ class AnomalyEngine(Engine):
                 try:
                     by_country[country] = calendar_info(first, as_of, country, as_of)
                 except Exception as exc:  # noqa: BLE001 (a broken calendar table must not stop the alerts)
-                    warnings.append(f"anomaly: no calendar for {country} ({type(exc).__name__}: {exc}); calendar "
+                    text = failures.describe("CALENDAR_UNAVAILABLE", exc, f"country={country}")
+                    warnings.append(f"anomaly: no calendar for {country} ({text}); calendar "
                                     "days are scored like other days")  # fmt: skip
                     by_country[country] = (set(), set())
+            if low_volume(g):
+                warnings.append(
+                    f"anomaly: {branch} has under {MIN_DAILY_ORDERS} orders on a median day; no sales signal"
+                )
+                continue
             skip, ramadan = by_country[country]
             calendar = with_holidays(skip, meta.holidays if meta is not None else ())
             scored = score_branch(g, closed, served.get(branch, {}), calendar=calendar, ramadan=ramadan)

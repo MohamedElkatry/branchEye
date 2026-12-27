@@ -1,0 +1,10 @@
+# 2026-12-23 14:07 +0200 Phase 1 code (branch feat/assistant-agents): python docs/review/evidence/assistant-phase-1/probe_after.py
+G1 limits at 0 s / 40 s / 44 s: 43.0 / 3.0 / None (None = start nothing)
+G2 branches in points=['3'] points=7 issued_at=2026-12-21T02:00:00+00:00 rows_removed=60 status=ok
+G3 shaped bytes=655 (cap 12,000)
+G4a unreachable -> ok=False code=tool_unavailable attempts=2
+G4b 500 -> the LLM reads: {"ok": false, "status": "error", "error": {"code": "upstream_error", "message": "the data service returned an error"}}
+G5 horizon_days=28 -> ok=False code=invalid_arguments
+G10 page line: page: {"screen":"branch_dashboard","period":"this_month"}
+G8 see tests/test_runtime_context.py and scripts/check_llm_context.py (needs a running model)
+{"done": true}

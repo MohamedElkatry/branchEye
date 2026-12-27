@@ -88,3 +88,14 @@ def test_signal_store_and_insight_builder_join_related_signals():
     insights = build_insights(store.query("t"))
     assert len(insights) == 1
     assert insights[0].params["suggested_cut"] == 12 and insights[0].scope.branch_id == "8"
+
+
+def test_running_one_engine_also_runs_its_optional_inputs() -> None:
+    """P2-6: `only=["alerts"]` also runs the engines alerts reads, not just its hard dependencies."""
+    orch = Orchestrator(all_engines())
+    alone = orch.plan(only=["alerts"])
+    for dep in ("anomaly", "product_performance", "forecast", "metrics"):
+        assert dep in alone and alone.index(dep) < alone.index("alerts")
+    assert "weekly_summary" not in alone and "strategic_assessment" not in alone  # only inputs, never consumers
+    assert orch.plan(only=["metrics"]) == ["metrics"]
+    assert set(orch.plan(only=["weekly_summary"])) >= {"alerts", "forecast_screen", "menu_engineering"}

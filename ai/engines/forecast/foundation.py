@@ -32,6 +32,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from contracts import failures
 from engines.forecast.baselines import InsufficientHistory, ModelError, finish
 from engines.forecast.closures import BranchMeta
 from engines.forecast.data_checks import MIN_DAYS_FOR_MODELS
@@ -154,7 +155,8 @@ def unavailable_reason() -> str | None:
     except ImportError:
         return "the foundation extra is not installed"
     except Exception as exc:  # noqa: BLE001 (a broken install: reported in the run's warnings, never hidden)
-        return f"the foundation extra is installed but cannot be imported ({type(exc).__name__}: {exc})"
+        text = failures.describe("FOUNDATION_FAILED", exc)
+        return f"the foundation extra is installed but cannot be imported ({text})"
     return None
 
 
@@ -201,7 +203,7 @@ class FoundationForecasts:
             try:
                 self._predictor = LOADERS[self.name]()
             except Exception as exc:  # weights missing or corrupt, torch errors: the candidate fails, the run goes on
-                raise self._fail(f"could not be loaded: {type(exc).__name__}: {exc}") from exc
+                raise self._fail(f"could not be loaded: {failures.describe('FOUNDATION_FAILED', exc)}") from exc
             self.cache[self.name] = self._predictor
         return self._predictor
 
@@ -244,7 +246,7 @@ class FoundationForecasts:
         try:
             return predict(contexts, self.horizon)
         except Exception as exc:  # a failing forecast call is a failed candidate, never a failed run
-            raise self._fail(f"failed to forecast: {type(exc).__name__}: {exc}") from exc
+            raise self._fail(f"failed to forecast: {failures.describe('FOUNDATION_FAILED', exc)}") from exc
 
     def points(self, branch_id: str, origin: pd.Timestamp) -> np.ndarray:
         origin = pd.Timestamp(origin)

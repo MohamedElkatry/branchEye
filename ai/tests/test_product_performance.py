@@ -10,6 +10,7 @@ import pytest
 from contracts.data import Capabilities
 from data.quality import run_quality
 from data.snapshot import Snapshot
+from engines.anomaly import engine as anomaly_engine
 from engines.base import RunContext
 from engines.product_performance import engine as pp
 from mock_dotnet import multi_pos
@@ -71,6 +72,35 @@ def test_a_planted_decline_is_the_only_one_found() -> None:
     assert d.metric == "qty" and d.observed < d.expected and d.details["pct_change"] <= -pp.DECLINE_PCT
     assert (d.period.end - d.period.start).days == pp.WINDOW_DAYS - 1
     assert "menu_class" in d.details
+    assert d.details["ramadan_shift"] is None  # late summer: no Ramadan in either window
+    assert d.details["net_sales_now"] > 0 and d.details["qty_before"] >= pp.MIN_PRIOR_QTY
+
+
+def test_a_decline_out_of_ramadan_is_flagged_with_its_direction(monkeypatch) -> None:
+    # 60 days from 1 Mar 2024 (Saudi Ramadan 1445: 11 Mar - 9 Apr): earlier window 5 Mar - 1 Apr holds 22 Ramadan
+    # days, the last one (2 - 29 Apr) 8
+    monkeypatch.setitem(globals(), "DAYS", 60)
+    out = _run(_snapshot(decline=("fdx:RUH-01", "fdx:P2", 0.4)))
+    (d,) = [s for s in out.signals if s.type == "product_decline" and s.scope.product_id == "fdx:P2"]
+    assert d.details["ramadan_shift"] == "out_of"
+
+
+def test_a_decline_into_ramadan_is_flagged_with_its_direction(monkeypatch) -> None:
+    snap = _snapshot(decline=("fdx:RUH-01", "fdx:P2", 0.4))
+    end = pd.to_datetime(snap.tables["sales-lines"]["business_date"]).max()
+    fasting = set(pd.date_range(end - pd.Timedelta(days=20), end))  # a calendar whose Ramadan is the last 3 weeks
+    monkeypatch.setattr(anomaly_engine, "calendar_info", lambda *_a, **_k: (set(), fasting))
+    (d,) = [s for s in _run(snap).signals if s.type == "product_decline" and s.scope.product_id == "fdx:P2"]
+    assert d.details["ramadan_shift"] == "into"
+
+
+def test_a_broken_calendar_is_a_warning_not_a_failure(monkeypatch) -> None:
+    def boom(*_a, **_k):
+        raise ValueError("bad table")
+
+    monkeypatch.setattr(anomaly_engine, "calendar_info", boom)
+    out = _run(_snapshot(decline=("fdx:RUH-01", "fdx:P2", 0.4)))
+    assert out.status == "completed" and any("no calendar" in w for w in out.warnings)
 
 
 def test_no_decline_without_one() -> None:

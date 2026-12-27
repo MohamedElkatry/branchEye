@@ -1,0 +1,3 @@
+# 2026-12-23 13:04 +0200 commit b14d8d3: fixed prompt per LLM round = system prompt + the 14 tool schemas as sent (characters; no model)
+G8 en: system prompt 932 chars + tool schemas 9280 chars = 10212 chars
+G8 ar: system prompt 802 chars + tool schemas 9280 chars = 10082 chars

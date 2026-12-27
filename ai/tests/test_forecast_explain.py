@@ -27,7 +27,10 @@ def test_off_by_default() -> None:
     assert ex.enabled({}) is False and ex.enabled({"BE_FORECAST_EXPLAIN": "1"}) is True
 
 
-def test_driver_effect_is_learned_from_the_branchs_own_past_events() -> None:
+def test_driver_effect_is_learned_from_the_branchs_own_past_events(monkeypatch) -> None:
+    from engines.forecast import calendar_features as cfm
+
+    monkeypatch.setattr(cfm, "CALENDAR", True)  # pre-launch 3 (B): drivers read the calendar only behind the gate
     hol = ["2023-05-29", "2023-07-04", "2023-09-04"]
     meta = BranchMeta(country="US", holidays=tuple(pd.Timestamp(h).date() for h in [*hol, "2024-05-27"]))
     d = ex.driver(_usable(hol), meta, "holiday", cutoff=pd.Timestamp("2024-03-31"))
@@ -85,5 +88,5 @@ def test_applied_only_when_the_served_model_takes_calendar_inputs(monkeypatch) -
     assert ex.applies_calendar("seasonal_naive") is False
     assert ex.applies_calendar("auto_ets") is True
     assert ex.applies_calendar("pooled_lightgbm") is True
-    monkeypatch.setattr(cfm, "CALENDAR", False)
-    assert ex.applies_calendar("auto_ets") is False and ex.applies_calendar("pooled_lightgbm") is True
+    monkeypatch.setattr(cfm, "CALENDAR", False)  # pre-launch 3 (B): the pooled model no longer bypasses the flag
+    assert ex.applies_calendar("auto_ets") is False and ex.applies_calendar("pooled_lightgbm") is False

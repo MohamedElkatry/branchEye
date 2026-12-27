@@ -275,8 +275,18 @@ and the assistant, service token for internal use).
 | `metrics` | Metrics engine | **Not shown on dashboards.** Engine working numbers only (baselines, deltas, mixes). Official KPIs come from you (§3.5). Open question: remove it, or rename to `engine-features` (`METRIC_OWNERSHIP.md` §7). |
 | `forecasts` | Forecast engine | Forecast screen, labour and inventory screens (one result per `target`, C-002) |
 | `forecast-accuracy` | Forecast engine (C-005) | Forecast screen: accuracy to date, drift alerts |
-| `alerts` | Anomaly engine | Alerts list |
-| `root-causes` | Root cause engine | "Why" panels |
+| `forecast-screen` | Forecast screen engine (`ForecastScreenResult`, C-041) | Forecast screen: cards, 14-day table, Planning Notes, error card |
+| `alerts` | Alerts engine (`AlertsResult`, C-040) | Overview, Alerts list, Alert details, notification bell |
+| `root-causes` | Root cause engine (`RootCausesResult`, C-042) | Alert details: AI Root-Cause Analysis (hypotheses with evidence) |
+| `action-plans` | Action plan engine (`ActionPlansResult`, C-043) | Alert details: Recommended Action Plan (drafts with checks) |
+| `menu-engineering` | Menu engineering engine (`MenuEngineeringResult`, C-044) | Menu Engineering: KPI cards, matrix, item table |
+| `weekly-summaries` | Weekly summary engine (`WeeklySummaryResult`, C-045) | Weekly digest per branch and tenant (email, push, Overview) |
+| `occasion-plans` | Occasion plan engine (C-046) | Ramadan, Eid and Saudi occasion planning notes per branch |
+| `peak-hours` | Peak hours engine (C-047) | Peak Hours: KPIs, heatmap, hourly bars, branch comparison, staffing suggestion |
+| `supplier-prices` | Supplier price engine (C-048) | Suppliers & Prices: same item across suppliers and over time |
+| `reconciliation` | Reconciliation engine (C-049, needs `erp-daily-sales`) | Reconciliation: POS vs ERP per day with probable causes |
+| `price-elasticity` | Price elasticity engine (C-050) | Insights Expected Impact, Menu Engineering price suggestions |
+| `strategic-assessments` | Strategic assessment engine (C-051) | AI Strategic Assessment per branch |
 | `products` | Product performance | Menu / product matrix |
 | `inventory` | Inventory engine | Stock, reorder suggestions |
 | `waste` | Inventory / anomaly | Waste screen |
@@ -290,7 +300,9 @@ Keep it: it is how any number on a screen is traced back to the data and code th
 Storage rules:
 - **Store the latest completed run per `kind` per tenant as "current"**, and keep older runs for history/audit.
 - Insights and signals have **deterministic ids** (`insight_id`, `signal_id`): re-running on new data produces the
-  same id for the same finding. **Upsert by id**; do not create duplicates.
+  same id for the same finding. **Upsert by (`tenant_id`, id)**; do not create duplicates. The tenant is part of
+  both ids, and every insight carries its `tenant_id`; the `insights` document is `InsightsResult`
+  (`{"run": EngineRun, "items": [...]}`, C-023).
 - Insight text is not stored. An insight has a `title_key` (an i18n key) and `params` (numbers). The frontend renders
   Arabic or English from the key, so numbers are never re-typed by hand or by the LLM.
   - **Ids in params are shown as names:** `branch_id` and `product_id` in `params` are ids; the screen shows the
@@ -377,8 +389,10 @@ Request you send to `POST /internal/chat` (`ChatRequest` in `DATA_CONTRACTS.md`)
 
 - Store conversations on your side (per tenant) and send the last 10 messages as `history`.
 - `user.tenant_id` comes from the JWT. Tool calls then carry the user's JWT **and** `X-Tenant-Id`.
-- v1 returns a single JSON `ChatResponse`. **Streaming (SSE) comes in Phase 4b**: plan your gateway so it can relay
-  a `text/event-stream` from us to the frontend later.
+- v1 returns a single JSON `ChatResponse`. **Streaming (proposed, C-036)**: `POST /internal/chat/stream` takes the same
+  request and sends `progress` events, then one `answer` event with the same JSON. Relay it as it is, unbuffered.
+- Drafts: we call `POST /purchase-requests/drafts` at most once per message, only when that message asks for it, with an
+  `Idempotency-Key` header (C-033, proposed). Return the same draft for the same key, and always a `draft_id`.
 - Timeout: allow up to 60 s per chat turn.
 
 ---
@@ -386,27 +400,59 @@ Request you send to `POST /internal/chat` (`ChatRequest` in `DATA_CONTRACTS.md`)
 ## 7. Part E — scheduler (priority 5)
 
 Once per tenant, after that tenant's nightly sync (or at a fixed local time, e.g. 02:00 in the tenant's
-timezone), call:
+timezone), **start a run, then poll it** (asynchronous since C-024: a large tenant's run takes far longer than an
+HTTP request should stay open; 192 branches took over 90 minutes on the reference machine):
 
 ```http
 POST {AI}/internal/runs
 X-Internal-Key: <key>
 Content-Type: application/json
 
-{"tenant_id": "demo-multi-pos", "service_token": "<short-lived token for this tenant>",
+{"tenant_id": "demo-multi-pos", "service_token": "<token for this tenant, valid for the whole run>",
  "engines": null, "publish": true}
 ```
 
-`engines: null` runs everything the tenant has data for. The response contains `tenant_id`, `run_id`,
-`snapshot_id`, engine `status` (completed / skipped / failed), `outcome` (completed / partial / failed, see
-`CONTRACTS_CHANGELOG.md` C-001), `quality_errors`, `quality_warnings` and `quality_checks`. Errors: `400` invalid
-tenant id, `409` a run for this tenant is already in progress or .NET returned another tenant's data, `502` .NET
-refused the token, and, **pending your confirmation (C-001 part 3)**, `503` the AI deployment is missing packages
-(retry later and alert us; nothing was fetched). Please:
-- log the response and **alert us if `outcome` is not `completed`** (an engine failed, or the quality gate blocked the run);
+`engines: null` runs everything the tenant has data for. The answer comes at once:
+
+```http
+HTTP/1.1 202 Accepted
+Location: /internal/runs/run_3f2a9c1e5b7d?tenant_id=demo-multi-pos
+
+{"run_id": "run_3f2a9c1e5b7d", "tenant_id": "demo-multi-pos", "status": "queued", "runs_ahead": 0,
+ "status_url": "/internal/runs/run_3f2a9c1e5b7d?tenant_id=demo-multi-pos", "accepted_at": "...", ...}
+```
+
+Errors answered at once (nothing was fetched): `400` invalid tenant id or unknown engine, `409` a run for this
+tenant is already queued or running, `429` this container already has 50 runs waiting (`Retry-After: 600`; send the
+run later or to another container, C-026), and, **pending your confirmation (C-001 part 3)**, `503` the AI deployment is
+missing packages (retry later and alert us).
+
+Then poll `GET {AI}/internal/runs/{run_id}?tenant_id=<tenant>` (same `X-Internal-Key`), e.g. every 30 seconds:
+
+| `status` | Meaning | What to do |
+|---|---|---|
+| `queued` | waiting for the run before it (one run at a time per AI container) | keep polling |
+| `running` | fetching the snapshot, running the engines, publishing the results | keep polling |
+| `finished` | done: `result` holds the run report: `tenant_id`, `run_id`, `snapshot_id`, engine `status` (completed / skipped / failed), `outcome` (completed / partial / failed / no_forecast, `CONTRACTS_CHANGELOG.md` C-001, C-025), `quality_errors`, `quality_warnings`, `quality_checks`, `warnings` | read the report |
+| `failed` | the run could not complete: `error` = `{code, http_status, detail}`: `dotnet_error` (502: you refused the token or failed to answer), `tenant_mismatch` (409: your data named another tenant), `internal_error` (500: see our log for the run id) | alert us; retry the next night, or once now for `dotnet_error` |
+
+`404` means the container does not know the run: it was restarted (runs live in its memory) or the run is long
+forgotten (the last 500 ended runs are kept). Start the run again. A `404` also answers a `run_id` of another
+tenant. The `run_id` is the one in every result the run publishes (`run.run_id`).
+
+Please:
+- log the final state and **alert us if `outcome` is not `completed`** (an engine failed, the quality gate blocked
+  the run, or a tenant with sales got no forecast: `no_forecast`) **or the run `failed`**;
 - show `quality_warnings` to tenant admins (e.g. "SUP03 lead time differs from the supplier master");
-- allow up to 10 minutes per run; run tenants one after another at first (one run per tenant at a time is
-  enforced on our side). With many tenants this moves to a job queue.
+- read a failure in `warnings`, `quality_errors` or a branch's `reasons` by its code (`DATA_CHECK_FAILED: ValueError`,
+  C-029): the exception's message and traceback are in our log only, under the run id. Show these texts to
+  operators or tenant admins, never in a chat answer;
+- give the run time: poll for up to **3 hours** before treating it as lost (192 branches took over 90 minutes),
+  and issue a `service_token` that stays valid for that long (the run reads your data at its start and publishes
+  results as each engine finishes);
+- one AI container runs **one run at a time** (C-026: a forecast run already uses every core); other tenants' runs
+  queue behind it, at most 50 waiting (`BE_MAX_QUEUED_RUNS`). With many tenants, add containers and send each tenant
+  to one of them, or move to a job queue. Run the image as built: one process per container (`--workers 1`).
 
 ---
 
@@ -417,7 +463,8 @@ refused the token, and, **pending your confirmation (C-001 part 3)**, `503` the 
 - Errors: standard HTTP status codes plus `{"detail": "..."}`.
 - Health: `GET /health` on your side and `GET /internal/health` on ours. Ours answers `200 {"status": "ok"}` when ready
   and `503 {"status": "not_ready", "missing": {...}, "errors": {...}}` when an engine's packages are missing or cannot
-  load (C-001): treat 503 as unhealthy.
+  load (C-001), or the moon-sighting overrides file is missing or invalid (`errors.calendar_overrides`, C-028):
+  treat 503 as unhealthy.
 
 ---
 

@@ -6,7 +6,12 @@ definitions can never drift from the endpoints.
 
 from __future__ import annotations
 
+from contracts.results import TARGETS
 from contracts.tools import ToolSpec
+
+# The forecast engine's horizon (engines/forecast/backtest.py HORIZON_DAYS). Not imported, so the agent does not load
+# the forecast stack; tests/test_forecast_tool_contract.py fails if the two ever differ.
+FORECAST_HORIZON_DAYS = 14
 
 # Formats are enforced by the Tool Gateway (agent/tool_gateway.py), whatever the LLM provider supports.
 PERIOD = {
@@ -86,16 +91,18 @@ TOOLS: list[ToolSpec] = [
         name="get_forecast",
         endpoint="/ai/results/forecasts",
         permission="forecast.read",
-        description="Daily forecast (14 days) of net sales (default), orders or average order value, with intervals "
-        "where validated and the model's backtest error.",
+        description=f"Daily forecast for up to {FORECAST_HORIZON_DAYS} days of net sales (default), orders or average "
+        "order value (aov), from the latest published run, with intervals only where validated and the served "
+        "model's backtest error. An internal estimate, not an official KPI: always show its validation_label. "
+        "There is no weekly total: never add days together.",
         input_schema={
             "type": "object",
             "properties": {
                 "branch_id": BRANCH,
-                "horizon_days": {"type": "integer", "minimum": 1, "maximum": 28},
+                "horizon_days": {"type": "integer", "minimum": 1, "maximum": FORECAST_HORIZON_DAYS},
                 # C-002: one forecast result per target; always sent (C-006 filter), so another target is never
                 # read as net sales
-                "target": {"enum": ["net_sales", "orders", "aov"], "default": "net_sales"},
+                "target": {"enum": list(TARGETS), "default": "net_sales"},
             },
         },
     ),
@@ -174,6 +181,28 @@ TOOLS: list[ToolSpec] = [
             "type": "object",
             "properties": {"branch_id": BRANCH, "period": PERIOD},
             "required": ["branch_id", "period"],
+        },
+    ),
+    ToolSpec(
+        name="get_calendar_context",
+        endpoint="local:calendar_context",  # answered inside the AI service (agent/calendar_tool.py), not by .NET
+        permission="analytics.read",
+        # the forecast service's own description (data/calendar_context.py TOOL_SCHEMA). It takes branch_ids, which
+        # the adapter fills from the trusted scope
+        description=(
+            "Official calendar context for the user's branches: business dates, Hijri dates, weekends, declared "
+            "opening/closure, holidays, Ramadan and Eid (expected or confirmed), as known now. "
+            "Use it for any question about dates or upcoming events. Never work out a date yourself."
+        ),
+        input_schema={
+            "type": "object",
+            "properties": {
+                "branch_id": BRANCH,
+                "start_date": DATE,
+                "end_date": {**DATE, "description": "YYYY-MM-DD, at most 92 days after start_date"},
+                "include_days": {"type": "boolean", "default": True, "description": "false: events and coverage only"},
+            },
+            "required": ["start_date", "end_date"],
         },
     ),
     ToolSpec(

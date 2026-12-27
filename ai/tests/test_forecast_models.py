@@ -16,6 +16,7 @@ from engines.forecast.candidates import MAX_FILLED_SHARE, regular_series
 from engines.forecast.closures import BranchMeta
 from engines.forecast.engine import ForecastEngine
 from engines.forecast.models import BASELINES, CANDIDATES, EXPERIMENTAL, SERVED_MODEL, STATISTICAL, ForecastModel
+from tests.synthetic_coffee_chain import needs_real_demo_data
 
 CUT = pd.Timestamp("2023-06-30")
 H = HORIZON_DAYS
@@ -201,6 +202,7 @@ def test_engine_scores_every_model_on_every_branch(full_run):
         assert b.selection is not None and b.model == b.selection.served
 
 
+@needs_real_demo_data  # exact facts of the real demo file
 def test_engine_f2_does_not_change_the_f1_baseline_scores(full_run):
     """Adding models must not move any existing score (same folds, same data)."""
     res = ForecastResult.model_validate(full_run.result)

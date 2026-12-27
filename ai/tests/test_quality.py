@@ -1,6 +1,7 @@
 import pandas as pd
 
 from data.quality import run_quality
+from tests.synthetic_coffee_chain import needs_real_demo_data
 
 
 def test_quality_passes_on_dataset(snapshot):
@@ -22,6 +23,7 @@ def test_missing_day_is_a_warning_not_zero():
 
 
 # ---------------------------------------------------------------- business rules
+@needs_real_demo_data  # exact facts of the real demo file
 def test_business_checks_run_and_flag_the_bakery_lead_time(snapshot):
     checks = {c["check"]: c["status"] for c in snapshot.quality.checks}
     assert len(checks) >= 15
@@ -64,7 +66,8 @@ def test_a_crashing_check_blocks_the_run_and_is_named(snapshot, monkeypatch):
     monkeypatch.setattr(q, "check_sources", check_sources)
     report = q.run_quality(_tables(snapshot), snapshot.capabilities)
     assert not report.passed
-    assert any(e.startswith("check_sources ran: crashed: RuntimeError: bad data") for e in report.errors)
+    assert "check_sources ran: crashed: QUALITY_CHECK_FAILED: RuntimeError" in report.errors
+    assert not any("bad data" in e for e in report.errors)  # pre-launch 3 (A): the message stays in the log
 
 
 def test_source_checks_need_capabilities(snapshot, monkeypatch):

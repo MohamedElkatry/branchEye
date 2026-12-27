@@ -31,8 +31,12 @@ next day in Riyadh).
 
 Umm al-Qura dates count as known in advance but stay `expected`. A moon-sighting change (start of Ramadan, Shawwal or
 Dhu al-Hijjah) is a row in `data/calendars/sa_overrides.csv` (`event, hijri_year, month_start, announced_at,
-source`); it counts only from `announced_at`, so `build_calendar(..., as_of=day)` is what was known that day and an
-earlier view never changes. An unknown `event` is an error. `changed_dates(old, new)` lists the dates whose event
+source`), or, without a new image, in the config file the operator mounts (`BE_CALENDAR_OVERRIDES`, same columns, read
+after the bundled table; runbook `docs/runbooks/MOON_SIGHTING.md`). It counts only from `announced_at`, so
+`build_calendar(..., as_of=day)` is what was known that day and an earlier view never changes; the latest
+announcement of a month wins. Every row is checked (`python -m data.calendar check FILE`): an unknown event, a month
+start more than 2 days from Umm al-Qura, an announcement far from it or an empty source is refused, the run fails
+rather than use it, and `/internal/health` answers 503. `calendar_version` hashes the config file too. `changed_dates(old, new)` lists the dates whose event
 features moved, and `forecasts_to_rerun(changed, horizons)` the branches whose published horizon contains one;
 .NET triggers the re-run.
 
@@ -49,6 +53,27 @@ known country gets `<NA>` and a logged warning. It was `dow >= 5` (Sat-Sun) for 
 (Arafah is the al-Adha eve), `eid_1_3`, `eid_4_7`. Hijri events apply in SA, AE and EG only. A branch with no country
 and no declared holidays gets no features. `segment` labels each date eid / ramadan / holiday_week / normal for
 scoring. How each model uses them: `docs/FORECAST_ENGINE.md` (F2, Calendar). Off by default; `BE_FORECAST_CALENDAR=1` turns it on.
+
+## Policy: Eid and the last ten nights of Ramadan in the forecast (any year)
+
+Nothing here is tied to a year or a launch date: the days come from Umm al-Qura (`hijridate`, 1343-1500 AH) and the
+announced overrides, recomputed for every run.
+
+| Days | Adjusted (the number) | Flagged (C-027, on every forecast point) |
+|---|---|---|
+| Ramadan, its last ten nights (Ramadan 21 to its end) | only with `BE_FORECAST_CALENDAR=1` (off by default; the one gate for every model since 0.16.0, 26 Dec 2026: until 0.15.1 the pooled model took these inputs whatever the flag said): the pooled model takes `ramadan` and `last_10_nights` as inputs, the per-branch models (ETS, Theta, AutoARIMA) as day-class factors learned from the branch's own past Ramadan days (none with fewer than 3 such days); seasonal naive and the foundation models never; the hourly split uses the branch's own past Ramadan hours only | `calendar_events`: `ramadan`, `last_10_nights` |
+| Eid al-Fitr and Eid al-Adha: the eve (the last day of Ramadan; Arafah), days 1-7 | as above, with the inputs `eid_eve`, `eid_1_3`, `eid_4_7`; a closure on Eid is never guessed: only a closure .NET declares sets the point to 0 | `eid_al_fitr_eve`, `eid_al_fitr`, `eid_al_adha_eve`, `eid_al_adha` |
+| any of these | intervals: with `BE_FORECAST_CALENDAR=1` a Ramadan or Eid day gets its own interval width, from past days of that segment (pooled over weekdays), else the normal width; scoring and live accuracy report the `ramadan` and `eid` segments separately | `calendar_status`: `expected` (Umm al-Qura, nothing announced) or `confirmed` (the country's authority announced the month start; the last ten nights and the Eid al-Fitr eve only once 1 Shawwal is announced) |
+
+- Countries: Saudi Arabia (official: Umm al-Qura and Saudi announcements), and on the Umm al-Qura fallback the UAE,
+  Egypt, Kuwait, Qatar, Bahrain, Oman and Jordan. A Saudi announcement moves Saudi branches only. A branch with no
+  country gets no Hijri days, never a guess.
+- A flag says what the day is, whether or not the served model adjusted for it: .NET and the reader see that a
+  number falls on Eid or in the last ten nights, and whether that date is still `expected`.
+- When an announcement moves a date, `changed_dates` and `forecasts_to_rerun` list the published forecasts whose
+  horizon holds it; .NET re-runs them (runbook: `docs/runbooks/MOON_SIGHTING.md`).
+- `BE_FORECAST_CALENDAR` stays off until Mohamed decides (recommendation and evidence:
+  `docs/review/CALENDAR_DEFAULT.md`).
 
 ## Tables and versions
 

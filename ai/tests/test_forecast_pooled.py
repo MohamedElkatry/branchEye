@@ -156,6 +156,7 @@ def test_distance_features_point_in_time(tmp_path, monkeypatch: pytest.MonkeyPat
         "event,hijri_year,month_start,announced_at,source\nshawwal,1445,2024-04-11,2024-04-08T18:00:00,test\n"
     )
     monkeypatch.setattr(cal, "OVERRIDES", path)
+    monkeypatch.setattr(cf, "CALENDAR", True)  # pre-launch 3 (B): calendar inputs only behind the one gate
     pool, _ = _pool(options=pl.PooledOptions(distance=True))
     days = pd.date_range("2024-03-20", "2024-04-14")
     to_eid_before, *_ = pool._distance_columns(SA, days, date(2024, 4, 1))

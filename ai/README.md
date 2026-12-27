@@ -12,7 +12,7 @@
 | Phase 0: Contracts + Mock .NET server | ✅ شغّال |
 | Phase 1: Data client + Quality gate + Snapshot + **Metrics Engine** | ✅ شغّال ومتطابق مع `consistency_check.csv` (18 فرع-شهر) |
 | Connecting layer: Orchestrator + Signal Store + Insight Builder | ✅ شغّال (فيه rule مثال للـ bakery waste story) |
-| Agent: Tool Gateway + tool loop + tool catalog | ✅ الـ Gateway بيتحقق من كل argument (JSON schema) والـ tenant/branch من الـ session بس. Claude (`claude-sonnet-5-5`) متوصّل عبر `clients/anthropic_llm.py` ومتختبر بـ fake SDK. لسه: smoke test حي بـ API key (`python -m scripts.llm_smoke`) |
+| Assistant (chat) | ✅ الـ Gateway بيتحقق من كل argument والـ tenant/branch من الـ session بس، والأرقام بيكتبها الـ code من نتايج الـ tools (Mock Integration Ready على الأكتر). الموديل self-hosted على Ollama، وبيتغير بإعداد واحد (`python -m tools.models list`، `docs/LOCAL_MODELS.md`)؛ Claude اختياري ومقفول. لسه: قياس Qwen. |
 | باقي الـ Engines (forecast, anomaly, root cause, ...) | 🟡 Skeletons جاهزة وجوّه كل واحد خطة التنفيذ خطوة بخطوة |
 | Voice | ⏸️ مؤجل. النسخة الأولى text-only chat |
 
@@ -30,7 +30,7 @@ cp .env.example .env
 # 1) شغّل التجربة الكاملة من غير أي servers (Mock .NET جوّه نفس الـ process)
 python -m scripts.run_metrics
 
-# 2) الـ tests (حوالي 370؛ من غير ملفات Kaggle الـ 20 بتوع Rossmann بيتعمل لهم skip، زي الـ CI)
+# 2) الـ tests (من غير ملفات Kaggle بتوع Rossmann بيتعمل لهم skip، زي الـ CI؛ ومن غير ملفات coffee_chain الـ mock بيستخدم بديل synthetic في الكود: tests/synthetic_coffee_chain.py)
 pytest
 ruff check . && ruff format --check . && mypy      # نفس الـ CI
 
@@ -46,6 +46,8 @@ uvicorn app.main:app --port 8000 --reload             # AI service على http:/
 curl -X POST localhost:8000/internal/runs -H "X-Internal-Key: dev-internal-key" \
      -H "Content-Type: application/json" \
      -d '{"tenant_id": "demo-coffee-chain", "service_token": "dev-service-token", "engines": ["metrics"], "publish": true}'
+# بيرجع 202 فورًا ومعاه run_id و status_url (C-024)؛ الـ run بيتنفّذ في الخلفية، run واحد في الوقت
+curl "localhost:8000/internal/runs/<run_id>?tenant_id=demo-coffee-chain" -H "X-Internal-Key: dev-internal-key"
 curl localhost:8001/ai/results/metrics -H "Authorization: Bearer dev-service-token" | head -c 500
 ```
 

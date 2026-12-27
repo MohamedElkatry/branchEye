@@ -126,11 +126,11 @@ def config() -> dict[str, Any]:
             )
         },
         "calendar": calendar_features.config(),  # False when off (BE_FORECAST_CALENDAR=0)
-        # F14: always, because the pooled model takes calendar inputs whatever BE_FORECAST_CALENDAR says, so a new
-        # override row or table changes forecasts with the switch off too
+        # F14: always. With the switch off no model takes the calendar any more (pre-launch 3, B), but every point
+        # still carries calendar_events / calendar_status (C-027), which a new override row or table changes
         "calendar_tables": cal.calendar_version(),
-        # and the policy over them (which countries get Hijri events, whose announcements count): the pooled model
-        # uses it with the switch off too (independent review, 22 Dec 2026)
+        # and the policy over them (which countries get Hijri events, whose announcements count): the day flags
+        # follow it with the switch off too (independent review, 22 Dec 2026)
         "calendar_policy": {
             "hijri_countries": sorted(calendar_features.HIJRI_COUNTRIES),
             "announcements_for": sorted(calendar_context.OFFICIAL),

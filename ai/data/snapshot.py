@@ -16,7 +16,7 @@ import pandas as pd
 
 from clients.dotnet_client import DotNetClient
 from contracts.data import Capabilities
-from data.quality import QualityReport, run_quality
+from data.quality import SETTINGS, QualityReport, normalize_setting, run_quality
 
 # Which capability a dataset needs. Datasets the client lacks are simply not pulled.
 DATASET_CAPABILITY = {
@@ -33,6 +33,8 @@ DATASET_CAPABILITY = {
     "stock-counts": "inventory",
     "waste": "waste",
     "bom": "bom",
+    "erp-daily-sales": "erp_sales",  # C-049: fetched only when .NET declares it
+    "alert-thresholds": "alert_thresholds",  # C-040: fetched only when .NET declares it
 }
 
 DATE_COLUMNS = {
@@ -43,6 +45,7 @@ DATE_COLUMNS = {
     "stock-counts": ["count_date"],
     "waste": ["waste_date"],
     "item-prices": ["effective_from"],
+    "erp-daily-sales": ["business_date"],
 }
 
 
@@ -96,12 +99,19 @@ def build_snapshot(
         raise TenantMismatch(f"asked for tenant {expected_tenant!r} but .NET returned {caps.tenant_id!r}")
     wanted = datasets or list(DATASET_CAPABILITY)
     tables: dict[str, pd.DataFrame] = {}
+    unread: list[str] = []
     for name in wanted:
         if DATASET_CAPABILITY[name] not in caps.available:
             continue
-        df = client.fetch_df(name)
-        tables[name] = df
+        try:
+            df = client.fetch_df(name)
+            tables[name] = normalize_setting(name, df) if name in SETTINGS else df
+        except Exception as exc:
+            if name not in SETTINGS:
+                raise
+            unread.append(f"{name}: not read ({type(exc).__name__}); defaults apply")  # a setting never stops a run
     quality = run_quality(tables, caps)
+    quality.warnings += unread
     for name, cols in DATE_COLUMNS.items():
         if name in tables:
             for c in cols:
@@ -110,6 +120,31 @@ def build_snapshot(
     return Snapshot(
         snapshot_id=f"snap_{_fingerprint(tables, caps.tenant_id)}", capabilities=caps, tables=tables, quality=quality
     )
+
+
+BRANCH_FACT_FIELDS = ("name", "country", "jurisdiction", "city", "timezone")
+
+
+def branch_facts_for_meta(tables: dict[str, pd.DataFrame]) -> dict[str, dict[str, str | None]]:
+    """What the assistant's Context Builder needs per branch, written into snapshot.json at save time so a chat turn
+    never reads Parquet: the descriptive fields and the last business date with a sale (ISO date, or None)."""
+    branches = tables.get("branches")
+    if branches is None or "branch_id" not in branches:
+        return {}
+    last: dict[str, str] = {}
+    sales = tables.get("sales-lines")
+    if sales is not None and {"branch_id", "business_date"} <= set(sales.columns):
+        days = pd.to_datetime(sales["business_date"], errors="coerce", format="mixed")
+        for bid, day in days.groupby(sales["branch_id"].astype(str)).max().items():
+            if not pd.isna(day):
+                last[str(bid)] = day.date().isoformat()
+    out: dict[str, dict[str, str | None]] = {}
+    for row in branches.to_dict("records"):
+        bid = str(row.get("branch_id"))
+        entry: dict[str, str | None] = {k: row[k] if isinstance(row.get(k), str) else None for k in BRANCH_FACT_FIELDS}
+        entry["observed_until"] = last.get(bid)
+        out[bid] = entry
+    return out
 
 
 def save_snapshot(snap: Snapshot, cache_dir: str | Path, keep: int = 7) -> Path:
@@ -131,6 +166,7 @@ def save_snapshot(snap: Snapshot, cache_dir: str | Path, keep: int = 7) -> Path:
         "created_at": snap.created_at.isoformat(),
         "capabilities": snap.capabilities.model_dump(mode="json"),
         "quality": {"errors": snap.quality.errors, "warnings": snap.quality.warnings, "checks": snap.quality.checks},
+        "branch_facts": branch_facts_for_meta(snap.tables),
     }
     (path / "snapshot.json").write_text(json.dumps(meta, indent=1, default=str))
     old = sorted((d for d in root.iterdir() if d.is_dir() and d != path), key=lambda d: d.stat().st_mtime)

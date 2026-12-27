@@ -11,9 +11,10 @@ import json
 from datetime import datetime, timezone
 from typing import Any, Literal
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from contracts.common import Contract, Period, Scope
+from contracts.results import EngineRun
 
 Severity = Literal["info", "low", "medium", "high", "critical"]
 
@@ -62,7 +63,8 @@ def _digest(key: dict[str, Any]) -> str:
 class Insight(Contract):
     """What the Insight Builder produces from several related signals. Shown on the Insights screen."""
 
-    insight_id: str = ""  # derived from kind + title + scope + period when empty
+    insight_id: str = ""  # derived from tenant + kind + title + scope + period when empty
+    tenant_id: str  # in the id too: two tenants' identical findings never share an id (C-023)
     kind: Literal["opportunity", "risk", "observation"]
     title_key: str  # i18n key; the frontend/agent renders the text (ar / en)
     params: dict[str, Any] = {}  # numbers for the text, all computed by engines
@@ -76,9 +78,24 @@ class Insight(Contract):
         if not self.insight_id:
             self.insight_id = "ins_" + _digest(
                 {
+                    "tenant": self.tenant_id,
                     "kind": self.kind,
                     "title": self.title_key,
                     "scope": self.scope.model_dump(),
                     "period": [self.period.start.isoformat(), self.period.end.isoformat()],
                 }
             )
+
+
+class InsightsResult(Contract):
+    """POST /ai/results/insights (C-023): the run envelope, like every result, and the run's insights. Every insight
+    belongs to the run's tenant: a mixed document is refused before it is sent."""
+
+    run: EngineRun
+    items: list[Insight] = []
+
+    @model_validator(mode="after")
+    def _one_tenant(self) -> InsightsResult:
+        if other := sorted({i.tenant_id for i in self.items} - {self.run.tenant_id}):
+            raise ValueError(f"insights of another tenant in tenant {self.run.tenant_id}'s result ({len(other)})")
+        return self

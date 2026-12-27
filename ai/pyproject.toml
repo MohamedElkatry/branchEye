@@ -18,6 +18,7 @@ dependencies = [
   "pyarrow>=15",        # snapshots are stored as Parquet
   "jsonschema>=4.20",   # Tool Gateway validates every LLM tool argument
   "hijridate>=2.5",     # Umm al-Qura Hijri calendar for the Saudi calendar layer (MIT; forecast plan step 3)
+  "pyyaml>=6",          # config/models.yaml, the assistant's model profiles
 ]
 # The default LLM is self-hosted (clients/local_llm.py, httpx only). The paid Anthropic adapter is optional.
 
@@ -47,13 +48,13 @@ addopts = "-q"
 
 [tool.mypy]
 python_version = "3.11"
-files = ["app", "contracts", "clients", "data", "engines", "connect", "agent", "mock_dotnet", "eval", "scripts"]
+files = ["app", "contracts", "clients", "data", "engines", "connect", "agent", "mock_dotnet", "eval", "scripts", "tools"]
 ignore_missing_imports = true
 warn_unused_ignores = true
 
 # Strict now (Phase 0, D6). data and engines become strict in Phase 1, where that code changes anyway.
 [[tool.mypy.overrides]]
-module = ["app.*", "contracts.*", "clients.*", "agent.*"]
+module = ["app.*", "contracts.*", "clients.*", "agent.*", "tools.*"]
 # The flags of --strict, listed one by one: a per-module `strict = true` leaked into every module (mypy 2.4).
 disallow_any_generics = true
 disallow_subclassing_any = true
@@ -79,7 +80,7 @@ ignore = ["B008"]   # FastAPI Depends() in defaults is the intended pattern
 "engines/*/engine.py" = ["E501"]   # long docstring plans
 
 [tool.setuptools.packages.find]
-include = ["app*", "contracts*", "clients*", "data*", "engines*", "connect*", "agent*", "mock_dotnet*", "eval*", "scripts*"]
+include = ["app*", "contracts*", "clients*", "data*", "engines*", "connect*", "agent*", "mock_dotnet*", "eval*", "scripts*", "tools*"]
 
 [tool.setuptools.package-data]
 agent = ["prompts/*.md"]

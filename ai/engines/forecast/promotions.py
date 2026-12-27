@@ -27,6 +27,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import pandas as pd
 
+from contracts import failures
 from data.snapshot import Snapshot
 
 REQUIRED = ("promotion_id", "version", "business_date_from", "business_date_to", "status", "published_at")
@@ -92,7 +93,8 @@ def parse(rows: pd.DataFrame | None) -> tuple[list[Promotion], list[str]]:
                 )
             )
         except (ValueError, TypeError, KeyError) as exc:
-            warnings.append(f"promotion {r.get('promotion_id')} v{r.get('version')} ignored: {exc}")
+            text = failures.describe("INPUT_ROW_INVALID", exc, f"promotion_id={r.get('promotion_id')}")
+            warnings.append(f"promotion {r.get('promotion_id')} v{r.get('version')} ignored: {text}")
     first: dict[str, datetime] = {}
     for p in parsed:
         first[p["promotion_id"]] = min(first.get(p["promotion_id"], p["published_at"]), p["published_at"])

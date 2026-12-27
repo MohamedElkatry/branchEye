@@ -6,6 +6,8 @@ from __future__ import annotations
 
 from datetime import date
 
+from dataclasses import replace
+
 import pandas as pd
 import pytest
 
@@ -203,3 +205,25 @@ def test_calendar_days_are_left_out(country, day, skipped) -> None:
 def test_a_declared_public_holiday_is_left_out() -> None:
     days = anomaly.calendar_days(date(2024, 1, 1), date(2024, 1, 31), None, (date(2024, 1, 7),), date(2024, 1, 31))
     assert pd.Timestamp("2024-01-07") in days
+
+
+def test_a_tiny_branch_gets_no_sales_signal_and_the_alerts_say_unchecked() -> None:
+    """P2-1: under MIN_DAILY_ORDERS orders on a median day, a drop or spike is noise: no signal, never "all clear"."""
+    snap = _snapshot()
+    big = [s.scope.branch_id for s in _run(snap).signals]
+    lines = snap.tables["sales-lines"]
+    tiny = lines[lines["branch_id"] == "fdx:RUH-01"]
+    keep = tiny.groupby("business_date")["order_id"].transform(
+        lambda x: x.map({o: i for i, o in enumerate(x.unique())})
+    )
+    tables = {**snap.tables, "sales-lines": pd.concat([lines[lines["branch_id"] != "fdx:RUH-01"], tiny[keep < 3]])}
+    small = replace(snap, tables=tables, quality=run_quality(tables, snap.capabilities))
+    out = _run(small)
+    assert "fdx:RUH-01" not in [s.scope.branch_id for s in out.signals]
+    assert any("fdx:RUH-01" in w and "orders" in w for w in out.warnings)
+    assert big is not None
+    from engines.alerts import engine as al
+
+    ctx = RunContext(run_id="r", snapshot=small, outputs={"anomaly": out})
+    checks = al.AlertsEngine()._checks(ctx, al.Thresholds(pd.DataFrame()))
+    assert checks[("fdx:RUH-01", "sales_drop")] == "insufficient_data"

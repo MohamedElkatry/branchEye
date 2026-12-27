@@ -348,14 +348,15 @@ def _service_days(country: str, kind: str, start: date, end: date) -> set:
 
 
 @pytest.mark.parametrize("country", ["SA", "AE", "EG", "KW", "QA", "BH", "OM", "JO"])
-def test_the_forecast_calendar_inputs_follow_the_service(country):
+def test_the_forecast_calendar_inputs_follow_the_service(country, monkeypatch):
     """Mohamed's decision of 22 Dec 2026: the forecast takes Ramadan and Eid from the Calendar Context Service. The
     last five countries had none before (review finding F8)."""
     from engines.forecast import calendar_features as cf
     from engines.forecast.closures import BranchMeta
 
     start, end = date(2025, 1, 1), date(2027, 12, 31)
-    f = cf.features_for(BranchMeta(country=country), pd.Timestamp(start), pd.Timestamp(end), as_of=None, force=True)
+    monkeypatch.setattr(cf, "CALENDAR", True)  # the inputs themselves (pre-launch 3, B: no force= bypass any more)
+    f = cf.features_for(BranchMeta(country=country), pd.Timestamp(start), pd.Timestamp(end), as_of=None)
     ramadan = {d.date() for d in f.index[f["ramadan"] == 1]}
     assert ramadan == _service_days(country, "ramadan", start, end) and len(ramadan) > 80  # three Ramadans
     eid_first_days = {d.date() for d in f.index[(f["eid_1_3"] == 1) & (f["eid_1_3"].shift(1, fill_value=0) == 0)]}
@@ -363,10 +364,11 @@ def test_the_forecast_calendar_inputs_follow_the_service(country):
     assert eid_first_days == service_eids
 
 
-def test_a_country_outside_the_policy_gets_no_hijri_inputs():
+def test_a_country_outside_the_policy_gets_no_hijri_inputs(monkeypatch):
     from engines.forecast import calendar_features as cf
     from engines.forecast.closures import BranchMeta
 
-    f = cf.features_for(BranchMeta(country="US"), pd.Timestamp("2027-02-01"), pd.Timestamp("2027-03-31"), None, True)
+    monkeypatch.setattr(cf, "CALENDAR", True)  # the inputs themselves (pre-launch 3, B: no force= bypass any more)
+    f = cf.features_for(BranchMeta(country="US"), pd.Timestamp("2027-02-01"), pd.Timestamp("2027-03-31"), None)
     assert f is not None and f["ramadan"].sum() == 0 and f["eid_1_3"].sum() == 0
     assert cf.HIJRI_COUNTRIES == frozenset(cc.OFFICIAL) | cc.FALLBACK

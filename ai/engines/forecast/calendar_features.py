@@ -63,6 +63,7 @@ MIN_EVENT_DAYS = 3  # past days a dummy or a day class needs before it is used; 
 FACTOR_WEEKS = 8  # a past event day is compared with the same weekday's normal days in the 8 weeks before it
 FACTOR_MIN_BASE = 2  # ... at least 2 of them
 EID_GROUPS = {"eid_eve": range(0, 1), "eid_1_3": range(1, 4), "eid_4_7": range(4, 8)}
+LAST_EID_DAY = 7  # C-027 flags Eid days 1-7, the days the models' Eid groups cover
 EVENT_COLUMNS = (
     "holiday", "pre_holiday", "post_holiday", "payday", "ramadan", "last_10_nights", *EID_GROUPS,
 )  # fmt: skip
@@ -80,14 +81,13 @@ def saudi_overrides(country: str | None, as_of: date | None) -> dict[tuple[int, 
     return {k: a.month_start for k, a in cc.known_overrides(moment).items()}
 
 
-def features_for(
-    meta: BranchMeta, start: pd.Timestamp, end: pd.Timestamp, as_of: date | None, force: bool = False
-) -> pd.DataFrame | None:
+def features_for(meta: BranchMeta, start: pd.Timestamp, end: pd.Timestamp, as_of: date | None) -> pd.DataFrame | None:
     """EVENT_COLUMNS (int 0/1) for start..end as known on as_of (None: everything known), or None when the calendar
-    is off or nothing is known about the branch's calendar. force: whatever BE_FORECAST_CALENDAR says (the pooled
-    model of step 7 takes the calendar as inputs while the per-branch models stay without it)."""
+    is off or nothing is known about the branch's calendar. BE_FORECAST_CALENDAR is the one gate for every model's
+    calendar inputs, the pooled model's included (pre-launch 3, B: until 0.15.1 the pooled model bypassed it). The
+    points' calendar_events / calendar_status (day_flags below) are shown whatever it says."""
     country = (meta.country or "").upper() or None
-    if not (CALENDAR or force) or (country is None and not meta.holidays):
+    if not CALENDAR or (country is None and not meta.holidays):
         return None
     known = saudi_overrides(country, as_of)
     return _features(
@@ -131,6 +131,43 @@ def _features(
     out["pre_holiday"] = (busy.shift(-1, fill_value=False) & ~busy).astype(int)
     out["post_holiday"] = (busy.shift(1, fill_value=False) & ~busy).astype(int)
     return out.loc[pd.Timestamp(start) : pd.Timestamp(end)]
+
+
+def day_flags(meta: BranchMeta, start: pd.Timestamp, end: pd.Timestamp) -> dict[date, tuple[list[str], str]]:
+    """C-027: per forecast day with a Hijri event, (events, expected | confirmed), from the calendar as known now
+    (every announcement in the table, as the served forecast uses), for any year. Hijri countries only; a Saudi moon
+    sighting counts for Saudi branches only (F9). Shown whatever BE_FORECAST_CALENDAR says: the flag tells .NET and
+    the reader that a day is Eid or one of the last ten nights, whether or not the served model adjusted for it."""
+    country = (meta.country or "").upper() or None
+    if country not in HIJRI_COUNTRIES:
+        return {}
+    known = tuple(sorted(saudi_overrides(country, None).items()))
+    return dict(_day_flags(country, pd.Timestamp(start).date(), pd.Timestamp(end).date(), known))
+
+
+@lru_cache(maxsize=512)
+def _day_flags(
+    country: str, start: date, end: date, overrides: tuple[tuple[tuple[int, int], date], ...]
+) -> tuple[tuple[date, tuple[list[str], str]], ...]:
+    c = cal.build_calendar(start, end, country, announced=dict(overrides))
+    out = []
+    for ts, r in c.iterrows():
+        fitr, adha = r["eid_fitr_day"], r["eid_adha_day"]
+        events = [
+            name
+            for name, on in (
+                ("ramadan", pd.notna(r["ramadan_day"])),
+                ("last_10_nights", bool(r["last_10_nights"])),
+                ("eid_al_fitr_eve", pd.notna(fitr) and fitr == 0),
+                ("eid_al_fitr", pd.notna(fitr) and 1 <= fitr <= LAST_EID_DAY),
+                ("eid_al_adha_eve", bool(r["arafah"])),
+                ("eid_al_adha", pd.notna(adha) and 1 <= adha <= LAST_EID_DAY),
+            )
+            if on
+        ]
+        if events:
+            out.append((pd.Timestamp(ts).date(), (events, str(r["status"]))))
+    return tuple(out)
 
 
 def hijri_year_ago(meta: BranchMeta, days: pd.DatetimeIndex, as_of: date | None) -> np.ndarray:
