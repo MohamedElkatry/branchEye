@@ -283,6 +283,25 @@ def fit_pool(kind: str, init: Callable[[], None], origins: list[pd.Timestamp], p
     return fits
 
 
+def foundation_cache_key(frames: dict[str, pd.DataFrame]) -> str:
+    """Model settings and data behind cached foundation forecasts. A setting enters the key only when it is not the
+    default it had when the cache files were written (the median point, cross_learning on, Chronos batch size 128), so
+    existing files stay valid and a run with another setting never reuses them (Task 2b: an off run would otherwise
+    have read the on forecasts)."""
+    from engines.forecast import foundation
+
+    point = getattr(foundation, "POINT", "median")  # engines before 0.13.0 have the median only
+    key: list[Any] = [foundation.MODELS, foundation.CONTEXT_DAYS] + ([point] if point != "median" else [])
+    if not getattr(foundation, "CROSS_LEARNING", True):
+        key.append({"cross_learning": False})
+    if getattr(foundation, "CHRONOS_BATCH_SIZE", 128) != 128:
+        key.append({"chronos_batch_size": foundation.CHRONOS_BATCH_SIZE})
+    h = hashlib.sha256(json.dumps(key, sort_keys=True).encode())  # the median keeps the 0.10.0 cache files
+    for b in sorted(frames):
+        h.update(b.encode() + pd.util.hash_pandas_object(frames[b]["value"]).to_numpy().tobytes())
+    return h.hexdigest()[:16]
+
+
 def fit_foundation(frames: dict[str, pd.DataFrame], metas: dict[str, Any], origins: list[pd.Timestamp]) -> dict:
     """Every origin of every foundation model, in this process (torch uses its own threads), one batch per origin.
     Cached on disk under RESULTS (git-ignored) by model, revision, context length, stores and data: a second run on
@@ -292,12 +311,7 @@ def fit_foundation(frames: dict[str, pd.DataFrame], metas: dict[str, Any], origi
     from engines.forecast import foundation
     from engines.forecast.foundation import FoundationForecasts
 
-    point = getattr(foundation, "POINT", "median")  # engines before 0.13.0 have the median only
-    key = [foundation.MODELS, foundation.CONTEXT_DAYS] + ([point] if point != "median" else [])
-    h = hashlib.sha256(json.dumps(key, sort_keys=True).encode())  # the median keeps the 0.10.0 cache files
-    for b in sorted(frames):
-        h.update(b.encode() + pd.util.hash_pandas_object(frames[b]["value"]).to_numpy().tobytes())
-    cache = RESULTS / ".foundation_cache" / f"{h.hexdigest()[:16]}.pkl"
+    cache = RESULTS / ".foundation_cache" / f"{foundation_cache_key(frames)}.pkl"
     fits: dict = pickle.loads(cache.read_bytes()) if cache.exists() else {}  # written by this function only
     for name in foundation.MODELS:
         t0 = time.perf_counter()

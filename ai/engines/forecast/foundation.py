@@ -61,6 +61,13 @@ def point_method(env: Mapping[str, str]) -> str:
     return value
 
 
+def cross_learning_from(env: Mapping[str, str]) -> bool:
+    value = env.get("BE_FORECAST_FOUNDATION_CROSS_LEARNING", "1")
+    if value not in ("0", "1"):
+        raise ValueError(f"BE_FORECAST_FOUNDATION_CROSS_LEARNING must be 0 or 1, not {value!r}")
+    return value == "1"
+
+
 def point_from_quantiles(q: np.ndarray, method: str) -> np.ndarray:
     """One path from the quantiles (QUANTILES x horizon): the 0.5 quantile, or the mean of all of them."""
     q = np.asarray(q, dtype=float)
@@ -72,12 +79,23 @@ def point_from_quantiles(q: np.ndarray, method: str) -> np.ndarray:
 # BE_FORECAST_FOUNDATION_POINT=median restore 0.13.0.
 ENABLED = enabled(os.environ)
 POINT = point_method(os.environ)
+# Task 2b, batch isolation (eval/foundation_isolation.py, synthetic series): with cross_learning ON (the library's
+# default and what 0.14.0 ran) Chronos-3's series in one batch attend to each other, so a branch's forecast moved by
+# up to 1.1% when other branches of the SAME tenant were added or removed (order: 1e-7; repeat: exact). OFF it is
+# isolated (1e-7). Stated here, and in the config hash, instead of left to the library default; ON until Mohamed decides
+# (docs/plans/PRE_LAUNCH_HARDENING.md). With it ON the batch is the tenant's branches eligible at that origin, in
+# chunks of CHRONOS_BATCH_SIZE in branch id order: above that many branches the chunk a branch falls in matters too.
+CROSS_LEARNING = cross_learning_from(os.environ)
+CHRONOS_BATCH_SIZE = 128  # the library default in chronos-forecasting 3.0.0, pinned so an upgrade cannot change it
 
 
 def config() -> dict[str, object] | bool:
     if not ENABLED:
         return False
-    return {"MODELS": MODELS, "CONTEXT_DAYS": CONTEXT_DAYS, "point": POINT, "covariates": None}
+    return {
+        "MODELS": MODELS, "CONTEXT_DAYS": CONTEXT_DAYS, "point": POINT, "covariates": None,
+        "cross_learning": CROSS_LEARNING, "chronos_batch_size": CHRONOS_BATCH_SIZE,
+    }  # fmt: skip
 
 
 def _chronos3() -> Predictor:
@@ -89,7 +107,13 @@ def _chronos3() -> Predictor:
     pipe = Chronos3Pipeline.from_pretrained(spec["repo"], revision=spec["revision"], device_map="cpu")
 
     def predict(contexts: list[np.ndarray], horizon: int) -> list[np.ndarray]:
-        q, _ = pipe.predict_quantiles(contexts, prediction_length=horizon, quantile_levels=list(QUANTILES))
+        q, _ = pipe.predict_quantiles(
+            contexts,
+            prediction_length=horizon,
+            quantile_levels=list(QUANTILES),
+            cross_learning=CROSS_LEARNING,
+            batch_size=CHRONOS_BATCH_SIZE,
+        )
         paths = [np.asarray(x, dtype=float).reshape(-1, horizon, len(QUANTILES))[0] for x in q]  # horizon x Q
         return [point_from_quantiles(p.T, POINT) for p in paths]
 
@@ -119,14 +143,23 @@ def _tirex2() -> Predictor:
 LOADERS: dict[str, Callable[[], Predictor]] = {"chronos3": _chronos3, "tirex2": _tirex2}
 
 
-def available() -> bool:
+def unavailable_reason() -> str | None:
+    """Why the foundation models cannot be used here, or None when they can. Not installed (the extra is optional) and
+    installed but broken (F3: torch can fail with OSError, RuntimeError... while loading its native libraries) are
+    both a reason: the candidates are then left out with a warning, never a failed forecast."""
     try:
         import chronos  # noqa: F401
         import tirex2  # noqa: F401
         import torch  # noqa: F401
     except ImportError:
-        return False
-    return True
+        return "the foundation extra is not installed"
+    except Exception as exc:  # noqa: BLE001 (a broken install: reported in the run's warnings, never hidden)
+        return f"the foundation extra is installed but cannot be imported ({type(exc).__name__}: {exc})"
+    return None
+
+
+def available() -> bool:
+    return unavailable_reason() is None
 
 
 class FoundationForecasts:

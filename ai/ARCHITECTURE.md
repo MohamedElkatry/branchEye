@@ -138,6 +138,8 @@ Tenant (العميل)                       مثال: demo-multi-pos
 | Supplier prices | Root cause, Product performance | زيادة الـ cost بتترجع للـ item اللي سعره زاد، والـ margin بيتحدّث |
 | Recommendation outcomes | Anomaly thresholds | dismiss / apply من المدير بيظبط الـ thresholds |
 
+- **Publication (PR #2, 23 Dec 2026):** every result POST carries an `Idempotency-Key`, the same for the same result (proposed C-022). A POST .NET certainly did not process (never sent, 408, 429, 503) is retried with backoff (1, 2, 4 s); an ambiguous failure (a timeout after sending, a 500) is not, so a result is never stored twice. A result that still fails is recorded as unpublished (outcome `partial`), and the other engines go on.
+
 ## 7. Agent (text-only في النسخة الأولى)
 
 ```text

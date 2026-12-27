@@ -9,14 +9,40 @@ from __future__ import annotations
 
 from typing import Any
 
+import hashlib
+import json
+from collections.abc import Mapping
 import httpx
 import pandas as pd
 
 from contracts.data import DATASETS, Capabilities
 
 
+# .NET did not process the request: safe to send again. Not 502/504: a gateway can answer them after .NET stored it
+RETRY_STATUSES = (408, 429, 503)
+
+
+def result_key(kind: str, payload: Mapping[str, Any]) -> str:
+    """The same key for the same result (its kind and content), whatever the attempt (proposed C-022)."""
+    body = json.dumps(payload, sort_keys=True, default=str, separators=(",", ":"))
+    return hashlib.sha256(f"{kind}\n{body}".encode()).hexdigest()[:32]
+
+
 class DotNetError(RuntimeError):
-    pass
+    """A call to .NET that failed: an HTTP error, no answer (network failure, timeout) or a body that is not JSON."""
+
+    def __init__(self, message: str, status: int | None = None, sent: bool = True) -> None:
+        super().__init__(message)
+        self.status = status  # the HTTP status; None when no answer came back
+        self.sent = sent  # False when the request never left (connection refused, connect or pool timeout)
+
+    @property
+    def retryable(self) -> bool:
+        """Safe to send again without storing anything twice: the request never left, or .NET answered that it did
+        not process it (408, 429, 503). A timeout after sending, a 500, a gateway's 502 or 504, or any other error is
+        not retried:
+        the first attempt may have been stored (PR #2 review, 23 Dec 2026)."""
+        return (self.status is None and not self.sent) or self.status in RETRY_STATUSES
 
 
 class DotNetClient:
@@ -30,6 +56,7 @@ class DotNetClient:
         tenant_id: str | None = None,
     ):
         # `http` lets tests inject FastAPI's TestClient (an httpx.Client) pointed at the mock.
+        self._owns_http = http is None
         self.http = http or httpx.Client(base_url=base_url, timeout=timeout)
         self.service_token = service_token
         self.page_size = page_size
@@ -46,20 +73,44 @@ class DotNetClient:
     def _get(
         self, path: str, params: dict[str, Any] | None = None, token: str | None = None, tenant_id: str | None = None
     ) -> Any:
-        r = self.http.get(
-            path,
-            params={k: v for k, v in (params or {}).items() if v is not None},
-            headers=self._headers(token, tenant_id),
-        )
-        if r.status_code >= 400:
-            raise DotNetError(f"GET {path} -> {r.status_code}: {r.text[:300]}")
-        return r.json()
+        params = {k: v for k, v in (params or {}).items() if v is not None}
+        return self._request("GET", path, params=params, headers=self._headers(token, tenant_id))
 
-    def _post(self, path: str, body: Any, token: str | None = None, tenant_id: str | None = None) -> Any:
-        r = self.http.post(path, json=body, headers=self._headers(token, tenant_id))
+    def _post(
+        self, path: str, body: Any, token: str | None = None, tenant_id: str | None = None, key: str | None = None
+    ) -> Any:
+        headers = self._headers(token, tenant_id) | ({"Idempotency-Key": key} if key else {})
+        return self._request("POST", path, json=body, headers=headers)
+
+    def _request(self, method: str, path: str, **kw: Any) -> Any:
+        """One call; a timeout, a network failure, an HTTP error or a body that is not JSON is a DotNetError."""
+        try:
+            r = (self.http.get if method == "GET" else self.http.post)(path, **kw)  # injected clients: get/post
+        except (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout) as exc:
+            raise DotNetError(f"{method} {path}: not sent ({type(exc).__name__}: {exc})", sent=False) from exc
+        except httpx.TimeoutException as exc:
+            raise DotNetError(f"{method} {path}: no answer in time ({type(exc).__name__})") from exc
+        except httpx.TransportError as exc:
+            raise DotNetError(f"{method} {path}: network failure ({type(exc).__name__}: {exc})") from exc
         if r.status_code >= 400:
-            raise DotNetError(f"POST {path} -> {r.status_code}: {r.text[:300]}")
-        return r.json()
+            raise DotNetError(f"{method} {path} -> {r.status_code}: {r.text[:300]}", status=r.status_code)
+        try:
+            return r.json()
+        except ValueError as exc:
+            raise DotNetError(
+                f"{method} {path} -> {r.status_code}: the body is not JSON", status=r.status_code
+            ) from exc
+
+    def close(self) -> None:
+        """Close the connection pool this client opened (an injected `http` belongs to its caller)."""
+        if self._owns_http:
+            self.http.close()
+
+    def __enter__(self) -> DotNetClient:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
 
     # ------------------------------------------------------------ data (service token)
     def capabilities(self) -> Capabilities:
@@ -97,7 +148,10 @@ class DotNetClient:
 
     # ------------------------------------------------------------ results (service token)
     def post_result(self, kind: str, payload: dict[str, Any]) -> Any:
-        return self._post(f"/ai/results/{kind}", payload)
+        """With an Idempotency-Key that is the same for the same result: once .NET honours it (proposed C-022; an
+        unknown header is ignored today), a repeat is never stored twice. Retries are limited to failures .NET
+        certainly did not process (DotNetError.retryable), so none can duplicate a result in the meantime."""
+        return self._post(f"/ai/results/{kind}", payload, key=result_key(kind, payload))
 
     def published_results(self, kind: str, **filters: Any) -> list[dict[str, Any]]:
         """Results of `kind` published earlier for this tenant, as published (C-006). Filters, all optional, sent as

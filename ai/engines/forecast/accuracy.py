@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Mapping, Sequence
-from datetime import date
+from datetime import date, datetime, timezone
 from typing import Any
 
 import numpy as np
@@ -59,6 +59,17 @@ def _bucket(h: int) -> str:
     return "1-7" if h <= 7 else "8-14"
 
 
+def _issued_at(result: Mapping[str, Any]) -> tuple[int, float]:
+    """Sort key: known issue times first, earliest first; a result without a readable `run.created_at` after them, in
+    the store's order (sorted is stable), so it never displaces a forecast whose issue time is known."""
+    raw = (result.get("run") or {}).get("created_at")
+    try:
+        issued = datetime.fromisoformat(str(raw))
+    except (TypeError, ValueError):
+        return (1, 0.0)
+    return (0, (issued if issued.tzinfo else issued.replace(tzinfo=timezone.utc)).timestamp())
+
+
 def score_published(
     published: Sequence[Mapping[str, Any]],
     frames: Mapping[str, pd.DataFrame],
@@ -73,7 +84,10 @@ def score_published(
     rows = []
     actuals: dict[str, pd.Series] = {}
     seen: set[tuple[str, str]] = set()  # (branch, cutoff) already scored: a re-published copy is skipped
-    for res in reversed(published):  # the latest copy of a forecast wins
+    # Task 9: the forecast ORIGINALLY issued for a branch and cutoff is scored, never a later replacement (a retry, a
+    # calendar re-run): ordered by run.created_at, not by the order the store returns them in
+    # (docs/handoff/FORECAST_PERSISTENCE.md §5). Before, the last copy in the store's list won.
+    for res in sorted(published, key=_issued_at):
         run_id = (res.get("run") or {}).get("run_id")
         cutoffs = {b["branch_id"]: b for b in res.get("branches", []) if b.get("training_cutoff")}
         by_branch: dict[str, list[Mapping[str, Any]]] = {}

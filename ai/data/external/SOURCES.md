@@ -45,6 +45,27 @@ b19415025e82d6630f029bc21cd49e9ecee5b775dc61a6292b2615fcf55a8e76  sample_submiss
 5092ef7e83c98ed7300a79686ced75063e96e24f74eea2c267426c56aa341f33  store_id_relation.csv
 ```
 
+## indonesia_fnb/: Anonymous Transactional Dataset (THE FINAL HOLDOUT: do not open)
+
+- **Role:** the new, separately governed final holdout approved by Mohamed on 22 Dec 2026 (decision 3). Opened once,
+  only by `eval/holdout_run.py` through the guard `eval/holdout.py`, for the engine key frozen in
+  `eval/benchmarks/holdout_freeze.json`. Never used for development, tuning or debugging. Protocol:
+  `docs/plans/NEW_HOLDOUT_PROPOSAL.md`.
+- **Title:** Anonymous Transactional Dataset. **Authors:** Mychael Maoeretz Engel, Ford Lumban Gaol, Aditya Kurniawan,
+  Widodo Budiharto (Bina Nusantara University; Universitas Ciputra Surabaya).
+- **Published:** Mendeley Data, version 2, 21 January 2026. DOI [10.17632/kcgf45y24m.2](https://doi.org/10.17632/kcgf45y24m.2)
+- **Licence:** CC BY 4.0 (checked on the Mendeley public API, 22 Dec 2026; attribution required: cite as above)
+- **Content (documented):** POS transactions of one Indonesian food-and-beverage MSME with several outlets, January
+  to September 2025, and product metadata.
+- **Downloaded:** by Mohamed in a browser, 22 Dec 2026 23:36–23:37 (scripted download is blocked by a Cloudflare
+  check). **Verified:** both files match the sha256 published by the Mendeley public API (22 Dec 2026), checked by
+  `eval.holdout.verify_download` without reading a row:
+
+```
+36f2412969f8241e72b5f3eb395e5af13a7ba042de1e6ecdbe32bee23723ef90 Transactions.csv
+09e3d91530797fb0c2c5a214f5660a6e2235521b1cf332382343c75e7708d047 Products.csv
+```
+
 ## Not used
 
 - Pakistan's Largest E-Commerce Dataset (Kaggle, zusmani): licence `copyright-authors` (all rights reserved). Skipped.

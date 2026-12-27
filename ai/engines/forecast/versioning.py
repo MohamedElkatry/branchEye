@@ -34,10 +34,14 @@ from engines.forecast import (
     hourly,
     intervals,
     pooled,
+    promotions,
+    schedules,
     selection,
     targets,
     thief,
 )
+from data import calendar as cal
+from data import calendar_context
 from engines.forecast.models import CANDIDATES
 
 LIBRARIES = ("numpy", "pandas", "statsmodels", "scikit-learn", "lightgbm")
@@ -59,6 +63,7 @@ def config() -> dict[str, Any]:
                 "MIN_OBSERVED_DAYS",
                 "MIN_DAYS_FOR_MODELS",
                 "MAX_OPEN_DAYS_WITHOUT_SALES",
+                "MAX_DAYS_BEHIND",
                 "MISSING_WARN_PCT",
                 "OUTLIER_Z",
                 "POSSIBLY_CLOSED_SHARE",
@@ -121,12 +126,23 @@ def config() -> dict[str, Any]:
             )
         },
         "calendar": calendar_features.config(),  # False when off (BE_FORECAST_CALENDAR=0)
+        # F14: always, because the pooled model takes calendar inputs whatever BE_FORECAST_CALENDAR says, so a new
+        # override row or table changes forecasts with the switch off too
+        "calendar_tables": cal.calendar_version(),
+        # and the policy over them (which countries get Hijri events, whose announcements count): the pooled model
+        # uses it with the switch off too (independent review, 22 Dec 2026)
+        "calendar_policy": {
+            "hijri_countries": sorted(calendar_features.HIJRI_COUNTRIES),
+            "announcements_for": sorted(calendar_context.OFFICIAL),
+        },
         "pooled": pooled.config(),  # False when BE_FORECAST_POOLED_LGBM=0
         "foundation": foundation.config(),  # on by default since 0.14.0; False with BE_FORECAST_FOUNDATION=0
         "ensemble": ensemble.config(),  # False unless BE_FORECAST_ENSEMBLE=1
         **({"blend": blend.config()} if blend.ENABLED and pooled.ENABLED else {}),  # only when it can run
         **({"thief": thief.config()} if thief.ENABLED else {}),  # round 2 (A), likewise
         **({"targets": targets.config()} if len(targets.ENABLED_TARGETS) > 1 else {}),  # step 5b, likewise
+        **({"weekly_closures": schedules.config()} if schedules.ENABLED else {}),  # Task 11, off by default
+        **({"promotions": promotions.config()} if promotions.ENABLED else {}),  # Task 10, off by default
         "bias": bias.config(),  # on by default since 0.14.0; False with BE_FORECAST_BIAS=0
         "orders_aov": decompose.config(),  # False unless BE_FORECAST_ORDERS_AOV=1
         "cold_start": cold_start.config(),  # False unless BE_FORECAST_COLD_START=1
@@ -142,9 +158,12 @@ def config_hash() -> str:
     return _sha256(config())
 
 
+FOUNDATION_LIBRARIES = ("torch", "chronos-forecasting", "tirex-2")  # F13: what the foundation models ran on
+
+
 def library_versions() -> dict[str, str]:
     out = {"python": platform.python_version()}
-    for name in LIBRARIES:
+    for name in (*LIBRARIES, *(FOUNDATION_LIBRARIES if foundation.ENABLED else ())):
         try:
             out[name] = metadata.version(name)
         except metadata.PackageNotFoundError:

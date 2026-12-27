@@ -68,7 +68,7 @@ Direction approved by Mohamed on 16 Dec 2026; **every item is pending .NET confi
 | C-010 | Run `outcome` gets a new value **`nothing_to_do`**: no engine failed and none completed (every engine skipped, e.g. no sales capability). Today that reads `completed` (Phase 1, D-P4; follows C-001). Built on the AI side behind `BE_OUTCOME_NOTHING_TO_DO` (off; 21 Dec 2026) | Phase 1 | built, off, pending .NET confirmation |
 
 ### Data request to the client (for the first Ramadan at launch)
-The first client forecasts fall in **Ramadan 2027** (about 8 Feb to 9 Mar 2027). To learn a Ramadan effect from the client's own data, .NET should ask the client for **at least 25 months of daily history, from February 2025**, so Ramadan 2025 (about 1 to 29 Mar 2025) and Ramadan 2026 (about 18 Feb to 19 Mar 2026) are inside. A branch without a past Ramadan still gets a forecast, with a Ramadan factor of 1, a `low_history` (wider) interval and a clear label.
+The first client forecasts fall in **Ramadan 2027** (8 Feb to 8 Mar 2027 by Umm al-Qura, Eid al-Fitr about 9 Mar; corrected 22 Dec 2026, it said 9 Mar). To learn a Ramadan effect from the client's own data, .NET should ask the client for **at least 25 months of daily history, from February 2025**, so Ramadan 2025 (about 1 to 29 Mar 2025) and Ramadan 2026 (about 18 Feb to 19 Mar 2026) are inside. A branch without a past Ramadan still gets a forecast, with a Ramadan factor of 1, a `low_history` (wider) interval and a clear label.
 
 ---
 
@@ -157,3 +157,57 @@ insights (`DOTNET_INTEGRATION.md` §4):
   key `menu_class.<code>` in the user's language, never the code.
 - The Arabic and English texts of every insight, recommendation and label key are in `ai/connect/i18n.py`;
   recommendations travel as `params.recommendation_key`.
+
+---
+
+## C-015: forecast `day_status` per point (22 Dec 2026, engine 0.15.0, branch `fix/pre-launch-hardening`, not merged)
+
+**Additive, pending .NET confirmation.** `ForecastPoint` gains an optional open-set string `day_status`
+(`x-known-values`; map to `string`, accept unknown values). Every point the engine publishes carries it; `null` only
+from producers older than C-015.
+
+| `day_status` | Meaning | How to show it |
+|---|---|---|
+| `declared_closed` | a closure .NET declared (weekly closed day or closure date); `point` is 0 | closed, not a forecast |
+| `suspected_closure` | a weekday empty in most recent weeks that nobody declared closed; `point` is the model's number | not a reliable demand figure: show it as doubtful and leave it out of weekly totals until the closing day is declared (or Mohamed decides to publish no number, review decision 5) |
+| `expected_open` | declared opening hours, no closure | a normal forecast day |
+| `schedule_unknown` | no declared opening hours | a forecast day; nothing is known about the schedule |
+
+Also: a declared closure **date** on a model-served branch now has `method: declared_closure` (it said `model`).
+The real fix for `suspected_closure` is the weekly closed day from .NET (DOTNET_INTEGRATION.md §3.6).
+
+**For every consumer of `ForecastResult` (the .NET store, the frontend, and the assistant's `get_forecast` tool on
+branch `feat/assistant-agents`):** pass `day_status` through unchanged; never add a `suspected_closure` or
+`declared_closed` day into a weekly or monthly demand total; when explaining a forecast, say that a
+`suspected_closure` day is not a reliable demand figure. Engine 0.15.0 also changes, without a schema change:
+`model_version` (`<model>@0.15.0`), the config hash (new entries, CHANGELOG), and `provenance.sources` for a branch
+with several sales sources (each source with its own `data_until`; the branch's `data_until` is the earliest, F10).
+
+---
+
+## C-016 to C-019: proposed with the pre-launch hardening (22 Dec 2026, not merged)
+
+Requests to the .NET developer, each written up as a handoff (problem, fields, semantics, acceptance tests). All
+**pending .NET confirmation**; the AI side stays off or reports the data as missing until they exist.
+
+| ID | Change | Handoff | AI side |
+|---|---|---|---|
+| C-016 | Branch calendar fields: `timezone` (IANA), `jurisdiction` (ISO 3166-2), `business_day_cutoff`, `schedule_version`; new dataset `custom-events` (versioned, `created_at` for point in time). Extends C-008 | `docs/handoff/CALENDAR_FIELDS.md` | Calendar Context Service (`docs/contracts/CALENDAR_CONTEXT.md`) reports missing fields in `coverage.missing` |
+| C-017 | Weekly operating schedule (versioned, `effective_from`/`effective_to`, `published_at`) and one-off closures/openings (`declared_on`, `status`). Replaces the §3.6 proposal in `DOTNET_INTEGRATION.md` | `docs/handoff/WEEKLY_CLOSURES.md` | consumer built (`engines/forecast/schedules.py`), behind `BE_FORECAST_WEEKLY_CLOSURES=0` |
+| C-018 | Planned promotions dataset (versioned, `published_at`, scope, discount, business dates). The 22 Dec review called it "C-009", which is taken (metrics coverage) | `docs/handoff/PROMOTIONS.md` | consumer built (`engines/forecast/promotions.py`, inputs only), behind `BE_FORECAST_PROMOTIONS=0` |
+| C-019 | `reconciliation_status` per branch and business date (`reconciled`, `pending`, `unreliable`, `not_applicable`) from the Foodics reconciliation | `docs/handoff/FOODICS_RECONCILIATION.md` | not built; `unreliable` days will be treated like `partial` |
+| C-022 | **`Idempotency-Key` header** on `POST /ai/results/{kind}`: the same key for the same result (sha256 of kind and content). .NET stores the first and answers a repeat without storing it again. Additive and optional (an unknown header is ignored); until .NET honours it the AI retries only failures .NET certainly did not process (never sent, 408, 429, 503), so no result is stored twice | (this entry) | sent on every result POST; the mock honours it |
+
+---
+
+## C-020: forecast provenance `calendar_version` (22 Dec 2026, engine 0.15.0, branch `fix/pre-launch-hardening`, not merged)
+
+**Additive, pending .NET confirmation.** `ForecastProvenance.calendar_version` (string, e.g. `cal-3f2a9c1e5b7d`): a
+hash of every calendar table the run used and of the hijridate release (`data.calendar.calendar_version()`). It
+changes whenever a calendar row changes (a moon-sighting announcement, a school-holiday table), which can change
+forecasts even with `BE_FORECAST_CALENDAR=0` because the pooled model takes calendar inputs. Also, without a schema
+change: `provenance.libraries` lists `torch`, `chronos-forecasting` and `tirex-2` when the foundation models are on.
+**Persistence and matching (.NET):** store each result immutably, record `supersedes_run_id` lineage on the .NET side,
+and keep actual revisions; the AI's live accuracy (C-005) scores the forecast originally issued for each branch and
+cutoff. Full list of where each provenance item lives: `docs/handoff/FORECAST_PERSISTENCE.md`.
+

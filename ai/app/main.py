@@ -12,6 +12,8 @@ Run:  uvicorn app.main:app --port 8000 --reload
 
 from __future__ import annotations
 
+import hmac
+
 from functools import lru_cache
 from typing import Any
 
@@ -21,7 +23,7 @@ from pydantic import BaseModel, Field
 
 from agent.loop import Agent
 from app.readiness import import_errors, missing_packages
-from app.settings import Settings, get_settings
+from app.settings import DEV_INTERNAL_KEY, Settings, get_settings
 from app.tenancy import TenantBusy, TenantError, check_tenant_id, tenant_dir, tenant_run_lock
 from clients.dotnet_client import DotNetClient, DotNetError
 from clients.llm_client import LLMClient, get_llm
@@ -37,7 +39,10 @@ app = FastAPI(title="Branch Eye AI service", version="0.1.0")
 def require_internal_key(
     x_internal_key: str | None = Header(default=None), settings: Settings = Depends(get_settings)
 ) -> None:
-    if x_internal_key != settings.internal_api_key:
+    expected = settings.internal_api_key
+    if expected == DEV_INTERNAL_KEY and settings.environment != "dev":  # never the built-in key outside dev
+        raise HTTPException(status_code=503, detail="internal key not configured")
+    if x_internal_key is None or not hmac.compare_digest(x_internal_key.encode(), expected.encode()):
         raise HTTPException(status_code=401, detail="invalid internal key")
 
 
@@ -82,8 +87,7 @@ def run_engines(body: RunRequest, settings: Settings = Depends(get_settings)) ->
                     status_code=503,
                     detail=f"deployment error: missing packages {missing}; the image needs the ml extra",
                 )
-        with tenant_run_lock(tenant):
-            client = tenant_client(settings, tenant, body.service_token)
+        with tenant_run_lock(tenant), tenant_client(settings, tenant, body.service_token) as client:
             snap = build_snapshot(client, expected_tenant=tenant)
             save_snapshot(snap, settings.cache_dir, keep=settings.snapshots_to_keep)
             store = SignalStore(tenant_dir(settings.cache_dir, tenant) / "signals.db", tenant_id=tenant)
@@ -117,8 +121,8 @@ def chat(req: ChatRequest, settings: Settings = Depends(get_settings)) -> ChatRe
     except TenantError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     # Tool calls use the user's own token (+ X-Tenant-Id); the service token is never used for chat.
-    client = tenant_client(settings, tenant, token="unused-for-chat")
-    return Agent(llm_for(settings), client).chat(req)
+    with tenant_client(settings, tenant, token="unused-for-chat") as client:
+        return Agent(llm_for(settings), client).chat(req)
 
 
 def llm_for(settings: Settings) -> LLMClient:

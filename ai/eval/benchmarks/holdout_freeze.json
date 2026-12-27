@@ -1,0 +1,14 @@
+{
+  "note": "The new final holdout (decision 3), approved by Mohamed on 22 Dec 2026. Opened once, by eval/holdout.py only, for the engine key below; protocol docs/plans/NEW_HOLDOUT_PROPOSAL.md. engine_key is set at the final gate, before the run, and never changed after it. Changing this file needs Mohamed's approval.",
+  "dataset": "Mendeley Data kcgf45y24m version 2: Anonymous Transactional Dataset (doi:10.17632/kcgf45y24m.2)",
+  "licence": "CC BY 4.0 (Creative Commons Attribution 4.0 International), checked on the Mendeley public API, 22 Dec 2026",
+  "attribution": "Engel, M. M., Gaol, F. L., Kurniawan, A., Budiharto, W. (2026). Anonymous Transactional Dataset. Mendeley Data, V2. doi:10.17632/kcgf45y24m.2",
+  "folder": "indonesia_fnb",
+  "files": {
+    "Transactions.csv": "36f2412969f8241e72b5f3eb395e5af13a7ba042de1e6ecdbe32bee23723ef90",
+    "Products.csv": "09e3d91530797fb0c2c5a214f5660a6e2235521b1cf332382343c75e7708d047"
+  },
+  "engine_key": "0.15.0-aad028fd-89e1c05e",
+  "runs_allowed": 1,
+  "frozen": "23 Dec 2026, at the final gate: fix/pre-launch-hardening 54c1c61 engine code (full suite 867 passed, 0 failed, 95.65%), production defaults (no BE_ overrides). One run; nothing changes because of it."
+}

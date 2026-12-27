@@ -67,6 +67,20 @@ COLUMNS = (
 )  # fmt: skip
 
 
+def calendar_version(tables: Path | None = None) -> str:
+    """Content hash of every calendar table (data/calendars/*.csv: month starts, moon-sighting overrides, school
+    holidays, Riyadh Season) and of the hijridate release that computes Umm al-Qura: changes whenever a row or the
+    library changes (F14), so a forecast or a calendar answer can say which calendar it used."""
+    import hashlib
+    from importlib import metadata
+
+    digest = hashlib.sha256()
+    for path in sorted(Path(tables or TABLES).glob("*.csv")):
+        digest.update(path.name.encode() + b"\0" + path.read_bytes() + b"\0")
+    digest.update(f"hijridate=={metadata.version('hijridate')}".encode())
+    return f"cal-{digest.hexdigest()[:12]}"
+
+
 def umm_al_qura_month_start(hijri_year: int, hijri_month: int) -> date:
     g = Hijri(hijri_year, hijri_month, 1).to_gregorian()
     return date(g.year, g.month, g.day)
