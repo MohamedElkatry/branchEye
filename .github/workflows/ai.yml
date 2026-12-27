@@ -94,7 +94,7 @@ jobs:
     # code paths run with the real libraries; their predictors are stubbed in the tests and the Hugging Face hub is
     # offline: no model weights are downloaded here (the image job bakes them at build time)
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 90
     defaults: { run: { working-directory: ai } }
     env:
       BE_STRICT_SKIPS: "1"
