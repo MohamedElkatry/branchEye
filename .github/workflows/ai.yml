@@ -60,7 +60,7 @@ jobs:
 
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 35  # 3.11 was cancelled at 20 minutes (PR #2)
+    timeout-minutes: 60  # 3.11 was cancelled at 20 minutes (PR #2)
     strategy:
       fail-fast: false
       matrix:
