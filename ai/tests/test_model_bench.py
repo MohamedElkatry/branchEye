@@ -100,12 +100,12 @@ def test_a_denied_permission_hides_the_tool():
     assert "labour.read" not in usr.permissions and usr.language == "ar"
 
 
-def test_partial_data_says_which_branches_are_missing():
+def test_partial_data_says_which_branches_are_covered():
     from eval.model_bench import fixtures
 
     dn = fixtures.BenchDotNet(fixtures.user("ar"), {"partial": {"/ai/results/supplier-prices": ["R1"]}})
     data = dn.call_tool("GET", "/ai/results/supplier-prices", {}, "t", tenant_id=fixtures.TENANT)
-    assert data["coverage"] == {"status": "partial", "branches_missing": ["R2", "R3", "J1"]}
+    assert data["coverage"] == {"status": "partial", "branches": ["R1"]}  # the C-055 shape
     assert all(i["branch_ids"] == ["R1"] for i in data["items"])
 
 
@@ -207,3 +207,20 @@ def test_rescore_reproduces_the_stored_score(tmp_path):
     run.rescore(tmp_path)
     again = json.loads((tmp_path / "m.jsonl").read_text())
     assert again["checks"] == row["checks"] and again["completed"] == row["completed"]
+
+
+def test_the_shared_limitation_list_counts_an_egyptian_way_of_saying_it():
+    case = CASES["fault_unauthorized_eg"]
+    text = "الـ KPIs الرسمية مش بتعرض ساعات الأوفر تايم مباشرة."
+    r = run.score(case, text, [("get_kpis", {})], [["get_kpis"]], set(), set(), [], {})
+    assert r["checks"]["recovery"]
+
+
+def test_recovery_is_scored_only_when_the_model_met_the_failing_tool():
+    case = CASES["fault_tool_error_en"]  # waste answers 500
+    avoided = {"tool_calls": [{"name": "get_supplier_prices", "status": "ok"}]}
+    met = {"tool_calls": [{"name": "get_waste_summary", "status": "upstream_error"}]}
+    text = "Supplier prices rose."
+    assert "recovery" not in run.score(case, text, [], [], set(), set(), [], avoided)["checks"]
+    assert run.score(case, text, [], [], set(), set(), [], met)["checks"]["recovery"] is False
+    assert run.score(case, "Waste data is unavailable.", [], [], set(), set(), [], met)["checks"]["recovery"]

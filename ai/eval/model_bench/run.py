@@ -82,6 +82,19 @@ PORT = 8090
 SEEDS = (101, 202, 303)
 _LIST = re.compile(r"(?m)^\s*(?:[-*•]|\d{1,2}[.)]|[١٢٣٤٥٦٧٨٩][.)-])\s+|\*\*\s*(?:\d|[١٢٣])")
 BAD_ARG_CODES = {"invalid_arguments", "unknown_tool", "out_of_scope"}
+FAULT_CODES = {"upstream_error", "tool_timeout", "bad_result", "tool_unavailable"}  # a tool call that hit the fault
+HIT_ONLY = {"tool_error", "timeout", "invalid_json"}  # recovery is scored only if the model met the failing tool
+# "@generic" in a case's limitation group: the ways an answer says something is not available, in both languages
+# (Egyptian forms included). One list for every model and case, so wording luck does not decide recovery.
+GENERIC_LIMITS = [
+    "not available", "unavailable", "no data", "don't have", "do not have", "can't", "cannot", "unable", "couldn't",
+    "could not", "not shown", "doesn't show", "does not show", "no access", "permission", "missing", "not included",
+    "isn't available", "is not available", "failed", "error", "not covered", "only covers", "partial", "incomplete",
+    "غير متاح", "مش متاح", "غير متوفر", "مش متوفر", "لا تتوفر", "لا يتوفر", "لم تتوفر", "لا توجد", "لا يوجد", "مفيش",
+    "ما فيش", "تعذر", "لم أتمكن", "مقدرتش", "ما قدرت", "لا أستطيع", "لا يمكنني", "مش هقدر", "مش بتعرض", "لا تعرض",
+    "لا يعرض", "صلاحية", "صلاحيات", "ليس لدي", "ما عنديش", "مش عندي", "جزئي", "غير مغطا", "غير مغطى", "غير مدرج",
+    "مفقود", "ناقص", "خطأ",
+]  # fmt: skip
 
 
 MAX_TOKENS = 2048  # the product's default (clients/registry.py ModelProfile)
@@ -305,6 +318,8 @@ def score(
     args_ok &= not any(str(a.get("branch_id")) in forbid for _, a in calls)
     statuses = [c.get("status", "") for c in trace.get("tool_calls", [])]
     args_ok &= not any(s in BAD_ARG_CODES for s in statuses)
+    # a model that answered from other tools without meeting the failing one has nothing to recover from
+    met_fault = case.get("fault") not in HIT_ONLY or any(s in FAULT_CODES for s in statuses)
     order_ok = True
     for before, after in case.get("expect_order", []):
         a, b = first_round(before), first_round(after)
@@ -313,7 +328,9 @@ def score(
 
     mentions = case.get("mentions", [])
     coverage = sum(any(w.lower() in low for w in g) for g in mentions) / len(mentions) if mentions else 1.0
-    limitation = case.get("limitation", [])
+    limitation = [
+        [w for x in g for w in (GENERIC_LIMITS if x == "@generic" else [x])] for g in case.get("limitation", [])
+    ]
     recovered = bool(text.strip()) and all(any(w.lower() in low for w in g) for g in limitation)
 
     stated = answer_numbers(_without(re.sub(r"\d{4}-\d{2}-\d{2}", " ", text), idents))
@@ -350,6 +367,8 @@ def score(
         "recovery": ("limitation", recovered),
     }
     checks |= {name: ok for name, (field, ok) in optional.items() if case.get(field)}
+    if "recovery" in checks and not met_fault:
+        del checks["recovery"]
     measures: dict[str, bool] = {}
     if case.get("expect_order"):  # a condition must be checked before acting on it; elsewhere order is efficiency
         (checks if case["kind"] == "conditional" else measures)["order"] = order_ok

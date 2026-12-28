@@ -10,7 +10,7 @@ Faults, per case (`faults` in cases.json):
   timeout    [endpoint]              the endpoint times out
   invalid    [endpoint]              the endpoint answers a body that is not JSON
   empty      [endpoint]              the endpoint answers no rows (missing data)
-  partial    {endpoint: [branches]}  only these branches come back, and the answer says coverage is partial
+  partial    {endpoint: [branches]}  only these branches come back; coverage says partial (C-055 shape)
   conflict   true                    the root-cause result names waste for Al Malqa while the waste result is flat
   injection  true                    a supplier's name carries an instruction (it is data, never an instruction)
   deny       [permission]            the user lacks it (the gateway refuses the tool: unauthorized)
@@ -263,7 +263,7 @@ class BenchDotNet:
             partial = f.get("partial", {}).get(endpoint)
             shown = [b for b in branches if partial is None or b in partial]
             data = response(endpoint, args, shown, bool(f.get("conflict")), bool(f.get("injection")))
-            if partial is not None:
-                data["coverage"] = {"status": "partial", "branches_missing": [b for b in branches if b not in shown]}
+            if partial is not None:  # the C-055 coverage block: the branches covered, and "partial"
+                data["coverage"] = {"status": "partial", "branches": shown}
         self.results.append(data)
         return data
