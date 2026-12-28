@@ -83,12 +83,13 @@ SERVER_ARGS = [
 # for Jais 3), so a change of language does not cost A a cold prefill. The same cap for every model and both
 # architectures, and counted in the measured memory.
 CACHE_RAM_MB = 1024
-# Two slots sharing one KV cache (--kv-unified: no more KV memory than one), each request pinned to its user's
-# language. A's prompt is the tool schemas, then the English or the Arabic system prompt: on one slot every change of
-# language re-processes ~730 tokens (~33 s on 4 cores), and llama-server neither keeps a second slot by language nor
-# saves a state that loses under half its tokens to its RAM cache. Pinned: 16-37 new tokens a turn (Jais 3, 28 Dec,
-# en/ar alternating). The same for B, which does not need it (its intent prompt has no language).
-SLOTS = 2
+# One slot, the server default. A's prompt is the tool schemas, then the English or the Arabic system prompt, so a
+# change of language re-processes ~730 tokens (~30 s on 4 cores; 28 Dec, Jais 3), and llama-server does not save a
+# state that keeps over half its tokens to its RAM cache. Two slots pinned by language removed that cost (16-37 new
+# tokens a turn) but, sharing one KV cache, made every step attend over both slots' tokens (generation ~12 -> ~7
+# tok/s); two separate caches cost 1.1 GiB more KV (Qwen3-8B then exceeds 8 GB). So the runs give A its best case
+# instead: cases grouped by the user's language, each group started on a prefilled prompt (a server whose traffic is
+# mostly one language). Mixed-language traffic adds the switch cost above; the report states it.
 # --load-mode none: weights read into memory, not mapped. With mmap the CPU backend's repacked copy sits beside the
 # mapped original and RSS counts both (Jais 3 on 28 Dec: RSS 6,382 MB, physical footprint 3,935 MB); without it RSS is
 # the footprint (4,355 MB vs 4,272 MB), so the sampled RSS is the memory the model really holds. Speed is the same
@@ -102,9 +103,8 @@ def server_args(cpu: bool = False, threads: int = 4) -> list[str]:
     if not cpu:
         return list(SERVER_ARGS)
     args = [a for i, a in enumerate(SERVER_ARGS) if a != "-ngl" and (i == 0 or SERVER_ARGS[i - 1] != "-ngl")]
-    args[args.index("-np") + 1] = str(SLOTS)
     return [*args, *CPU_ARGS, "-t", str(threads), "-tb", str(threads), "--cache-ram", str(CACHE_RAM_MB),
-            "--load-mode", "none", "-fa", "off", "--kv-unified"]  # fmt: skip
+            "--load-mode", "none", "-fa", "off"]  # fmt: skip
 
 
 PORT = 8090
@@ -124,19 +124,17 @@ class _Capture(LocalLLM):
                 "usage": {"prompt_tokens": 0, "completion_tokens": 0}}  # fmt: skip
 
 
-def warm_up(base_url: str, arch: str, effort: str) -> list[float]:
-    """Prefill each architecture's first request, in English and in Arabic, with no deadline and one output token: A's
-    tool schemas and system prompt (one per language), B's intent prompt. Returns the cold prefill seconds."""
-    cases = all_cases()
-    took = []
-    for cid in WARMUP_CASES:
-        payloads: list[dict[str, Any]] = []
-        (run_case_b if arch == "B" else run_case)(_Capture(payloads), cases[cid])
-        llm = SeededLLM("bench", base_url, seed=0, effort=effort, slot=slot_for(cases[cid]), timeout=900.0,
-                        max_retries=0)  # fmt: skip
-        t0 = time.perf_counter()
-        llm._send({**payloads[0], "max_tokens": 1}, 900.0)
-        took.append(round(time.perf_counter() - t0, 1))
+def prefill(base_url: str, arch: str, effort: str, lang: str) -> float:
+    """Prefill an architecture's first request for one language (A: tool schemas and that language's system prompt;
+    B: the intent prompt) with no deadline and one output token. Returns its seconds."""
+    case = all_cases()[WARMUP_CASES[0] if lang == "en" else WARMUP_CASES[1]]
+    payloads: list[dict[str, Any]] = []
+    (run_case_b if arch == "B" else run_case)(_Capture(payloads), case)
+    llm = SeededLLM("bench", base_url, seed=0, effort=effort, timeout=900.0, max_retries=0)
+    t0 = time.perf_counter()
+    llm._send({**payloads[0], "max_tokens": 1}, 900.0)
+    took = round(time.perf_counter() - t0, 1)
+    print(f"prefill {arch} {lang}: {took}s (not scored)", flush=True)
     return took
 
 
@@ -216,22 +214,19 @@ class SeededLLM(LocalLLM):
     """LocalLLM with a fixed seed and the bench's reasoning effort in every request (llama-server honours both per
     request)."""
 
-    def __init__(self, *args: Any, seed: int, effort: str = "none", slot: int | None = None, **kw: Any):
+    def __init__(self, *args: Any, seed: int, effort: str = "none", **kw: Any):
         super().__init__(*args, **kw)
         self.seed = seed
         self.effort = effort
-        self.slot = slot  # CPU runs: the server slot of the user's language (see SLOTS)
 
     def _send(self, payload: dict[str, Any], time_limit: float | None) -> dict[str, Any]:
         body = {**payload, "seed": self.seed, "cache_prompt": True, "reasoning_effort": self.effort}
-        if self.slot is not None:
-            body["id_slot"] = self.slot
         return super()._send(body, time_limit)
 
 
-def slot_for(case: dict[str, Any]) -> int:
-    """English users on slot 0, Arabic users on slot 1 (see SLOTS)."""
-    return 0 if fixtures.user(case["lang"]).language == "en" else 1
+def language_of(case: dict[str, Any]) -> str:
+    """The user's language, which picks A's system prompt: en, or ar for Arabic, Egyptian and mixed questions."""
+    return fixtures.user(case["lang"]).language
 
 
 # ------------------------------------------------------------------ server
@@ -242,7 +237,7 @@ class Server:
         self.cmd = ["llama-server", "-m", gguf, "--port", str(PORT), "--host", "127.0.0.1", *(args or SERVER_ARGS)]
         self.log = log
         self.watch = list(watch or [])  # the BranchEye services running beside the model (their memory counts)
-        self.cpu = "--kv-unified" in self.cmd  # a CPU run (server_args(cpu=True)): requests are pinned to slots
+        self.cpu = "--device" in self.cmd  # a CPU run (server_args(cpu=True))
         self.peak_rss_mb = 0.0
         self.peak_total_mb = 0.0
         self._stop = threading.Event()
@@ -673,10 +668,9 @@ def run_model(
     effort = reasoning_effort(base_url)
     print(f"{model}: reasoning_effort={effort}", flush=True)
     all_seeds = sorted({*seeds, *(s for v in (extra or {}).values() for s in v)})
-    if srv:  # a fresh server: its static prompts are cached first, as a server in service would have them
-        cold = warm_up(base_url, arch, effort)
-        (out / f"{model}.warmup.json").write_text(json.dumps({"cold_prefill_s": cold}) + "\n")
-        print(f"{model}: warm-up {cold} (cold prefill, not scored)", flush=True)
+    if srv and srv.cpu:  # grouped by the user's language: the order within a group is the file's
+        cases.sort(key=lambda c: language_of(c) != "en")
+    warm_lang, prefills = "", []  # each language group starts on a prefilled first prompt (not scored)
     with path.open("a", encoding="utf-8") as f:
         for seed in all_seeds:
             llm = SeededLLM(
@@ -694,7 +688,9 @@ def run_model(
                     continue
                 if seed not in seeds and seed not in (extra or {}).get(case["id"], ()):
                     continue
-                llm.slot = slot_for(case) if srv and srv.cpu else None
+                if srv and srv.cpu and language_of(case) != warm_lang:  # a group starts on its prefilled prompt
+                    warm_lang = language_of(case)
+                    prefills.append(prefill(base_url, arch, effort, warm_lang))
                 cpu0, wall0 = (srv.cpu_seconds(), time.perf_counter()) if srv else (0.0, 0.0)
                 runner = run_case_b if arch == "B" else run_case
                 row = {"model": model, "arch": arch, "seed": seed, "effort": effort, "hidden": case["hidden"],
@@ -707,6 +703,8 @@ def run_model(
                     row["peak_rss_total_mb"] = round(srv.peak_total_mb, 1)
                 f.write(json.dumps(row, ensure_ascii=False) + "\n")
                 f.flush()
+                if prefills:
+                    (out / f"{model}.prefill.json").write_text(json.dumps({"prefill_s": prefills}) + "\n")
                 print(
                     f"{model} seed={seed} {'(hidden)' if case['hidden'] else case['id']}: "
                     f"{'PASS' if row['completed'] else 'fail'} {row['seconds']}s",

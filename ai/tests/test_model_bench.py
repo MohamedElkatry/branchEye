@@ -303,17 +303,13 @@ def test_cpu_mode_uses_no_gpu_four_threads_and_a_capped_prompt_cache():
     args = run.server_args(cpu=True, threads=4)
     assert "999" not in args and args[args.index("--device") + 1] == "none" and args[args.index("-ngl") + 1] == "0"
     assert args[args.index("-t") + 1] == "4" and args[args.index("--cache-ram") + 1] == str(run.CACHE_RAM_MB)
-    assert args[args.index("-np") + 1] == "2" and "--kv-unified" in args and args[args.index("-fa") + 1] == "off"
+    assert args[args.index("-np") + 1] == "1" and "--kv-unified" not in args and args[args.index("-fa") + 1] == "off"
     assert run.server_args() == run.SERVER_ARGS  # the GPU runs keep the settings they ran with
 
 
-def test_each_language_has_its_own_server_slot(monkeypatch):
-    assert run.slot_for(CASES["key_profit_en"]) == 0
-    assert {run.slot_for(CASES[c]) for c in ("key_profit_ar", "key_profit_eg", "key_profit_mixed")} == {1}
-    sent = []
-    monkeypatch.setattr("clients.local_llm.post_chat", lambda client, url, payload, **kw: sent.append(payload) or {})
-    run.SeededLLM("bench", "http://127.0.0.1:1", seed=1, slot=1, max_retries=0)._send({"messages": []}, 1.0)
-    assert sent[0]["id_slot"] == 1 and sent[0]["seed"] == 1
+def test_the_language_that_picks_a_s_system_prompt():
+    assert run.language_of(CASES["key_profit_en"]) == "en"
+    assert {run.language_of(CASES[c]) for c in ("key_profit_ar", "key_profit_eg", "key_profit_mixed")} == {"ar"}
 
 
 def test_the_seed_spread_is_max_minus_min_completion_per_part(tmp_path):

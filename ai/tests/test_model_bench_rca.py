@@ -119,3 +119,10 @@ def test_a_hybrid_run_with_the_wrong_period_is_an_intent_failure():
 def test_a_question_no_workflow_covers_is_a_design_gap_not_the_model():
     assert rca._covered(["get_supplier_prices", "get_waste_summary"])
     assert not rca._covered(["get_inventory_status", "get_staffing_plan"])
+
+
+def test_a_hybrid_kpi_answer_for_the_wrong_metric_is_an_intent_failure():
+    row = _b_row("single_sales_eg", {"workflow": "kpi", "branches": ["R1"], "period": "this_month",
+                                     "metric": "operating_profit"})  # fmt: skip
+    c = rca.classify_b(row, CASES["single_sales_eg"])
+    assert not row["completed"] and c["primary"] == "intent"

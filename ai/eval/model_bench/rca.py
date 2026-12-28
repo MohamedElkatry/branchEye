@@ -315,6 +315,10 @@ def classify_b(row: dict[str, Any], case: dict[str, Any]) -> dict[str, Any]:
     if "order" in failed and not missing:
         stages.append("intent")
         notes.append("the condition chose the other branch")
+    if "values" in failed and not missing and intent.get("workflow") in ("kpi", "compare_branches", "conditional"):
+        stages.append("intent")
+        notes.append(f"the values shown follow the metric the model chose ({intent.get('metric')})")
+        failed = [f for f in failed if f != "values"]
     if "language" in failed:
         stages.append("explanation")
         notes.append(f"arabic ratio {arabic_ratio(row['answer']):.2f}")
