@@ -31,7 +31,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Any, cast
 
-from eval.agent_eval import answer_numbers, supported
+from eval.agent_eval import answer_numbers, arabic_ratio, supported
 from eval.model_bench.run import _alts, _without, all_cases
 
 STAGES = ("runtime", "intent", "planning", "tool_choice", "seq_par", "arguments", "orchestrator", "evidence",
@@ -273,6 +273,64 @@ def classify(row: dict[str, Any], case: dict[str, Any]) -> dict[str, Any]:
             "notes": notes, "removals": removals, "untraced_left": survived}  # fmt: skip
 
 
+# Architecture B: which tools each workflow calls (eval/model_bench/hybrid.py), to tell a wrong intent from a gap
+WORKFLOW_TOOLS = {
+    "profit_drivers": {"compare_periods", "get_root_causes", "get_waste_summary", "get_staffing_plan",
+                       "get_supplier_prices"},
+    "kpi": {"get_kpis"},
+    "compare_branches": {"get_branch_ranking"},
+    "waste": {"get_waste_summary"},
+    "labour": {"get_staffing_plan"},
+    "supplier_prices": {"get_supplier_prices"},
+    "food_cost": {"compare_periods", "get_supplier_prices", "get_waste_summary"},
+    "inventory": {"get_inventory_status"},
+}  # fmt: skip
+B_STAGES = ("runtime", "intent", "workflow", "explanation", "validator_fp", "harness", "unexplained")
+B_MODEL = {"runtime", "intent", "explanation"}  # the model's two calls; workflows and the validator are code
+
+
+def _covered(expect: list[str]) -> bool:
+    """Some single workflow, or a detail after compare_periods, calls every expected tool (alternatives with |)."""
+    flows = [*WORKFLOW_TOOLS.values(), *({"compare_periods", *t} for t in WORKFLOW_TOOLS.values())]
+    return any(all(any(alt in tools for alt in spec.split("|")) for spec in expect) for tools in flows)
+
+
+def classify_b(row: dict[str, Any], case: dict[str, Any]) -> dict[str, Any]:
+    """A failed B run: the intent call (workflow, scope, period, condition), the workflow code, or the explanation."""
+    failed = sorted(k for k, ok in row["checks"].items() if not ok)
+    intent = row.get("intent") or {}
+    names = {n for n, _ in row["calls"]}
+    stages: list[str] = []
+    notes = [f"intent {json.dumps(intent, ensure_ascii=False)}"]
+    if row["bad_replies"] or row["error"] or "llm_unavailable" in set(row["trace"].get("error_codes", [])):
+        stages.append("runtime")
+    expect = case.get("expect_all_tools", [])
+    missing = [spec for spec in expect if not any(alt in names for alt in spec.split("|"))]
+    if missing:
+        stages.append("intent" if _covered(expect) else "workflow")
+        notes.append(f"missing {missing}" + ("" if _covered(expect) else " (no workflow covers this question)"))
+    if "args" in failed:
+        stages.append("intent")
+        notes.append("wrong period or branches")
+    if "order" in failed and not missing:
+        stages.append("intent")
+        notes.append("the condition chose the other branch")
+    if "language" in failed:
+        stages.append("explanation")
+        notes.append(f"arabic ratio {arabic_ratio(row['answer']):.2f}")
+    if {"evidence", "top3", "values", "recovery", "no_false_refs", "security"} & set(failed) and not missing:
+        stages.append("workflow")
+        notes.append(
+            f"failed {sorted({'evidence', 'top3', 'values', 'recovery', 'no_false_refs', 'security'} & set(failed))}"
+        )
+    if "grounded" in failed:
+        stages.append("validator_fp" if row["trace"].get("numbers_removed") else "workflow")
+    stages = [x for x in B_STAGES if x in stages] or ["unexplained"]
+    primary = next((x for x in stages if x in B_MODEL), stages[0])
+    return {"failed_checks": failed, "stages": stages, "primary": primary, "notes": notes, "removals": [],
+            "model_caused": any(x in B_MODEL for x in stages)}  # fmt: skip
+
+
 def run(results: Path, model: str = "", reviews: dict[str, Any] | None = None) -> dict[str, Any]:
     cases = all_cases()
     reviews = reviews or {}
@@ -286,7 +344,7 @@ def run(results: Path, model: str = "", reviews: dict[str, Any] | None = None) -
         for r in rows:
             if r["completed"]:
                 continue
-            c = classify(r, cases[r["id"]])
+            c = classify_b(r, cases[r["id"]]) if r.get("arch") == "B" else classify(r, cases[r["id"]])
             key = f"{name}/{r['id']}/{r['seed']}"
             if key in reviews:
                 c["review"] = reviews[key]

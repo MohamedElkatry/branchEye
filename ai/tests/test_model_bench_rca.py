@@ -93,3 +93,29 @@ def test_fan_out_past_the_round_cap_is_planning_and_retries_of_refused_calls_are
 def test_a_year_after_a_month_is_context_not_an_untraced_figure():
     assert rca._year_only([2026.0], "covering December 2026.")
     assert not rca._year_only([2026.0, 15.0], "covering December 2026, 15 more")
+
+
+def _b_row(case_id, intent, **over):
+    from tests.test_model_bench_hybrid import ScriptedJSON
+
+    llm = ScriptedJSON(intent)
+    row = run.run_case_b(llm, CASES[case_id])
+    row.update(arch="B", **over)
+    return row
+
+
+def test_a_hybrid_run_with_the_wrong_workflow_is_an_intent_failure():
+    row = _b_row("key_profit_en", {"workflow": "kpi", "city": "Riyadh", "period": "this_month"})
+    c = rca.classify_b(row, CASES["key_profit_en"])
+    assert not row["completed"] and c["primary"] == "intent" and c["model_caused"]
+
+
+def test_a_hybrid_run_with_the_wrong_period_is_an_intent_failure():
+    row = _b_row("key_profit_eg", {"workflow": "profit_drivers", "city": "Riyadh", "period": "last_month"})
+    c = rca.classify_b(row, CASES["key_profit_eg"])
+    assert c["primary"] == "intent" and "wrong period or branches" in c["notes"]
+
+
+def test_a_question_no_workflow_covers_is_a_design_gap_not_the_model():
+    assert rca._covered(["get_supplier_prices", "get_waste_summary"])
+    assert not rca._covered(["get_inventory_status", "get_staffing_plan"])
