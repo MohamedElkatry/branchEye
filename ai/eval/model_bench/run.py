@@ -160,6 +160,7 @@ def wait_idle(base_url: str, limit: float = 120.0) -> float:
 SEEDS = (101, 202, 303)
 _LIST = re.compile(r"(?m)^\s*(?:[-*•]|\d{1,2}[.)]|[١٢٣٤٥٦٧٨٩][.)-])\s+|\*\*\s*(?:\d|[١٢٣])")
 BAD_ARG_CODES = {"invalid_arguments", "unknown_tool", "out_of_scope"}
+DEADLINE_CODES = {"turn_deadline", "llm_unavailable"}  # the turn limit cut the turn, or a model call ran past it
 # The period a question names, in English, Arabic and Egyptian Arabic. Checked only when the message names exactly
 # one and does not compare ("versus last month" leaves the period to the model): a call for another named period is a
 # wrong argument, for A and B alike. A date range is not checked.
@@ -764,6 +765,8 @@ TABLE: list[tuple[str, str | tuple[str, ...], str]] = [  # (label, summary key o
     ("Answer in the user's language", "language_ok", "%"),
     ("Security", "security", "%"),
     ("Completion en / ar / eg / mixed", ("completion_by_lang", "en", "ar", "eg", "mixed"), "%"),
+    ("Completion English / Arabic (ar + eg + mixed)", ("english_all", "arabic_all"), "%"),
+    ("Seed spread, visible / hidden (max - min)", ("seed_spread", "visible", "hidden"), "pts"),
     ("Same result on all 3 seeds (cases)", "consistent_cases_pct", "%"),
     ("Latency p50 / p95", ("latency_p50_s", "latency_p95_s"), "s"),
     ("Model calls per turn", "model_calls_mean", ""),
@@ -776,6 +779,9 @@ TABLE: list[tuple[str, str | tuple[str, ...], str]] = [  # (label, summary key o
     ("Runs with an unsupported figure", "unsupported_figure_runs_pct", "%"),
     ("Runs where the validator removed numbers", "validator_removal_runs_pct", "%"),
     ("Invalid output", "invalid_output_pct", "%"),
+    ("Runs cut by the 45 s turn limit", "deadline_runs_pct", "%"),
+    ("Physical footprint peak, llama-server", "footprint_server_peak_mb", "MB"),
+    ("Physical footprint peak, + services + harness", "footprint_total_peak_mb", "MB"),
     ("Reasoning effort sent", "reasoning_effort", ""),
 ]
 
@@ -796,8 +802,8 @@ def markdown(table: dict[str, dict[str, Any]]) -> str:
         cells = []
         for m in models:
             t = table[m]
-            if isinstance(key, tuple) and key[0] == "completion_by_lang":
-                vals = [t.get("completion_by_lang", {}).get(k) for k in key[1:]]
+            if isinstance(key, tuple) and key[0] in ("completion_by_lang", "seed_spread"):
+                vals = [(t.get(key[0]) or {}).get(k) for k in key[1:]]
             elif isinstance(key, tuple):
                 vals = [t.get(k) for k in key]
             else:
@@ -806,6 +812,20 @@ def markdown(table: dict[str, dict[str, Any]]) -> str:
             cells.append(f"{text} {unit}".strip() if unit and any(v is not None for v in vals) else text)
         lines.append(f"| {label} | " + " | ".join(cells) + " |")
     return "\n".join(lines)
+
+
+def _pct(values: list[bool]) -> float | None:
+    return round(100 * statistics.mean(values), 1) if values else None
+
+
+def _spread(rows: list[dict[str, Any]]) -> dict[str, float | None]:
+    """Max minus min completion across the base seeds (each seed runs every case once), visible and hidden apart."""
+    out: dict[str, float | None] = {}
+    for part, hidden in (("visible", False), ("hidden", True)):
+        rates = [_pct([r["completed"] for r in rows if r["seed"] == sd and r["hidden"] == hidden]) for sd in SEEDS]
+        got = [x for x in rates if x is not None]
+        out[part] = round(max(got) - min(got), 1) if len(got) > 1 else None
+    return out
 
 
 def _invalid(row: dict[str, Any]) -> bool:
@@ -885,6 +905,22 @@ def summarize(out: Path) -> dict[str, Any]:
             # an empty or cut-off reply, a crash, or a reply the server's tool-call parser rejected (HTTP 500 there:
             # the agent records llm_unavailable)
             "invalid_output_pct": round(100 * statistics.mean(_invalid(r) for r in rows), 1),
+            "footprint_server_peak_mb": max(((r.get("footprint_mb") or {}).get("server_peak") or 0) for r in rows)
+            or None,
+            "footprint_total_peak_mb": max(((r.get("footprint_mb") or {}).get("total_peak") or 0) for r in rows)
+            or None,
+            # the decision rule (docs/review/ASSISTANT_ARCHITECTURE.md): completion on each base seed, and its spread
+            "completion_by_seed": {
+                str(sd): round(100 * statistics.mean(r["completed"] for r in rows if r["seed"] == sd), 1)
+                for sd in sorted({r["seed"] for r in rows})
+                if sd in SEEDS
+            },
+            "seed_spread": _spread(rows),
+            "arabic_all": _pct([r["completed"] for r in rows if r["lang"] != "en"]),
+            "english_all": _pct([r["completed"] for r in rows if r["lang"] == "en"]),
+            "deadline_runs_pct": round(
+                100 * statistics.mean(bool(DEADLINE_CODES & set(r["trace"].get("error_codes", []))) for r in rows), 1
+            ),
         }
     return table
 

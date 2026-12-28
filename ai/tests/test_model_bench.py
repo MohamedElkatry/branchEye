@@ -314,3 +314,19 @@ def test_each_language_has_its_own_server_slot(monkeypatch):
     monkeypatch.setattr("clients.local_llm.post_chat", lambda client, url, payload, **kw: sent.append(payload) or {})
     run.SeededLLM("bench", "http://127.0.0.1:1", seed=1, slot=1, max_retries=0)._send({"messages": []}, 1.0)
     assert sent[0]["id_slot"] == 1 and sent[0]["seed"] == 1
+
+
+def test_the_seed_spread_is_max_minus_min_completion_per_part(tmp_path):
+    def row(seed, hidden, ok, lang="en", cid="x"):
+        return {"model": "m-A", "id": cid, "seed": seed, "hidden": hidden, "completed": ok, "lang": lang,
+                "kind": "single", "seconds": 1.0, "model_calls": 1, "checks": {}, "measures": {},
+                "evidence_coverage": 1.0, "contradictions": 0, "bad_replies": 0, "error": None,
+                "trace": {"error_codes": []}, "fault": None, "unsupported_numbers": [], "false_refs": []}  # fmt: skip
+
+    rows = [row(101, False, True), row(202, False, False), row(303, False, True),
+            row(101, True, True), row(202, True, True), row(303, True, True, lang="ar")]  # fmt: skip
+    (tmp_path / "m-A.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    s = run.summarize(tmp_path)["m-A"]
+    assert s["seed_spread"] == {"visible": 100.0, "hidden": 0.0}
+    assert s["completion_by_seed"] == {"101": 100.0, "202": 50.0, "303": 100.0}
+    assert s["english_all"] == 80.0 and s["arabic_all"] == 100.0
