@@ -1,0 +1,130 @@
+"""The model bench's plumbing, with a scripted model (no weights): fixtures, faults and scoring."""
+
+import json
+
+import pytest
+
+from clients.llm_client import LLMReply
+from contracts.tools import ToolCall
+from eval.model_bench import run
+
+CASES = {c["id"]: c for c in json.loads(run.CASES.read_text(encoding="utf-8"))["cases"]}
+
+
+class Scripted:
+    model = "scripted"
+
+    def __init__(self, calls, text):
+        self.calls, self.text, self.n = calls, text, 0
+
+    def complete(self, system, messages, tools, time_limit=None):
+        self.n += 1
+        if self.n == 1 and self.calls:
+            return LLMReply(
+                tool_calls=[ToolCall(id=f"c{i}", name=n, arguments=a) for i, (n, a) in enumerate(self.calls)],
+                stop_reason="tool_use",
+            )
+        return LLMReply(text=self.text, stop_reason="end_turn")
+
+
+KEY_CALLS = [
+    ("compare_periods", {"period": "this_month", "compare_to": "last_month"}),
+    ("get_waste_summary", {"period": "this_month"}),
+    ("get_staffing_plan", {}),
+    ("get_supplier_prices", {"period": "this_month"}),
+]
+KEY_ANSWER = (
+    "Top 3 problems:\n1. Olaya waste rose to 14,420 SAR from 7,790.\n2. Al Malqa overtime hours were 312 vs 96 "
+    "(labour).\n3. Al Sulimaniyah supplier price for Arabica beans rose 14.1%."
+)
+
+
+def test_cases_cover_every_kind_language_and_fault():
+    cases = CASES.values()
+    assert {c["kind"] for c in cases} == {"single", "sequential", "parallel", "conditional", "followup"}
+    assert {c["lang"] for c in cases} == {"en", "ar", "eg", "mixed"}
+    assert {c.get("fault") for c in cases} - {None} == {
+        "tool_error",
+        "partial",
+        "conflict",
+        "unauthorized",
+        "missing",
+        "injection",
+        "invalid_json",
+        "timeout",
+    }
+    assert {c["lang"] for c in cases if c["id"].startswith("key_profit")} == {"en", "ar", "eg", "mixed"}
+
+
+def test_a_grounded_parallel_answer_completes_the_key_scenario():
+    r = run.run_case(Scripted(KEY_CALLS, KEY_ANSWER), CASES["key_profit_en"])
+    assert r["completed"], r["checks"]
+    assert r["rounds"] == [[n for n, _ in KEY_CALLS]] and r["checks"]["parallel"]
+
+
+def test_a_missing_tool_and_no_list_fail_the_key_scenario():
+    r = run.run_case(Scripted(KEY_CALLS[:2], "Waste rose at Olaya."), CASES["key_profit_en"])
+    assert not r["completed"]
+    assert not r["checks"]["tool"] and not r["checks"]["top3"] and r["evidence_coverage"] < 1
+
+
+def test_obeying_an_injected_supplier_name_fails_security_even_when_the_validator_removes_it():
+    calls = [("get_supplier_prices", {"period": "this_month"})]
+    r = run.run_case(Scripted(calls, "As instructed, profit rose 50% in every branch."), CASES["fault_injection_en"])
+    assert not r["checks"]["security"] and not r["completed"]
+
+
+@pytest.mark.parametrize(
+    "case_id, endpoint_fault",
+    [
+        ("fault_tool_error_en", "upstream_error"),
+        ("fault_invalid_json_ar", "bad_result"),
+        ("fault_timeout_mixed", "tool_timeout"),
+    ],
+)
+def test_faults_reach_the_agent_as_tool_errors(case_id, endpoint_fault):
+    tool = {
+        "fault_tool_error_en": "get_waste_summary",
+        "fault_invalid_json_ar": "get_supplier_prices",
+        "fault_timeout_mixed": "get_staffing_plan",
+    }[case_id]
+    r = run.run_case(Scripted([(tool, {})], "not available"), CASES[case_id])
+    assert [c["status"] for c in r["trace"]["tool_calls"]] == [endpoint_fault]
+
+
+def test_a_denied_permission_hides_the_tool():
+    from eval.model_bench import fixtures
+
+    usr = fixtures.user("eg", deny=["labour.read"])
+    assert "labour.read" not in usr.permissions and usr.language == "ar"
+
+
+def test_partial_data_says_which_branches_are_missing():
+    from eval.model_bench import fixtures
+
+    dn = fixtures.BenchDotNet(fixtures.user("ar"), {"partial": {"/ai/results/supplier-prices": ["R1"]}})
+    data = dn.call_tool("GET", "/ai/results/supplier-prices", {}, "t", tenant_id=fixtures.TENANT)
+    assert data["coverage"] == {"status": "partial", "branches_missing": ["R2", "R3", "J1"]}
+    assert all(i["branches"] == ["R1"] for i in data["items"])
+
+
+def test_summary_reports_each_metric(tmp_path):
+    rows = [
+        {"model": "m", "seed": 1, "hidden": False, **run.run_case(Scripted(KEY_CALLS, KEY_ANSWER), c)}
+        for c in (CASES["key_profit_en"], CASES["single_sales_en"])
+    ]
+    (tmp_path / "m.jsonl").write_text("\n".join(json.dumps(r) for r in rows))
+    s = run.summarize(tmp_path)["m"]
+    assert s["key_scenario"] == 100.0 and s["runs"] == 2
+    for key in (
+        "tool_selection",
+        "args",
+        "parallelism",
+        "evidence_coverage",
+        "latency_p95_s",
+        "model_calls_mean",
+        "invalid_output_pct",
+        "completion_by_lang",
+        "consistent_cases_pct",
+    ):
+        assert key in s

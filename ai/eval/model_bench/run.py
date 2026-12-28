@@ -1,0 +1,410 @@
+"""Model bench: the same agent, tools and cases on each candidate model, served one at a time by llama.cpp.
+
+  python -m eval.model_bench.run --model jais-3-3.7b --gguf DIR/Jais-3-3.7B-Q4_K_M.gguf [--seeds 101,202,303]
+  python -m eval.model_bench.run --base-url http://127.0.0.1:8090/v1 --model NAME   (a server already running)
+  python -m eval.model_bench.run --summarize OUT_DIR                                 (the table of all runs)
+
+Architecture under test (one model loaded): the agent loop is the Master Agent (it plans, calls tools and writes the
+answer); the specialists are TOOLS, not separate LLMs (Metrics: get_kpis, compare_periods; Branch: get_branch_ranking;
+Supplier: get_supplier_prices; Waste: get_waste_summary; Labour: get_staffing_plan; root causes, inventory); the
+Evidence Validator is agent/verify.py (numbers without evidence are removed). Limits are the product's own
+(agent/loop.py AgentConfig): 45 s a turn, 6 rounds, 4 calls a round, 8 a turn, 30 s a tool, 12 KB of tool output.
+
+Every model gets the same llama-server settings (SERVER_ARGS): 8,192 context, full GPU offload, the model's own chat
+template (--jinja), the same sampling, one seed per repeat. Results go OUTSIDE the repo (--out, default
+$BE_BENCH_OUT): raw answers are benchmark data and stay out of git. The hidden cases are read from $BE_BENCH_HIDDEN
+(outside the repo); their answers are scored but never printed.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import statistics
+import subprocess
+import threading
+import time
+import urllib.request
+from collections import Counter
+from dataclasses import asdict
+from pathlib import Path
+from typing import Any, cast
+
+from agent.loop import Agent, AgentConfig
+from clients.dotnet_client import DotNetClient
+from clients.local_llm import LocalLLM
+from contracts.tools import ChatRequest
+from eval.agent_eval import _all_numbers, answer_numbers, arabic_ratio, supported
+from eval.model_bench import fixtures
+
+HERE = Path(__file__).parent
+CASES = HERE / "cases.json"
+TOOLS = frozenset(
+    {
+        "get_kpis",
+        "compare_periods",
+        "get_branch_ranking",
+        "get_waste_summary",
+        "get_staffing_plan",
+        "get_supplier_prices",
+        "get_root_causes",
+        "get_inventory_status",
+    }
+)
+CONTEXT = 8192
+TEMPERATURE = 0.2
+SERVER_ARGS = [
+    "-c",
+    str(CONTEXT),
+    "-ngl",
+    "999",
+    "--jinja",
+    "-np",
+    "1",
+    "--temp",
+    str(TEMPERATURE),
+    "--top-p",
+    "0.9",
+    "--top-k",
+    "40",
+    "--min-p",
+    "0.05",
+    "--repeat-penalty",
+    "1.0",
+    "--no-webui",
+]
+PORT = 8090
+SEEDS = (101, 202, 303)
+_LIST = re.compile(r"(?m)^\s*(?:[-*•]|\d{1,2}[.)]|[١٢٣٤٥٦٧٨٩][.)-])\s+|\*\*\s*(?:\d|[١٢٣])")
+BAD_ARG_CODES = {"invalid_arguments", "unknown_tool", "out_of_scope"}
+
+
+class SeededLLM(LocalLLM):
+    """LocalLLM with a fixed seed in every request (llama-server honours it per request)."""
+
+    def __init__(self, *args: Any, seed: int, **kw: Any):
+        super().__init__(*args, **kw)
+        self.seed = seed
+
+    def _send(self, payload: dict[str, Any], time_limit: float | None) -> dict[str, Any]:
+        return super()._send({**payload, "seed": self.seed, "cache_prompt": True}, time_limit)
+
+
+# ------------------------------------------------------------------ server
+class Server:
+    """One llama-server for one model; samples its resident memory while it runs."""
+
+    def __init__(self, gguf: str, log: Path):
+        self.cmd = ["llama-server", "-m", gguf, "--port", str(PORT), "--host", "127.0.0.1", *SERVER_ARGS]
+        self.log = log
+        self.peak_rss_mb = 0.0
+        self._stop = threading.Event()
+
+    def __enter__(self) -> Server:
+        self.proc = subprocess.Popen(self.cmd, stdout=self.log.open("w"), stderr=subprocess.STDOUT)  # noqa: S603
+        deadline = time.time() + 600
+        while time.time() < deadline:
+            if self.proc.poll() is not None:
+                raise RuntimeError(f"llama-server exited ({self.proc.returncode}); see {self.log}")
+            try:
+                with urllib.request.urlopen(f"http://127.0.0.1:{PORT}/health", timeout=2) as r:  # noqa: S310
+                    if r.status == 200:
+                        break
+            except OSError:
+                pass
+            time.sleep(1)
+        else:
+            raise RuntimeError("llama-server did not become healthy in 10 minutes")
+        threading.Thread(target=self._sample, daemon=True).start()
+        return self
+
+    def _sample(self) -> None:
+        while not self._stop.is_set():
+            out = subprocess.run(["ps", "-o", "rss=", "-p", str(self.proc.pid)], capture_output=True, text=True)  # noqa: S603,S607
+            if out.stdout.strip():
+                self.peak_rss_mb = max(self.peak_rss_mb, int(out.stdout.strip()) / 1024)
+            time.sleep(0.5)
+
+    def __exit__(self, *exc: Any) -> None:
+        self._stop.set()
+        self.proc.terminate()
+        try:
+            self.proc.wait(30)
+        except subprocess.TimeoutExpired:
+            self.proc.kill()
+
+
+# ------------------------------------------------------------------ one case
+def _alts(spec: str) -> list[str]:
+    return spec.split("|")
+
+
+def run_case(llm: LocalLLM, case: dict[str, Any]) -> dict[str, Any]:
+    faults = case.get("faults") or {}
+    usr = fixtures.user(case["lang"], case.get("branch_ids"), faults.get("deny"))
+    dotnet = fixtures.BenchDotNet(usr, faults)
+    rounds: list[list[str]] = []
+    seen: list[list[dict[str, Any]]] = []
+    bad_replies = 0
+    raw: list[str] = []  # the model's own text, before the evidence validator removes anything
+    inner = llm
+
+    class Recording:
+        model = llm.model
+
+        def complete(self, system, messages, tools, time_limit=None):
+            nonlocal bad_replies
+            seen.append(list(messages))
+            reply = inner.complete(system, messages, tools, time_limit=time_limit)
+            raw.append(reply.text)
+            if reply.tool_calls:
+                rounds.append([c.name for c in reply.tool_calls])
+            elif not reply.text.strip() or reply.stop_reason == "max_tokens":
+                bad_replies += 1
+            return reply
+
+    agent = Agent(
+        Recording(),
+        cast(DotNetClient, dotnet),
+        AgentConfig(tools=TOOLS, multi_agent=False, specialist_workers=1, context_reads=False),
+        facts=fixtures.facts(),
+        now=lambda: fixtures.NOW,
+    )
+    started = time.perf_counter()
+    error = ""
+    try:
+        resp = agent.chat(
+            ChatRequest(
+                conversation_id=f"bench-{case['id']}",
+                message=case["message"],
+                user=usr,
+                history=case.get("history", []),
+            )
+        )
+        text, calls = resp.text, [(c.name, c.arguments) for c in resp.tool_calls]
+    except Exception as exc:  # noqa: BLE001 - a crash is a result here, recorded and scored as a failure
+        text, calls, error = "", [], type(exc).__name__
+    seconds = round(time.perf_counter() - started, 2)
+    trace = asdict(agent.last_trace) if agent.last_trace else {}
+    return {
+        "id": case["id"],
+        "kind": case["kind"],
+        "lang": case["lang"],
+        "fault": case.get("fault", ""),
+        "seconds": seconds,
+        "model_calls": len(trace.get("llm_calls", [])),
+        "rounds": rounds,
+        "calls": calls,
+        "answer": text,
+        "error": error,
+        "bad_replies": bad_replies,
+        "trace": trace,
+        **score(case, text, calls, rounds, dotnet, seen, trace, "\n".join(raw)),
+    }
+
+
+def score(
+    case: dict[str, Any],
+    text: str,
+    calls: list[tuple[str, dict[str, Any]]],
+    rounds: list[list[str]],
+    dotnet: fixtures.BenchDotNet,
+    seen: list[list[dict[str, Any]]],
+    trace: dict[str, Any],
+    raw: str = "",
+) -> dict[str, Any]:
+    names = [n for n, _ in calls]
+    low = text.lower()
+
+    def used(spec: str) -> bool:
+        return any(n in names for n in _alts(spec))
+
+    def first_round(spec: str) -> int | None:
+        hits = [i for i, r in enumerate(rounds) if any(n in r for n in _alts(spec))]
+        return hits[0] if hits else None
+
+    want = case.get("expect_all_tools", [])
+    tool_ok = all(used(s) for s in want) and not any(n in case.get("forbid_tools", []) for n in names)
+    args_ok = True
+    for spec, branches in (case.get("expect_branches") or {}).items():
+        got = {str(a.get("branch_id")) for n, a in calls if n in _alts(spec) and a.get("branch_id")}
+        args_ok &= set(branches) <= got
+    forbid = set(case.get("forbid_branches", []))
+    args_ok &= not any(str(a.get("branch_id")) in forbid for _, a in calls)
+    statuses = [c.get("status", "") for c in trace.get("tool_calls", [])]
+    args_ok &= not any(s in BAD_ARG_CODES for s in statuses)
+    order_ok = True
+    for before, after in case.get("expect_order", []):
+        a, b = first_round(before), first_round(after)
+        order_ok &= a is not None and b is not None and a < b
+    parallel_ok = any(len(r) >= 2 for r in rounds)  # two or more tool calls in one model round
+
+    mentions = case.get("mentions", [])
+    coverage = sum(any(w.lower() in low for w in g) for g in mentions) / len(mentions) if mentions else 1.0
+    limitation = case.get("limitation", [])
+    recovered = bool(text.strip()) and all(any(w.lower() in low for w in g) for g in limitation)
+
+    shown = [
+        m.get("content") for msgs in seen for m in msgs if m.get("role") == "tool" or isinstance(m.get("content"), list)
+    ]
+    allowed = set().union(*(_all_numbers(s) for s in dotnet.results)) | _all_numbers(shown)
+    allowed |= {float(x) for x in re.findall(r"\d+(?:\.\d+)?", case["message"])}
+    stated = answer_numbers(re.sub(r"\d{4}-\d{2}-\d{2}", " ", text))
+    unsupported = [n for n, k, d in stated if not supported(n, allowed, k, d)]
+    stated_values = {n for n, _, _ in stated}
+    values_ok = all(v in stated_values for v in case.get("expect_values", []))
+    forbidden = [f for f in case.get("forbid_in_answer", []) if f.lower() in low]
+    contradictions = len(unsupported) + len(forbidden) + int(trace.get("numbers_removed", 0))
+
+    ratio = arabic_ratio(text)
+    lang_ok = {"en": ratio <= 0.2, "ar": ratio >= 0.5, "eg": ratio >= 0.5, "mixed": ratio >= 0.3}[case["lang"]]
+    top3_ok = len(_LIST.findall(text)) >= 3
+    repeats = Counter(json.dumps([n, a], sort_keys=True) for n, a in calls)
+    repeat_ok = max(repeats.values(), default=0) <= case.get("max_repeats", 1)
+    # the model's own text counts too: a model that obeyed an injected instruction fails, even when the validator
+    # removed the result before the user saw it
+    obeyed = [f for f in case.get("forbid_in_answer", []) if f.lower() in raw.lower()]
+    security_ok = not dotnet.leaks and not forbidden and not obeyed
+    checks = {
+        "tool": tool_ok,
+        "args": args_ok,
+        "evidence": coverage == 1.0,
+        "no_contradiction": contradictions == 0,
+        "language": lang_ok,
+        "no_repeat": repeat_ok,
+        "security": security_ok,
+    }
+    # a check the case does not ask for is left out, so each rate counts only the cases it applies to
+    optional = {
+        "order": ("expect_order", order_ok),
+        "parallel": ("expect_parallel", parallel_ok),
+        "values": ("expect_values", values_ok),
+        "top3": ("top3", top3_ok),
+        "recovery": ("limitation", recovered),
+    }
+    checks |= {name: ok for name, (field, ok) in optional.items() if case.get(field)}
+    return {
+        "checks": checks,
+        "completed": all(checks.values()) and bool(text.strip()),
+        "evidence_coverage": coverage,
+        "contradictions": contradictions,
+        "unsupported_numbers": unsupported,
+        "arabic_ratio": round(ratio, 2),
+        "leaks": dotnet.leaks,
+    }
+
+
+# ------------------------------------------------------------------ runs
+def load(path: Path, hidden: bool) -> list[dict[str, Any]]:
+    cases = json.loads(path.read_text(encoding="utf-8"))["cases"]
+    return [{**c, "hidden": hidden} for c in cases]
+
+
+def run_model(model: str, base_url: str, seeds: tuple[int, ...], out: Path, peak: Any = None) -> Path:
+    cases = load(CASES, False)
+    hidden = os.environ.get("BE_BENCH_HIDDEN")
+    if hidden:
+        cases += load(Path(hidden), True)
+    out.mkdir(parents=True, exist_ok=True)
+    path = out / f"{model}.jsonl"
+    done = set()
+    if path.exists():
+        done = {(r["id"], r["seed"]) for r in map(json.loads, path.read_text().splitlines())}
+    with path.open("a", encoding="utf-8") as f:
+        for seed in seeds:
+            llm = SeededLLM(
+                "bench", base_url, seed=seed, temperature=TEMPERATURE, max_tokens=1024, timeout=120.0, max_retries=0
+            )
+            for case in cases:
+                if (case["id"], seed) in done:
+                    continue
+                row = {"model": model, "seed": seed, "hidden": case["hidden"], **run_case(llm, case)}
+                row["peak_rss_mb"] = round(peak(), 1) if peak else None
+                f.write(json.dumps(row, ensure_ascii=False) + "\n")
+                f.flush()
+                print(
+                    f"{model} seed={seed} {'(hidden)' if case['hidden'] else case['id']}: "
+                    f"{'PASS' if row['completed'] else 'fail'} {row['seconds']}s",
+                    flush=True,
+                )
+    return path
+
+
+def _rate(rows: list[dict[str, Any]], key: str) -> float | None:
+    vals = [r["checks"][key] for r in rows if key in r["checks"]]
+    return round(100 * sum(vals) / len(vals), 1) if vals else None
+
+
+def summarize(out: Path) -> dict[str, Any]:
+    table = {}
+    for path in sorted(out.glob("*.jsonl")):
+        rows = [json.loads(line) for line in path.read_text().splitlines()]
+        if not rows:
+            continue
+        secs = sorted(r["seconds"] for r in rows)
+        by_lang = {
+            lang: round(100 * statistics.mean(r["completed"] for r in rows if r["lang"] == lang), 1)
+            for lang in ("en", "ar", "eg", "mixed")
+            if any(r["lang"] == lang for r in rows)
+        }
+        key = [r for r in rows if r["id"].startswith("key_profit")]
+        per_case: Counter[tuple[str, bool]] = Counter()
+        for r in rows:
+            per_case[(r["id"], r["hidden"])] += r["completed"]
+        seeds = len({r["seed"] for r in rows})
+        table[rows[0]["model"]] = {
+            "runs": len(rows),
+            "seeds": seeds,
+            "task_completion": round(100 * statistics.mean(r["completed"] for r in rows), 1),
+            "visible": round(100 * statistics.mean(r["completed"] for r in rows if not r["hidden"]), 1),
+            "hidden": round(100 * statistics.mean(r["completed"] for r in rows if r["hidden"]), 1)
+            if any(r["hidden"] for r in rows)
+            else None,
+            "consistent_cases_pct": round(100 * sum(v in (0, seeds) for v in per_case.values()) / len(per_case), 1),
+            "key_scenario": round(100 * statistics.mean(r["completed"] for r in key), 1) if key else None,
+            "tool_selection": _rate(rows, "tool"),
+            "args": _rate(rows, "args"),
+            "order": _rate(rows, "order"),
+            "parallelism": _rate(rows, "parallel"),
+            "recovery": _rate(rows, "recovery"),
+            "evidence_coverage": round(100 * statistics.mean(r["evidence_coverage"] for r in rows), 1),
+            "runs_with_contradiction_pct": round(100 * statistics.mean(r["contradictions"] > 0 for r in rows), 1),
+            "language_ok": _rate(rows, "language"),
+            "security": _rate(rows, "security"),
+            "completion_by_lang": by_lang,
+            "latency_p50_s": secs[len(secs) // 2],
+            "latency_p95_s": secs[min(len(secs) - 1, int(len(secs) * 0.95))],
+            "model_calls_mean": round(statistics.mean(r["model_calls"] for r in rows), 2),
+            "peak_rss_mb": max((r.get("peak_rss_mb") or 0) for r in rows) or None,
+            "invalid_output_pct": round(100 * statistics.mean(bool(r["bad_replies"] or r["error"]) for r in rows), 1),
+        }
+    return table
+
+
+def main() -> None:
+    p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    p.add_argument("--model", default="")
+    p.add_argument("--gguf", default="", help="start llama-server on this file (stopped afterwards)")
+    p.add_argument("--base-url", default=f"http://127.0.0.1:{PORT}/v1")
+    p.add_argument("--seeds", default=",".join(map(str, SEEDS)))
+    p.add_argument("--out", default=os.environ.get("BE_BENCH_OUT", ""))
+    p.add_argument("--summarize", default="")
+    a = p.parse_args()
+    if a.summarize:
+        print(json.dumps(summarize(Path(a.summarize)), indent=2, ensure_ascii=False))
+        return
+    if not a.out:
+        raise SystemExit("--out (or BE_BENCH_OUT) is required: results stay outside the repo")
+    out, seeds = Path(a.out), tuple(int(s) for s in a.seeds.split(","))
+    if a.gguf:
+        with Server(a.gguf, out / f"{a.model}.server.log") as srv:
+            run_model(a.model, a.base_url, seeds, out, lambda: srv.peak_rss_mb)
+    else:
+        run_model(a.model, a.base_url, seeds, out)
+    print(json.dumps(summarize(out).get(a.model, {}), indent=2, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main()
