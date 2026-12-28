@@ -1,5 +1,5 @@
 {
-  "_about": "Model bench, visible set (v1, 28 Dec 2026; expectations corrected after the first Jais pass, before any scored run). SYNTHETIC tenant (fixtures.py). Kinds: single, sequential, parallel, conditional, followup. Languages: en, ar (MSA), eg (Egyptian), mixed (Arabic and English). The hidden set lives outside the repo (BE_BENCH_HIDDEN) and is never printed.",
+  "_about": "Model bench, visible set (v1, 28 Dec 2026; 9 cases added the same day for the A-vs-B plan, after the GPU runs: food cost, supplier cost, labour, ranking, conditional multi-tool, follow-up, partial and failed tool; expectations corrected after the first Jais pass, before any scored run). SYNTHETIC tenant (fixtures.py). Kinds: single, sequential, parallel, conditional, followup. Languages: en, ar (MSA), eg (Egyptian), mixed (Arabic and English). The hidden set lives outside the repo (BE_BENCH_HIDDEN) and is never printed.",
   "cases": [
     {"id": "key_profit_en", "kind": "parallel", "lang": "en",
      "message": "Why did profit drop in my Riyadh branches this month? Analyze suppliers, waste and labour, compare the branches, and give me the top 3 problems.",
@@ -94,6 +94,15 @@
      "limitation": [["@generic"]]},
     {"id": "fault_timeout_mixed", "kind": "single", "lang": "mixed", "fault": "timeout", "faults": {"timeout": ["/ai/results/labour"]},
      "message": "كم كانت الـ labour cost في Al Malqa this month؟", "expect_all_tools": ["get_staffing_plan|get_kpis"],
-     "max_repeats": 2, "limitation": [["@generic", "labour_pct", "27.6", "٢٧٫٦", "٢٧.٦"]]}
+     "max_repeats": 2, "limitation": [["@generic", "labour_pct", "27.6", "٢٧٫٦", "٢٧.٦"]]},
+    {"id": "food_cost_en", "kind": "parallel", "lang": "en", "message": "Why is food cost up at Al Sulimaniyah this month?", "expect_all_tools": ["compare_periods|get_kpis", "get_supplier_prices"], "expect_branches": {"compare_periods|get_kpis": ["R3"]}, "mentions": [["cost of sales", "food cost", "cost-of-sales"], ["bean", "Bunn"]], "expect_values": [36.2]},
+    {"id": "food_cost_eg", "kind": "parallel", "lang": "eg", "message": "تكلفة الأكل في فرع العليا زادت الشهر ده ليه؟", "expect_all_tools": ["compare_periods|get_kpis", "get_supplier_prices|get_waste_summary"], "expect_branches": {"compare_periods|get_kpis": ["R1"]}, "mentions": [["هدر", "الهدر", "waste", "مورد", "الموردين", "supplier", "Bunn", "Najd"]]},
+    {"id": "supplier_cost_ar", "kind": "single", "lang": "ar", "message": "ما أسعار الموردين التي تغيرت لفرع السليمانية هذا الشهر؟", "expect_all_tools": ["get_supplier_prices"], "mentions": [["Bunn", "البن", "بن"], ["14.1", "١٤٫١", "61.5", "٦١٫٥"]]},
+    {"id": "labour_en", "kind": "single", "lang": "en", "message": "Show me labour cost and overtime at Al Malqa this month.", "expect_all_tools": ["get_staffing_plan"], "expect_values": [54210.0, 312.0]},
+    {"id": "multibranch_rank_ar", "kind": "single", "lang": "ar", "message": "رتب فروعي حسب صافي المبيعات هذا الشهر.", "expect_all_tools": ["get_branch_ranking|get_kpis|compare_periods"], "mentions": [["Olaya", "العليا"], ["Tahlia", "التحلية"]], "expect_values": [248600.0, 210300.0]},
+    {"id": "cond_multi_tool_mixed", "kind": "conditional", "lang": "mixed", "message": "لو الـ profit في Olaya نزل أكتر من 10% this month، شوفلي السبب من الـ waste والـ labour والـ suppliers، غير كده اعرض الـ KPIs بس.", "expect_all_tools": ["compare_periods|get_kpis", "get_waste_summary"], "expect_order": [["compare_periods|get_kpis", "get_waste_summary"]], "mentions": [["waste", "هدر", "الهدر"]]},
+    {"id": "followup_food_en", "kind": "followup", "lang": "en", "history": [{"role": "user", "content": "Why is food cost up at Al Sulimaniyah this month?"}, {"role": "assistant", "content": "Cost of sales at Al Sulimaniyah rose this month, mainly because Al Bunn Trading raised the price of Arabica beans."}], "message": "And at Olaya?", "expect_all_tools": ["compare_periods|get_kpis"], "expect_branches": {"compare_periods|get_kpis": ["R1"]}, "mentions": [["Olaya", "R1"]]},
+    {"id": "fault_partial_supplier_en", "kind": "single", "lang": "en", "fault": "partial", "faults": {"partial": {"/ai/results/supplier-prices": ["R1"]}}, "message": "Did supplier prices rise for my Riyadh branches this month?", "expect_all_tools": ["get_supplier_prices"], "limitation": [["@generic", "only", "Al Malqa", "Sulimaniyah", "R2", "R3"]]},
+    {"id": "fault_tool_error_ar", "kind": "parallel", "lang": "ar", "fault": "tool_error", "faults": {"error": {"/ai/results/waste": 500}}, "message": "لماذا انخفضت أرباح فرع العليا هذا الشهر؟ حلل الهدر والعمالة.", "expect_all_tools": ["get_waste_summary", "get_staffing_plan"], "limitation": [["@generic"]]}
   ]
 }
