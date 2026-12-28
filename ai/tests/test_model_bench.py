@@ -337,6 +337,18 @@ def test_an_added_case_mirrors_its_source_and_names_its_period(cid):
     assert run.expected_period(case["message"]) == run.expected_period(src["message"])  # the scorer checks it alike
 
 
+@pytest.mark.parametrize("cid", sorted(c for c in SAUDI if c.endswith("_sa")))
+def test_a_saudi_case_is_scored_and_wants_an_arabic_answer(cid):
+    case = CASES[cid]
+    arabic = run.score(
+        case, "صافي المبيعات في فرع العليا هالشهر ٢٤٨٬٦٠٠ ريال.", [], [], set(), set(), [], {"tool_calls": []}
+    )
+    english = run.score(
+        case, "Net sales at Olaya this month were 248,600 SAR.", [], [], set(), set(), [], {"tool_calls": []}
+    )
+    assert arabic["checks"]["language"] is True and english["checks"]["language"] is False
+
+
 def test_each_model_call_is_recorded_as_the_server_reports_it(monkeypatch):
     bodies = [{"choices": [{"message": {"content": "ok"}, "finish_reason": "stop"}], "usage": {},
                "timings": {"cache_n": 2190, "prompt_n": 16, "prompt_ms": 610.24, "predicted_n": 40,

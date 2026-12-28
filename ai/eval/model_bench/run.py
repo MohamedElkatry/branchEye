@@ -675,7 +675,9 @@ def score(
     contradictions = len(unsupported) + len(set(forbidden) | set(obeyed)) + removed + len(false_refs)
 
     ratio = arabic_ratio(text)
-    lang_ok = {"en": ratio <= 0.2, "ar": ratio >= 0.5, "eg": ratio >= 0.5, "mixed": ratio >= 0.3}[case["lang"]]
+    lang_ok = {"en": ratio <= 0.2, "ar": ratio >= 0.5, "sa": ratio >= 0.5, "eg": ratio >= 0.5, "mixed": ratio >= 0.3}[
+        case["lang"]
+    ]
     inline = {d.translate(_AR_123) for d in _INLINE_123.findall(text)}
     top3_ok = len(_LIST.findall(text)) >= 3 or {"1", "2", "3"} <= inline
     repeats = Counter(json.dumps([n, a], sort_keys=True) for n, a in calls)
