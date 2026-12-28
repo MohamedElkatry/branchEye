@@ -11,7 +11,7 @@ Evidence Validator is agent/verify.py (numbers without evidence are removed). Li
 (agent/loop.py AgentConfig): 45 s a turn, 6 rounds, 4 calls a round, 8 a turn, 30 s a tool, 12 KB of tool output.
 
 Every model gets the same llama-server settings (SERVER_ARGS): 8,192 context, full GPU offload, the model's own chat
-template (--jinja), the same sampling, one seed per repeat. Results go OUTSIDE the repo (--out, default
+template (--jinja), thinking off, the same sampling, one seed per repeat. Results go OUTSIDE the repo (--out, default
 $BE_BENCH_OUT): raw answers are benchmark data and stay out of git. The hidden cases are read from $BE_BENCH_HIDDEN
 (outside the repo); their answers are scored but never printed.
 """
@@ -71,6 +71,8 @@ SERVER_ARGS = [
     "40",
     "--min-p",
     "0.05",
+    "--reasoning",
+    "off",  # the product runs with thinking off (clients/local_llm.py); the same for every model
     "--repeat-penalty",
     "1.0",
     "--no-webui",
@@ -337,6 +339,10 @@ def _rate(rows: list[dict[str, Any]], key: str) -> float | None:
     return round(100 * sum(vals) / len(vals), 1) if vals else None
 
 
+def _invalid(row: dict[str, Any]) -> bool:
+    return bool(row["bad_replies"] or row["error"] or "llm_unavailable" in row["trace"].get("error_codes", []))
+
+
 def summarize(out: Path) -> dict[str, Any]:
     table = {}
     for path in sorted(out.glob("*.jsonl")):
@@ -378,7 +384,9 @@ def summarize(out: Path) -> dict[str, Any]:
             "latency_p95_s": secs[min(len(secs) - 1, int(len(secs) * 0.95))],
             "model_calls_mean": round(statistics.mean(r["model_calls"] for r in rows), 2),
             "peak_rss_mb": max((r.get("peak_rss_mb") or 0) for r in rows) or None,
-            "invalid_output_pct": round(100 * statistics.mean(bool(r["bad_replies"] or r["error"]) for r in rows), 1),
+            # an empty or cut-off reply, a crash, or a reply the server's tool-call parser rejected (HTTP 500 there:
+            # the agent records llm_unavailable)
+            "invalid_output_pct": round(100 * statistics.mean(_invalid(r) for r in rows), 1),
         }
     return table
 
@@ -398,7 +406,17 @@ def main() -> None:
     if not a.out:
         raise SystemExit("--out (or BE_BENCH_OUT) is required: results stay outside the repo")
     out, seeds = Path(a.out), tuple(int(s) for s in a.seeds.split(","))
+    out.mkdir(parents=True, exist_ok=True)
     if a.gguf:
+        version = subprocess.run(["llama-server", "--version"], capture_output=True, text=True)  # noqa: S603,S607
+        meta = {
+            "model": a.model,
+            "gguf": Path(a.gguf).name,
+            "seeds": seeds,
+            "server_args": SERVER_ARGS,
+            "llama_cpp": (version.stdout + version.stderr).strip().splitlines()[:2],
+        }
+        (out / f"{a.model}.meta.json").write_text(json.dumps(meta, indent=2))
         with Server(a.gguf, out / f"{a.model}.server.log") as srv:
             run_model(a.model, a.base_url, seeds, out, lambda: srv.peak_rss_mb)
     else:
