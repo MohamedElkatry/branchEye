@@ -1,0 +1,79 @@
+"""Stock on hand and on order per branch and item, shared by the inventory and recipe_bom engines.
+
+on_hand  = the last stock count's counted quantity, plus deliveries after that count, less the usage implied by sales
+           (sales x recipe) and the recorded waste after it, up to the snapshot's last day. Never below zero. No count
+           for a branch-item: unknown (NaN), never zero.
+on_order = purchase lines ordered on or before the last day and delivered after it (the PO is still open).
+
+Tables (all from .NET, C-068): stock-counts, purchases, waste, bom (with sales-lines), items, suppliers.
+"""
+
+from __future__ import annotations
+
+import pandas as pd
+
+from engines.base import RunContext
+
+KEY = ["branch_id", "item_id"]
+
+
+def positions(ctx: RunContext) -> pd.DataFrame:
+    """branch_id, item_id, count_date, on_hand (NaN when never counted), on_order."""
+    snap, m = ctx.snapshot, ctx.marts
+    as_of = pd.Timestamp(snap.window[1])
+    counts = snap.tables.get("stock-counts")
+    purchases = snap.tables.get("purchases")
+    waste = snap.tables.get("waste")
+    usage = m.item_usage_daily
+    frames = []
+    if counts is not None and not counts.empty:
+        c = counts.assign(count_date=pd.to_datetime(counts["count_date"]), branch_id=counts["branch_id"].astype(str))
+        c = c[c["count_date"] <= as_of].sort_values("count_date")
+        frames.append(c.groupby(KEY, as_index=False).last()[[*KEY, "count_date", "counted_qty"]])
+    last = frames[0] if frames else pd.DataFrame(columns=[*KEY, "count_date", "counted_qty"])
+    on_order = pd.DataFrame(columns=[*KEY, "on_order"])
+    if purchases is not None and not purchases.empty:
+        p = purchases.assign(
+            order_date=pd.to_datetime(purchases["order_date"]),
+            delivery_date=pd.to_datetime(purchases["delivery_date"]),
+            branch_id=purchases["branch_id"].astype(str),
+        )
+        open_po = p[(p["order_date"] <= as_of) & (p["delivery_date"] > as_of)]
+        on_order = open_po.groupby(KEY, as_index=False).agg(on_order=("qty", "sum"))
+    out = last.merge(on_order, on=KEY, how="outer")
+    out["on_order"] = out["on_order"].fillna(0.0).astype(float)
+
+    def since(df: pd.DataFrame | None, date_col: str, qty: str) -> pd.Series:
+        if df is None or df.empty or last.empty:
+            return pd.Series(0.0, index=pd.MultiIndex.from_frame(out[KEY]))
+        d = df.assign(_d=pd.to_datetime(df[date_col]), branch_id=df["branch_id"].astype(str)).merge(
+            last[[*KEY, "count_date"]], on=KEY
+        )
+        d = d[(d["_d"] > d["count_date"]) & (d["_d"] <= as_of)]
+        return d.groupby(KEY)[qty].sum().reindex(pd.MultiIndex.from_frame(out[KEY]), fill_value=0.0)
+
+    received = since(purchases, "delivery_date", "qty")
+    used = since(usage, "business_date", "usage_qty")
+    wasted = since(waste, "waste_date", "qty")
+    on_hand = out["counted_qty"].to_numpy(dtype=float) + received.to_numpy() - used.to_numpy() - wasted.to_numpy()
+    out["on_hand"] = pd.Series(on_hand).clip(lower=0.0).to_numpy()  # NaN (never counted) stays NaN
+    return out.drop(columns=["counted_qty"]).sort_values(KEY).reset_index(drop=True)
+
+
+def item_info(ctx: RunContext) -> pd.DataFrame:
+    """item_id, name, unit, shelf_life_days, lead_time_days (NaN when unknown), base_unit_cost."""
+    items = ctx.snapshot.tables.get("items")
+    if items is None or items.empty:
+        return pd.DataFrame(columns=["item_id", "name", "unit", "shelf_life_days", "lead_time_days", "base_unit_cost"])
+    info = items.assign(item_id=items["item_id"].astype(str))
+    suppliers = ctx.snapshot.tables.get("suppliers")
+    if suppliers is not None and "lead_time_days" in suppliers and "supplier_id" in info:
+        lead = suppliers.set_index("supplier_id")["lead_time_days"]
+        info["lead_time_days"] = info["supplier_id"].map(lead)
+    else:
+        info["lead_time_days"] = float("nan")
+    cols = ["item_id", "name", "unit", "shelf_life_days", "lead_time_days", "base_unit_cost"]
+    for col in cols:
+        if col not in info:
+            info[col] = float("nan")
+    return info[cols]

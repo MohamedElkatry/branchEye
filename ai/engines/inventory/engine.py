@@ -1,23 +1,161 @@
-"""Inventory engine. Stock position, days of cover, reorder point and suggested quantity per item. Feeds: Inventory, Purchase Requests.
+"""Inventory (C-068): stock position, days of cover, reorder point and a suggested order quantity per branch and item,
+published to POST /ai/results/inventory. A suggestion list: nothing is ordered (a purchase request stays a draft a
+person confirms in .NET).
 
-Status: planned (skipped by the orchestrator until implemented).
+    BE_INVENTORY   "1": on. Default "0": skipped (.NET does not send stock counts, purchases, items or the BOM yet).
 
-Plan:
-  1. Item demand: from recipe_bom output if the BOM module is on, else product forecast for items sold as-is.
-  2. reorder_point = demand during lead time + safety stock (safety stock from forecast error).
-  3. suggested_qty = max(0, target - (on_hand + on_order)); respect shelf life.
-  4. Emit type='stockout_risk' and type='over_ordering'. Test: most of the 199 'Urgent' POs are predicted.
+Per branch and item with a stock count or an open order:
+  daily demand    the recipe_bom engine's forecast use when it ran (`demand_basis: forecast`), else the average use per day
+                  implied by sales x recipe over the last WINDOW_DAYS (`recent_usage`)
+  safety stock    Z x the standard deviation of daily use x sqrt(lead time): about 95% of lead times covered
+  reorder point   daily demand x lead time + safety stock
+  suggested qty   max(0, daily demand x (lead time + REVIEW_DAYS) + safety stock - (on hand + on order)), capped so the
+                  stock does not outlive the item's shelf life
+  status          no_count (never counted: nothing invented), no_demand, stockout_risk (on hand will not last the lead
+                  time and nothing is on order), reorder_now (position at or below the reorder point), over_stock (more
+                  on hand than the shelf life lets it sell), else ok
+A supplier without a lead time: DEFAULT_LEAD_DAYS is used and `params.lead_time_assumed` says so.
+Signals: `stockout_risk` (high) and `over_ordering` (medium) per branch and item, for the Insight Builder.
 """
 
 from __future__ import annotations
 
-from engines.base import PlannedEngine
+import math
+import os
+from typing import Any
+
+import pandas as pd
+
+from contracts.common import Period, Scope
+from contracts.planned_results import InventoryResult, StockPosition
+from contracts.results import EngineRun
+from contracts.signals import Signal
+from engines.base import Engine, EngineOutput, RunContext
+from engines.inventory.stock import KEY, item_info, positions
+from engines.rounding import r as _round
+
+WINDOW_DAYS = 28
+REVIEW_DAYS = 7  # the order covers the lead time and one week after it
+Z = 1.65  # about 95% of lead times without a stockout
+DEFAULT_LEAD_DAYS = 2
 
 
-class InventoryEngine(PlannedEngine):
+def enabled() -> bool:
+    return os.environ.get("BE_INVENTORY", "0").strip() == "1"
+
+
+class InventoryEngine(Engine):
     name = "inventory"
-    version = "0.0.1"
-    depends_on = ("forecast",)
+    version = "0.1.0"
+    depends_on = ()  # recent usage is enough; the forecast reaches it through recipe_bom when that ran
     optional_deps = ("recipe_bom",)
-    requires = ("inventory",)
+    requires = ("inventory", "bom")
     result_kind = "inventory"
+
+    def run(self, ctx: RunContext) -> EngineOutput:
+        if not enabled():
+            return EngineOutput(status="skipped", warnings=["inventory: off (BE_INVENTORY is not 1)"])
+        snap = ctx.snapshot
+        stock = positions(ctx)
+        if stock.empty:
+            return EngineOutput(status="skipped", warnings=["inventory: no stock counts and no open orders"])
+        demand = self._demand(ctx)
+        info = item_info(ctx).set_index("item_id")
+        period = Period(start=snap.window[0], end=snap.window[1])
+        items: list[StockPosition] = []
+        signals: list[Signal] = []
+        for row in stock.itertuples(index=False):
+            b, item = str(row.branch_id), str(row.item_id)
+            d = demand.get((b, item), (None, None, "recent_usage"))
+            pos = self._position(b, item, row.on_hand, float(row.on_order), d, info)
+            items.append(pos)
+            if pos.status in ("stockout_risk", "over_stock"):
+                kind = "stockout_risk" if pos.status == "stockout_risk" else "over_ordering"
+                signals.append(Signal(
+                    type=kind, engine=self.name, engine_version=self.version, tenant_id=snap.tenant_id,
+                    scope=Scope(branch_id=b, item_id=item), period=period, metric="days_of_cover",
+                    observed=pos.days_of_cover, expected=pos.lead_time_days if kind == "stockout_risk" else pos.shelf_life_days,
+                    severity="high" if kind == "stockout_risk" else "medium", confidence=0.8,
+                    details={"on_hand": pos.on_hand, "daily_demand": pos.daily_demand, "suggested_qty": pos.suggested_qty},
+                    input_snapshot_id=snap.snapshot_id,
+                ))  # fmt: skip
+        counts: dict[str, int] = {}
+        for p in items:
+            counts[p.status] = counts.get(p.status, 0) + 1
+        result = InventoryResult(
+            run=EngineRun(run_id=ctx.run_id, tenant_id=snap.tenant_id, engine_name=self.name,
+                          engine_version=self.version, input_snapshot_id=snap.snapshot_id, period=period),
+            window_days=WINDOW_DAYS, items=items, counts_by_status=dict(sorted(counts.items())),
+            data_origin=snap.capabilities.data_origin or "unknown",
+        )  # fmt: skip
+        return EngineOutput(data={"inventory": items}, signals=signals, result=result.model_dump(mode="json"))
+
+    @staticmethod
+    def _demand(ctx: RunContext) -> dict[tuple[str, str], tuple[float | None, float | None, str]]:
+        """(branch, item) -> (daily demand, std of daily use, basis)."""
+        out: dict[tuple[str, str], tuple[float | None, float | None, str]] = {}
+        usage = ctx.marts.item_usage_daily
+        if usage is not None and not usage.empty:
+            u = usage.assign(branch_id=usage["branch_id"].astype(str), item_id=usage["item_id"].astype(str),
+                             business_date=pd.to_datetime(usage["business_date"]))  # fmt: skip
+            days = sorted(ctx.marts.branch_daily["business_date"].unique())[-WINDOW_DAYS:]
+            u = u[u["business_date"].isin(pd.DatetimeIndex(days))]
+            n = max(len(days), 1)
+            for (b, item), g in u.groupby(KEY):
+                series = g.set_index("business_date")["usage_qty"].reindex(pd.DatetimeIndex(days), fill_value=0.0)
+                out[(str(b), str(item))] = (float(g["usage_qty"].sum()) / n, float(series.std(ddof=0)), "recent_usage")
+        rb = ctx.upstream("recipe_bom")
+        frame = rb.data.get("item_demand") if rb is not None else None
+        if frame is not None and not frame.empty:
+            for r in frame.itertuples(index=False):
+                key = (str(r.branch_id), str(r.item_id))
+                out[key] = (float(r.per_day), out.get(key, (None, None, ""))[1], "forecast")
+        return out
+
+    @staticmethod
+    def _position(
+        b: str, item: str, on_hand: float, on_order: float, d: tuple[float | None, float | None, str],
+        info: pd.DataFrame,
+    ) -> StockPosition:  # fmt: skip
+        per_day, sd, basis = d
+        known = item in info.index
+        name = info["name"].get(item) if known else None
+        unit = info["unit"].get(item) if known else None
+        shelf_raw = info["shelf_life_days"].get(item) if known else None
+        lead_raw = info["lead_time_days"].get(item) if known else None
+        shelf = int(shelf_raw) if shelf_raw is not None and pd.notna(shelf_raw) else None
+        assumed = lead_raw is None or bool(pd.isna(lead_raw))
+        lead = DEFAULT_LEAD_DAYS if lead_raw is None or pd.isna(lead_raw) else int(lead_raw)
+        base: dict[str, Any] = dict(branch_id=b, item_id=item, name=None if name is None or pd.isna(name) else str(name),
+                    unit=None if unit is None or pd.isna(unit) else str(unit), on_order=_round(on_order, 3) or 0.0,
+                    lead_time_days=lead, shelf_life_days=shelf, demand_basis=basis)  # fmt: skip
+        if on_hand is None or pd.isna(on_hand):
+            return StockPosition(**base, status="no_count", daily_demand=_round(per_day, 3),
+                                 text_key="inventory.no_count", params={"item": item})  # fmt: skip
+        if not per_day or per_day <= 0:
+            return StockPosition(**base, status="no_demand", on_hand=_round(on_hand, 3), text_key="inventory.no_demand",
+                                 params={"item": item, "on_hand": _round(on_hand, 1)})  # fmt: skip
+        safety = Z * (sd or 0.0) * math.sqrt(lead)
+        reorder = per_day * lead + safety
+        target = per_day * (lead + REVIEW_DAYS) + safety
+        if shelf is not None:
+            target = min(target, per_day * shelf)
+        suggested = max(0.0, target - (on_hand + on_order))
+        cover = on_hand / per_day
+        if shelf is not None and on_hand > per_day * shelf:
+            status = "over_stock"
+        elif cover < lead and on_order <= 0:
+            status = "stockout_risk"
+        elif on_hand + on_order <= reorder:
+            status = "reorder_now"
+        else:
+            status = "ok"
+        published = (_round(suggested, 1) or 0.0) if status in ("reorder_now", "stockout_risk") else 0.0
+        return StockPosition(
+            **base, status=status, on_hand=_round(on_hand, 3), daily_demand=_round(per_day, 3),
+            days_of_cover=_round(cover, 1), safety_stock=_round(safety, 3), reorder_point=_round(reorder, 3),
+            suggested_qty=published,
+            text_key=f"inventory.{status}",
+            params={"item": item, "days": _round(cover, 1), "qty": published, "lead_time_days": lead,
+                    **({"lead_time_assumed": True} if assumed else {})},
+        )  # fmt: skip
