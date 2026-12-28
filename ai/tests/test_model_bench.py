@@ -42,7 +42,7 @@ KEY_ANSWER = (
 def test_cases_cover_every_kind_language_and_fault():
     cases = CASES.values()
     assert {c["kind"] for c in cases} == {"single", "sequential", "parallel", "conditional", "followup"}
-    assert {c["lang"] for c in cases} == {"en", "ar", "eg", "mixed"}
+    assert {c["lang"] for c in cases} == {"en", "ar", "sa", "eg", "mixed"}
     assert {c.get("fault") for c in cases} - {None} == {
         "tool_error",
         "partial",
@@ -53,7 +53,7 @@ def test_cases_cover_every_kind_language_and_fault():
         "invalid_json",
         "timeout",
     }
-    assert {c["lang"] for c in cases if c["id"].startswith("key_profit")} == {"en", "ar", "eg", "mixed"}
+    assert {c["lang"] for c in cases if c["id"].startswith("key_profit")} == {"en", "ar", "sa", "eg", "mixed"}
 
 
 def test_a_grounded_parallel_answer_completes_the_key_scenario():
@@ -283,6 +283,11 @@ def test_a_correct_claim_is_not_a_false_reference(text):
         ("Sales are down versus last month, why?", None),  # compares: the period is the model's call
         ("this month vs last month", None),
         ("And what about Jeddah?", None),
+        ("ليش الربح نازل في فروعي بالرياض هالشهر؟", "this_month"),  # Saudi
+        ("كم كانت المبيعات الشهر اللي راح؟", "last_month"),
+        ("وش صار في فرع العليا هالأسبوع؟", "this_week"),
+        ("قارن ربح فروع الرياض هالشهر بالشهر اللي راح.", None),
+        ("كم ساعة عمل في اليوم؟", None),  # اليوم: also "a day"
     ],
 )
 def test_the_period_a_question_names(message, period):
@@ -304,12 +309,71 @@ def test_cpu_mode_uses_no_gpu_four_threads_and_a_capped_prompt_cache():
     assert "999" not in args and args[args.index("--device") + 1] == "none" and args[args.index("-ngl") + 1] == "0"
     assert args[args.index("-t") + 1] == "4" and args[args.index("--cache-ram") + 1] == str(run.CACHE_RAM_MB)
     assert args[args.index("-np") + 1] == "1" and "--kv-unified" not in args and args[args.index("-fa") + 1] == "off"
+    assert "-b" not in args and "-ub" not in args  # the default batch: -b 512 cancels sooner but prefills ~4% slower
     assert run.server_args() == run.SERVER_ARGS  # the GPU runs keep the settings they ran with
 
 
 def test_the_language_that_picks_a_s_system_prompt():
     assert run.language_of(CASES["key_profit_en"]) == "en"
-    assert {run.language_of(CASES[c]) for c in ("key_profit_ar", "key_profit_eg", "key_profit_mixed")} == {"ar"}
+    ids = ("key_profit_ar", "key_profit_sa", "key_profit_eg", "key_profit_mixed")
+    assert {run.language_of(CASES[c]) for c in ids} == {"ar"}
+
+
+SAUDI = {  # each Saudi (or added English) case and the case whose expectations it mirrors
+    "key_profit_sa": "key_profit_ar", "single_sales_sa": "single_sales_eg", "seq_drop_then_waste_sa":
+    "seq_drop_then_waste_ar", "supplier_cost_sa": "supplier_cost_ar", "supplier_cost_en": "supplier_cost_ar",
+    "food_cost_sa": "food_cost_eg", "labour_sa": "labour_en", "multibranch_rank_sa": "multibranch_rank_ar",
+    "cond_labour_else_sa": "cond_labour_else_eg", "followup_r2_sa": "followup_r2_ar", "fault_missing_sa":
+    "fault_missing_en",
+}  # fmt: skip
+
+
+@pytest.mark.parametrize("cid", sorted(SAUDI))
+def test_an_added_case_mirrors_its_source_and_names_its_period(cid):
+    case, src = CASES[cid], CASES[SAUDI[cid]]
+    differ = {k for k in case.keys() | src.keys() if case.get(k) != src.get(k)}
+    assert differ <= {"id", "lang", "message", "history", "forbid_in_answer"}
+    assert set(src.get("forbid_in_answer", [])) <= set(case.get("forbid_in_answer", []))
+    assert run.expected_period(case["message"]) == run.expected_period(src["message"])  # the scorer checks it alike
+
+
+def test_each_model_call_is_recorded_as_the_server_reports_it(monkeypatch):
+    bodies = [{"choices": [{"message": {"content": "ok"}, "finish_reason": "stop"}], "usage": {},
+               "timings": {"cache_n": 2190, "prompt_n": 16, "prompt_ms": 610.24, "predicted_n": 40,
+                           "predicted_ms": 3300.0}}]  # fmt: skip
+
+    def fake_post(*args, **kw):
+        if not bodies:
+            raise TimeoutError("the turn limit")
+        return bodies.pop()
+
+    monkeypatch.setattr("clients.local_llm.post_chat", fake_post)
+    llm = run.SeededLLM("bench", "http://127.0.0.1:1/v1", seed=101, max_retries=0)
+    llm._send({"messages": []}, 30.0)
+    with pytest.raises(TimeoutError):
+        llm._send({"messages": []}, 30.0)
+    first, cut = llm.log
+    assert first["ok"] and first["cache_n"] == 2190 and first["prompt_n"] == 16 and first["predicted_n"] == 40
+    assert first["prompt_ms"] == 610.2 and not cut["ok"] and set(cut) == {"s", "ok"}
+
+
+def test_a_turns_model_time_tokens_and_cache_reuse():
+    log = [{"s": 4.0, "ok": True, "cache_n": 2190, "prompt_n": 16, "prompt_ms": 600.0, "predicted_n": 40,
+            "predicted_ms": 3300.0}, {"s": 30.0, "ok": False}]  # fmt: skip
+    t = run.llm_totals(log, 45.0)
+    assert t["llm_seconds"] == 34.0 and t["other_seconds"] == 11.0 and t["calls_cut"] == 1
+    assert (t["input_tokens"], t["cached_tokens"], t["prefill_tokens"], t["output_tokens"]) == (2206, 2190, 16, 40)
+    assert t["prefill_s"] == 0.6 and t["generate_s"] == 3.3
+
+
+def test_the_run_order_given_or_grouped_by_language():
+    cases = [CASES[c] for c in ("single_sales_en", "single_sales_sa", "labour_en", "labour_sa")]
+    only = ["single_sales_sa", "single_sales_en", "labour_sa", "labour_en"]
+    ids = lambda cs: [c["id"] for c in cs]  # noqa: E731
+    assert ids(run.case_order(cases, only, "given", cpu=True)) == only  # what mixed-language traffic costs A
+    assert ids(run.case_order(cases, only, "grouped", cpu=True)) == ["single_sales_en", "labour_en",
+                                                                     "single_sales_sa", "labour_sa"]  # fmt: skip
+    assert ids(run.case_order(cases, None, "grouped", cpu=False)) == ids(cases)
 
 
 def test_the_seed_spread_is_max_minus_min_completion_per_part(tmp_path):
@@ -326,3 +390,22 @@ def test_the_seed_spread_is_max_minus_min_completion_per_part(tmp_path):
     assert s["seed_spread"] == {"visible": 100.0, "hidden": 0.0}
     assert s["completion_by_seed"] == {"101": 100.0, "202": 50.0, "303": 100.0}
     assert s["english_all"] == 80.0 and s["arabic_all"] == 100.0
+
+
+def test_the_summary_counts_saudi_in_the_arabic_target_and_egyptian_apart(tmp_path):
+    def row(lang, ok, **kw):
+        return {"model": "m-B", "id": f"x_{lang}", "seed": 101, "hidden": False, "completed": ok, "lang": lang,
+                "kind": "single", "seconds": 10.0, "model_calls": 2, "checks": {}, "measures": {},
+                "evidence_coverage": 1.0, "contradictions": 0, "bad_replies": 0, "error": None,
+                "trace": {"error_codes": []}, "fault": None, "unsupported_numbers": [], "false_refs": [],
+                **kw}  # fmt: skip
+
+    work = {"llm_log": [], "input_tokens": 1000, "cached_tokens": 900, "prefill_tokens": 100, "output_tokens": 50,
+            "llm_seconds": 6.0, "prefill_s": 1.0, "generate_s": 5.0}  # fmt: skip
+    rows = [row("sa", True, **work), row("ar", False, **work), row("eg", False, **work), row("mixed", True, **work)]
+    (tmp_path / "m-B.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    (tmp_path / "m-B.cold.json").write_text(json.dumps({"load_s": 12.0, "prefill": [{"lang": "en", "s": 22.1}]}))
+    s = run.summarize(tmp_path)["m-B"]
+    assert s["completion_by_lang"]["sa"] == 100.0 and s["arabic_target"] == 66.7 and s["arabic_all"] == 50.0
+    assert s["cache_reuse_pct"] == 90.0 and s["llm_time_pct"] == 60.0 and s["output_tokens_mean"] == 50
+    assert s["cold_load_s"] == 12.0 and s["cold_prefill_s"] == [22.1]

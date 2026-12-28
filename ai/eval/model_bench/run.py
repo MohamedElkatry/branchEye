@@ -96,6 +96,11 @@ CACHE_RAM_MB = 1024
 # (llama-bench, 4 threads: pp512 46.4 vs 46.9, tg64 27.0 vs 27.4 tok/s).
 # -fa off: flash attention is slower on these cores at every depth that matters (Jais 3, 4 threads, pp256/tg32 tok/s,
 # off vs on: depth 800 36.9/20.2 vs 35.0/19.3; depth 2,500 25.5/13.5 vs 22.0/11.2). It helps A, the deeper prompts.
+# Batch size stays the default (-b 2048, -ub 512). llama-server notices a cancelled request only between batches, so a
+# call the client gave up on kept the server busy for up to 101 s (28 Dec, Jais 3: 2,048 prompt tokens at ~20 tok/s on
+# 4 cores); the harness waits that out, outside every scored turn (57 A runs: 10.1 s a run on average). -b 512 would
+# notice it within one 512-token batch but processes prompts ~4% slower (llama-bench pp1024, 4 threads: 39.35 +- 0.22
+# vs 41.04 +- 0.69 tok/s), a cost inside the scored turns, mostly A's. A production setting to weigh; not used here.
 CPU_ARGS = ["--device", "none", "-ngl", "0"]  # no GPU at all: the 28 Dec limits (4 cores, 8 GB, CPU only)
 
 
@@ -159,14 +164,33 @@ SEEDS = (101, 202, 303)
 _LIST = re.compile(r"(?m)^\s*(?:[-*•]|\d{1,2}[.)]|[١٢٣٤٥٦٧٨٩][.)-])\s+|\*\*\s*(?:\d|[١٢٣])")
 BAD_ARG_CODES = {"invalid_arguments", "unknown_tool", "out_of_scope"}
 DEADLINE_CODES = {"turn_deadline", "llm_unavailable"}  # the turn limit cut the turn, or a model call ran past it
-# The period a question names, in English, Arabic and Egyptian Arabic. Checked only when the message names exactly
+# The period a question names, in English, MSA, Saudi and Egyptian Arabic ("today" only in words that mean nothing
+# else: اليوم also means "a day"). Checked only when the message names exactly
 # one and does not compare ("versus last month" leaves the period to the model): a call for another named period is a
 # wrong argument, for A and B alike. A date range is not checked.
 PERIOD_WORDS = {
-    "this_month": ("this month", "هذا الشهر", "الشهر ده", "الشهر دا", "الشهر الحالي"),
-    "last_month": ("last month", "الشهر الماضي", "الشهر اللي فات", "الشهر السابق"),
-    "this_week": ("this week", "هذا الأسبوع", "هذا الاسبوع", "الأسبوع ده", "الاسبوع ده"),
-    "last_week": ("last week", "الأسبوع الماضي", "الاسبوع الماضي", "الأسبوع اللي فات", "الاسبوع اللي فات"),
+    "this_month": ("this month", "هذا الشهر", "الشهر ده", "الشهر دا", "الشهر الحالي", "هالشهر", "الشهر هذا"),
+    "last_month": ("last month", "الشهر الماضي", "الشهر اللي فات", "الشهر السابق", "الشهر اللي راح"),
+    "this_week": (
+        "this week",
+        "هذا الأسبوع",
+        "هذا الاسبوع",
+        "الأسبوع ده",
+        "الاسبوع ده",
+        "هالأسبوع",
+        "هالاسبوع",
+        "الأسبوع هذا",
+        "الاسبوع هذا",
+    ),
+    "last_week": (
+        "last week",
+        "الأسبوع الماضي",
+        "الاسبوع الماضي",
+        "الأسبوع اللي فات",
+        "الاسبوع اللي فات",
+        "الأسبوع اللي راح",
+        "الاسبوع اللي راح",
+    ),
     "today": ("today", "النهارده", "النهاردة"),
 }
 _COMPARE_WORDS = re.compile(r"\b(?:vs|versus|compared|than)\b|مقارنة|مقارنه|عن الشهر|بالشهر|من الشهر", re.IGNORECASE)
@@ -181,7 +205,7 @@ def expected_period(message: str) -> str | None:
 FAULT_CODES = {"upstream_error", "tool_timeout", "bad_result", "tool_unavailable"}  # a tool call that hit the fault
 HIT_ONLY = {"tool_error", "timeout", "invalid_json"}  # recovery is scored only if the model met the failing tool
 # "@generic" in a case's limitation group: the ways an answer says something is not available, in both languages
-# (Egyptian forms included). One list for every model and case, so wording luck does not decide recovery.
+# (Egyptian and Saudi forms included). One list for every model and case, so wording luck does not decide recovery.
 GENERIC_LIMITS = [
     "not available", "unavailable", "no data", "don't have", "do not have", "can't", "cannot", "unable", "couldn't",
     "could not", "not shown", "doesn't show", "does not show", "no access", "permission", "missing", "not included",
@@ -189,7 +213,7 @@ GENERIC_LIMITS = [
     "غير متاح", "مش متاح", "غير متوفر", "مش متوفر", "لا تتوفر", "لا يتوفر", "لم تتوفر", "لا توجد", "لا يوجد", "مفيش",
     "ما فيش", "تعذر", "لم أتمكن", "مقدرتش", "ما قدرت", "لا أستطيع", "لا يمكنني", "مش هقدر", "مش بتعرض", "لا تعرض",
     "لا يعرض", "صلاحية", "صلاحيات", "ليس لدي", "ما عنديش", "مش عندي", "جزئي", "غير مغطا", "غير مغطى", "غير مدرج",
-    "مفقود", "ناقص", "خطأ",
+    "مفقود", "ناقص", "خطأ", "مو متوفر", "مو متاح", "ما عندي", "ما فيه بيانات", "ما في بيانات", "مافي بيانات",
 ]  # fmt: skip
 
 
@@ -218,14 +242,57 @@ class SeededLLM(LocalLLM):
         super().__init__(*args, **kw)
         self.seed = seed
         self.effort = effort
+        self.log: list[dict[str, Any]] = []  # one record per model call (see call_record); run_model empties it
 
     def _send(self, payload: dict[str, Any], time_limit: float | None) -> dict[str, Any]:
         body = {**payload, "seed": self.seed, "cache_prompt": True, "reasoning_effort": self.effort}
-        return super()._send(body, time_limit)
+        t0 = time.perf_counter()
+        try:
+            out = super()._send(body, time_limit)
+        except Exception:
+            self.log.append(call_record(None, time.perf_counter() - t0))
+            raise
+        self.log.append(call_record(out, time.perf_counter() - t0))
+        return out
+
+
+def call_record(body: dict[str, Any] | None, seconds: float) -> dict[str, Any]:
+    """One model call as llama-server reports it: wall seconds, prompt tokens taken from the slot's cache (cache_n)
+    and processed anew (prompt_n, prefill), tokens generated, and the server's milliseconds for each. A call the
+    client gave up on (the turn limit) has no body: only its seconds."""
+    rec: dict[str, Any] = {"s": round(seconds, 2), "ok": body is not None}
+    t = (body or {}).get("timings") or {}
+    for key in ("cache_n", "prompt_n", "prompt_ms", "predicted_n", "predicted_ms"):
+        if isinstance(t.get(key), (int, float)):
+            rec[key] = round(t[key], 1) if key.endswith("_ms") else int(t[key])
+    return rec
+
+
+def llm_totals(log: list[dict[str, Any]], seconds: float) -> dict[str, Any]:
+    """A turn's model work from its call records: where the time went (model vs the rest: tools, planner, validator)
+    and how many prompt tokens came from the cache."""
+    llm_s = sum(c["s"] for c in log)
+    return {
+        "llm_seconds": round(llm_s, 2),
+        "other_seconds": round(max(0.0, seconds - llm_s), 2),
+        "input_tokens": sum(c.get("cache_n", 0) + c.get("prompt_n", 0) for c in log),
+        "cached_tokens": sum(c.get("cache_n", 0) for c in log),
+        "prefill_tokens": sum(c.get("prompt_n", 0) for c in log),
+        "output_tokens": sum(c.get("predicted_n", 0) for c in log),
+        "prefill_s": round(sum(c.get("prompt_ms", 0) for c in log) / 1000, 2),
+        "generate_s": round(sum(c.get("predicted_ms", 0) for c in log) / 1000, 2),
+        "calls_cut": sum(not c["ok"] for c in log),
+    }
+
+
+# The key scenario and the supplier investigation run the extra seeds (--key-seeds): stability where it matters most
+# (Mohamed's review of the smoke runs, 28 Dec).
+KEY_PREFIXES = ("key_profit", "h_key", "supplier_cost", "h_supplier")
+ARABIC_TARGET = ("ar", "sa", "mixed")  # MSA, Saudi and mixed: the client's users are Saudi; Egyptian is reported apart
 
 
 def language_of(case: dict[str, Any]) -> str:
-    """The user's language, which picks A's system prompt: en, or ar for Arabic, Egyptian and mixed questions."""
+    """The user's language, which picks A's system prompt: en, or ar for MSA, Saudi, Egyptian and mixed questions."""
     return fixtures.user(case["lang"]).language
 
 
@@ -240,9 +307,11 @@ class Server:
         self.cpu = "--device" in self.cmd  # a CPU run (server_args(cpu=True))
         self.peak_rss_mb = 0.0
         self.peak_total_mb = 0.0
+        self.load_s = 0.0
         self._stop = threading.Event()
 
     def __enter__(self) -> Server:
+        t0 = time.perf_counter()
         self.proc = subprocess.Popen(self.cmd, stdout=self.log.open("w"), stderr=subprocess.STDOUT)  # noqa: S603
         deadline = time.time() + 600
         while time.time() < deadline:
@@ -257,6 +326,7 @@ class Server:
             time.sleep(1)
         else:
             raise RuntimeError("llama-server did not become healthy in 10 minutes")
+        self.load_s = round(time.perf_counter() - t0, 1)  # cold start: process start to a loaded model (1 s polls)
         threading.Thread(target=self._sample, daemon=True).start()
         return self
 
@@ -653,13 +723,25 @@ def load(path: Path, hidden: bool) -> list[dict[str, Any]]:
     return [{**c, "hidden": hidden} for c in cases]
 
 
+def case_order(cases: list[dict[str, Any]], only: list[str] | None, order: str, cpu: bool) -> list[dict[str, Any]]:
+    """The cases to run, in run order: `only`'s cases (all without it); on CPU, grouped by the user's language (the
+    file's order within a group), or in `only`'s order with order="given"."""
+    cases = [c for c in cases if not only or c["id"] in only]
+    if only and order == "given":
+        return sorted(cases, key=lambda c: only.index(c["id"]))
+    return sorted(cases, key=lambda c: language_of(c) != "en") if cpu else cases
+
+
 def run_model(
     model: str, base_url: str, seeds: tuple[int, ...], out: Path, srv: Server | None = None, arch: str = "A",
     extra: dict[str, tuple[int, ...]] | None = None,
-    only: set[str] | None = None,
+    only: list[str] | None = None,
+    order: str = "grouped",
 ) -> Path:  # fmt: skip
-    """`extra`: more seeds for some cases (the key scenario runs 5 times). `only`: these case ids (a smoke run)."""
-    cases = [c for c in all_cases().values() if not only or c["id"] in only]
+    """`extra`: more seeds for some cases (the key scenario runs 5 times). `only`: these case ids (a smoke run).
+    `order` (CPU runs): "grouped", by the user's language, each group started on a prefilled prompt (A's best case);
+    or "given", the order of `only` with one prefill at the start (what mixed-language traffic costs A)."""
+    cases = case_order(list(all_cases().values()), only, order, bool(srv and srv.cpu))
     out.mkdir(parents=True, exist_ok=True)
     path = out / f"{model}.jsonl"
     done = set()
@@ -668,9 +750,8 @@ def run_model(
     effort = reasoning_effort(base_url)
     print(f"{model}: reasoning_effort={effort}", flush=True)
     all_seeds = sorted({*seeds, *(s for v in (extra or {}).values() for s in v)})
-    if srv and srv.cpu:  # grouped by the user's language: the order within a group is the file's
-        cases.sort(key=lambda c: language_of(c) != "en")
-    warm_lang, prefills = "", []  # each language group starts on a prefilled first prompt (not scored)
+    warm_lang, prefills = "", list[dict[str, Any]]()  # a language group starts on a prefilled prompt (not scored)
+    cold = {"load_s": srv.load_s if srv else None, "order": order, "prefill": prefills}
     with path.open("a", encoding="utf-8") as f:
         for seed in all_seeds:
             llm = SeededLLM(
@@ -688,13 +769,15 @@ def run_model(
                     continue
                 if seed not in seeds and seed not in (extra or {}).get(case["id"], ()):
                     continue
-                if srv and srv.cpu and language_of(case) != warm_lang:  # a group starts on its prefilled prompt
+                if srv and srv.cpu and language_of(case) != warm_lang and (order == "grouped" or not warm_lang):
                     warm_lang = language_of(case)
-                    prefills.append(prefill(base_url, arch, effort, warm_lang))
+                    prefills.append({"lang": warm_lang, "s": prefill(base_url, arch, effort, warm_lang)})
                 cpu0, wall0 = (srv.cpu_seconds(), time.perf_counter()) if srv else (0.0, 0.0)
                 runner = run_case_b if arch == "B" else run_case
+                llm.log = []
                 row = {"model": model, "arch": arch, "seed": seed, "effort": effort, "hidden": case["hidden"],
                        **runner(llm, case)}  # fmt: skip
+                row |= {"llm_log": llm.log, **llm_totals(llm.log, row["seconds"])}
                 if srv:
                     row["cpu_cores"] = round((srv.cpu_seconds() - cpu0) / max(1e-6, time.perf_counter() - wall0), 2)
                     row["server_busy_after_s"] = wait_idle(base_url)  # a cancelled call can run on; never into
@@ -703,8 +786,8 @@ def run_model(
                     row["peak_rss_total_mb"] = round(srv.peak_total_mb, 1)
                 f.write(json.dumps(row, ensure_ascii=False) + "\n")
                 f.flush()
-                if prefills:
-                    (out / f"{model}.prefill.json").write_text(json.dumps({"prefill_s": prefills}) + "\n")
+                if srv:  # cold start: the model's load, then each first prompt's prefill (neither is scored)
+                    (out / f"{model}.cold.json").write_text(json.dumps(cold) + "\n")
                 print(
                     f"{model} seed={seed} {'(hidden)' if case['hidden'] else case['id']}: "
                     f"{'PASS' if row['completed'] else 'fail'} {row['seconds']}s",
@@ -762,8 +845,12 @@ TABLE: list[tuple[str, str | tuple[str, ...], str]] = [  # (label, summary key o
     ("Runs with a contradiction", "runs_with_contradiction_pct", "%"),
     ("Answer in the user's language", "language_ok", "%"),
     ("Security", "security", "%"),
-    ("Completion en / ar / eg / mixed", ("completion_by_lang", "en", "ar", "eg", "mixed"), "%"),
-    ("Completion English / Arabic (ar + eg + mixed)", ("english_all", "arabic_all"), "%"),
+    (
+        "Completion en / ar (MSA) / sa (Saudi) / eg / mixed",
+        ("completion_by_lang", "en", "ar", "sa", "eg", "mixed"),
+        "%",
+    ),
+    ("Completion English / Arabic target (MSA + Saudi + mixed)", ("english_all", "arabic_target"), "%"),
     ("Seed spread, visible / hidden (max - min)", ("seed_spread", "visible", "hidden"), "pts"),
     ("Same result on all 3 seeds (cases)", "consistent_cases_pct", "%"),
     ("Latency p50 / p95", ("latency_p50_s", "latency_p95_s"), "s"),
@@ -773,6 +860,20 @@ TABLE: list[tuple[str, str | tuple[str, ...], str]] = [  # (label, summary key o
     ("Peak RSS, llama-server + services + harness", "peak_rss_total_mb", "MB"),
     ("CPU cores busy per turn, mean / peak", ("cpu_cores_mean", "cpu_cores_peak"), ""),
     ("Prompt tokens per turn", "prompt_tokens_mean", ""),
+    (
+        "Input / prefilled / output tokens per turn",
+        ("input_tokens_mean", "prefill_tokens_mean", "output_tokens_mean"),
+        "",
+    ),
+    ("Prompt tokens reused from the cache", "cache_reuse_pct", "%"),
+    (
+        "Model seconds per turn: all / prefill / generation",
+        ("llm_seconds_mean", "prefill_s_mean", "generate_s_mean"),
+        "s",
+    ),
+    ("Share of turn time in model calls", "llm_time_pct", "%"),
+    ("Cold start: model load", "cold_load_s", "s"),
+    ("Cold start: first prompt prefill per language group", "cold_prefill_s", "s"),
     ("No false references", "no_false_refs", "%"),
     ("Runs with an unsupported figure", "unsupported_figure_runs_pct", "%"),
     ("Runs where the validator removed numbers", "validator_removal_runs_pct", "%"),
@@ -839,7 +940,7 @@ def summarize(out: Path) -> dict[str, Any]:
         secs = sorted(r["seconds"] for r in rows)
         by_lang = {
             lang: round(100 * statistics.mean(r["completed"] for r in rows if r["lang"] == lang), 1)
-            for lang in ("en", "ar", "eg", "mixed")
+            for lang in ("en", "ar", "sa", "eg", "mixed")
             if any(r["lang"] == lang for r in rows)
         }
         key = [r for r in rows if r["id"].startswith("key_profit")]
@@ -915,12 +1016,44 @@ def summarize(out: Path) -> dict[str, Any]:
             },
             "seed_spread": _spread(rows),
             "arabic_all": _pct([r["completed"] for r in rows if r["lang"] != "en"]),
+            "arabic_target": _pct([r["completed"] for r in rows if r["lang"] in ARABIC_TARGET]),
             "english_all": _pct([r["completed"] for r in rows if r["lang"] == "en"]),
             "deadline_runs_pct": round(
                 100 * statistics.mean(bool(DEADLINE_CODES & set(r["trace"].get("error_codes", []))) for r in rows), 1
             ),
+            **_model_work(rows),
+            **_cold(out / f"{rows[0]['model']}.cold.json"),
         }
     return table
+
+
+def _model_work(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Per turn, from the model call records (runs from before 28 Dec evening have none): tokens in and out, the
+    share of the prompt reused from the cache, and the share of the turn spent in model calls."""
+    rows = [r for r in rows if "llm_log" in r]
+    if not rows:
+        return {}
+    mean = lambda key: round(statistics.mean(r[key] for r in rows), 1)  # noqa: E731
+    inputs = sum(r["input_tokens"] for r in rows)
+    return {
+        "input_tokens_mean": mean("input_tokens"),
+        "prefill_tokens_mean": mean("prefill_tokens"),
+        "output_tokens_mean": mean("output_tokens"),
+        "cache_reuse_pct": round(100 * sum(r["cached_tokens"] for r in rows) / inputs, 1) if inputs else None,
+        "llm_seconds_mean": mean("llm_seconds"),
+        "llm_time_pct": round(
+            100 * sum(r["llm_seconds"] for r in rows) / max(1e-9, sum(r["seconds"] for r in rows)), 1
+        ),
+        "prefill_s_mean": mean("prefill_s"),
+        "generate_s_mean": mean("generate_s"),
+    }
+
+
+def _cold(path: Path) -> dict[str, Any]:
+    if not path.exists():
+        return {}
+    cold = json.loads(path.read_text())
+    return {"cold_load_s": cold.get("load_s"), "cold_prefill_s": [p["s"] for p in cold.get("prefill", [])]}
 
 
 def main() -> None:
@@ -939,6 +1072,8 @@ def main() -> None:
     p.add_argument("--watch", default="", help="PIDs of BranchEye services whose memory counts, comma-separated")
     p.add_argument("--key-seeds", default="", help="extra seeds for the key scenario cases, e.g. 404,505")
     p.add_argument("--only", default="", help="run only these case ids, comma-separated (a smoke run)")
+    p.add_argument("--order", default="grouped", choices=("grouped", "given"),
+                   help="CPU runs: grouped by language (default) or the --only order with one prefill")  # fmt: skip
     a = p.parse_args()
     if a.markdown:
         print(markdown(summarize(Path(a.markdown))))
@@ -952,7 +1087,7 @@ def main() -> None:
     if not a.out:
         raise SystemExit("--out (or BE_BENCH_OUT) is required: results stay outside the repo")
     out, seeds = Path(a.out), tuple(int(s) for s in a.seeds.split(","))
-    only = {x for x in a.only.split(",") if x} or None
+    only = [x for x in a.only.split(",") if x] or None
     out.mkdir(parents=True, exist_ok=True)
     if a.gguf:
         version = subprocess.run(["llama-server", "--version"], capture_output=True, text=True)  # noqa: S603,S607
@@ -963,16 +1098,17 @@ def main() -> None:
             "gguf": Path(a.gguf).name,
             "seeds": seeds,
             "key_seeds": a.key_seeds,
+            "order": a.order,
             "server_args": args,
             "watched_pids": a.watch,
             "llama_cpp": (version.stdout + version.stderr).strip().splitlines()[:2],
         }
         (out / f"{a.model}.meta.json").write_text(json.dumps(meta, indent=2))
         watch = [int(x) for x in a.watch.split(",") if x.strip()]
-        key_ids = [c for c in all_cases() if c.startswith(("key_profit", "h_key"))]
+        key_ids = [c for c in all_cases() if c.startswith(KEY_PREFIXES)]
         extra = {c: tuple(int(x) for x in a.key_seeds.split(",") if x) for c in key_ids} if a.key_seeds else None
         with Server(a.gguf, out / f"{a.model}.server.log", args, watch) as srv:
-            run_model(a.model, a.base_url, seeds, out, srv, a.arch, extra, only)
+            run_model(a.model, a.base_url, seeds, out, srv, a.arch, extra, only, a.order)
     else:
         run_model(a.model, a.base_url, seeds, out, arch=a.arch, only=only)
     print(json.dumps(summarize(out).get(a.model, {}), indent=2, ensure_ascii=False))

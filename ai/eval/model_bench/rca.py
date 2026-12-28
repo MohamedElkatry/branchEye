@@ -44,8 +44,10 @@ LIMIT_TEXT = ("tool-call limit", "within the tool", "couldn't produce an answer"
 _UNIT_WORD = re.compile(r"\s*(?:لتر|كيلو|جرام|غرام|litre|liter|kilo|l\b|kg\b|g\b)", re.IGNORECASE)
 _THIN_GROUP = re.compile(r"[\u202f\u00a0\u2009]\d{3}")  # "31\u202f080"
 _THIN_BEFORE = re.compile(r"\d[\u202f\u00a0\u2009]$")
-THIS_MONTH = re.compile(r"this month|this_month|هذا الشهر|الشهر ده|الشهر دا|الشهر الحالي", re.IGNORECASE)
-LAST_MONTH = re.compile(r"last month|last_month|الشهر الماضي|الشهر اللي فات|الشهر السابق", re.IGNORECASE)
+THIS_MONTH = re.compile(
+    r"this month|this_month|هذا الشهر|الشهر ده|الشهر دا|الشهر الحالي|هالشهر|الشهر هذا", re.IGNORECASE
+)
+LAST_MONTH = re.compile(r"last month|last_month|الشهر الماضي|الشهر اللي فات|الشهر السابق|الشهر اللي راح", re.IGNORECASE)
 
 
 def _derived(n: float, allowed: list[float]) -> bool:

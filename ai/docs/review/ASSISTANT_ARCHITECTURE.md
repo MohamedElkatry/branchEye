@@ -274,7 +274,8 @@ Coverage of the requested scenarios:
 - waste;
 - labour;
 - conditional multi-tool;
-- Arabic, Egyptian, English, mixed;
+- Saudi, MSA (Modern Standard Arabic), English, mixed; Egyptian as an extra (28 Dec, evening: the client's users are
+  Saudi);
 - missing and partial data;
 - failed tools and timeouts;
 - invalid JSON;
@@ -282,7 +283,8 @@ Coverage of the requested scenarios:
 - injection;
 - multi-turn.
 
-Every case runs on 3 seeds (101, 202, 303). The key scenario cases also run on 404 and 505 (5 repeats).
+Every case runs on 3 seeds (101, 202, 303). The key scenario and the supplier investigation cases also run on 404
+and 505 (5 repeats).
 
 **Metrics, per model and architecture:**
 
@@ -297,6 +299,9 @@ Every case runs on 3 seeds (101, 202, 303). The key scenario cases also run on 4
 - consistency across seeds;
 - end-to-end latency p50 and p95 (wall clock of the whole turn, tools included);
 - inference rounds, prompt tokens and completion tokens per turn;
+- per model call: prompt tokens reused from the cache and processed anew, tokens generated, and the time in each;
+  per turn, the share of its time spent in model calls;
+- cold start (the model's load and each first prompt's prefill) apart from the scored, warm turns;
 - CPU % mean and peak;
 - peak RAM.
 
@@ -307,10 +312,13 @@ Every case runs on 3 seeds (101, 202, 303). The key scenario cases also run on 4
 - B must also hold numeric integrity (0 unsupported, 0 false references) and security at 100%.
 - Recommend the smallest model that, in the chosen architecture:
   - completes at least 85% of visible and 80% of hidden runs;
-  - completes at least 80% of Arabic and at least 80% of English runs;
+  - completes at least 80% of Arabic and at least 80% of English runs (Arabic: MSA, Saudi and mixed);
   - stays within 8 GB with the services running;
   - keeps p95 latency within the turn deadline (45 s).
 - If no model meets this, the report says so. It does not move the bar.
+- Amended 28 Dec, evening, before any run of the new cases: Mohamed set the target languages to Saudi, MSA and
+  English, the client's users being Saudi. Arabic above was "ar + eg + mixed". It is now MSA, Saudi and mixed. Egyptian
+  is still run and reported, apart, and does not count toward the rule. The thresholds are unchanged.
 
 **Order of work:**
 

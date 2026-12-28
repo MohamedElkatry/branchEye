@@ -114,8 +114,9 @@ Workflows:
 {flows}
 
 Fields: workflow; branches (ids the question names, empty if it names none); city (a city the question names, else
-""); period (this_month unless the question says otherwise: this month = هذا الشهر = الشهر ده; last month = الشهر
-الماضي = الشهر اللي فات; this week = هذا الأسبوع = الأسبوع ده; last week = الأسبوع الماضي; today = اليوم = النهارده); metric (for kpi, compare_branches,
+""); period (this_month unless the question says otherwise: this month = هذا الشهر = هالشهر = الشهر هذا = الشهر ده;
+last month = الشهر الماضي = الشهر اللي راح = الشهر اللي فات; this week = هذا الأسبوع = هالأسبوع = الأسبوع ده; last
+week = الأسبوع الماضي = الأسبوع اللي راح; today = اليوم = النهارده); metric (for kpi, compare_branches,
 biggest_change_detail; operating_profit for profit questions); detail (for biggest_change_detail); top_n (when the
 user asks for a top N); condition (for conditional: the metric; test "level" for its value, or "rise" or "fall" for its change against
 the previous period, in points for a % metric and in percent otherwise; op and value, the value always positive as
