@@ -772,7 +772,7 @@ result had no envelope at all, `period` was null on metrics and forecasts.
 | `period` | the DATA window the run analysed (the snapshot's); lines carry their own windows. Never null now |
 | `data_as_of` | the snapshot's last business day |
 | `contract_version` | the result's contract (metrics: its `metric_version`; insights: `insights.v1`) |
-| `result_version` | microseconds since the epoch of `created_at`: strictly increasing per scope |
+| `result_version` | microseconds since the epoch of `created_at`, forced strictly increasing within the AI process (`max(last + 1, now)`), so two results never tie and a clock step back never lowers it. **Across several AI containers it is only as good as their clocks: keep them on NTP** (a skew larger than the gap between two runs of one scope can order them wrongly) |
 | `input_result_ids`, `inputs[{engine, kind, run_id, input_snapshot_id, engine_version, data_as_of, period}]` | the results this one consumed |
 | `coverage {status, branches, inputs_missing[{kind, reason}]}` | `partial` when a declared input was not available (`not_run`, `skipped`, `failed`, `not_delivered`, `other_snapshot`, `other_period`) |
 

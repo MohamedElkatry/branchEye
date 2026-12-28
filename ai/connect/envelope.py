@@ -7,6 +7,7 @@ building their own `run` block; this fills what they did not and never overwrite
 
 from __future__ import annotations
 
+import threading
 from datetime import datetime, timezone
 from typing import Any
 
@@ -16,9 +17,22 @@ from engines.base import Engine, EngineOutput, RunContext
 
 
 def result_version(created_at: str) -> int:
-    """Microseconds since the epoch of the run's creation: strictly increasing per scope, comparable across runs."""
+    """Microseconds since the epoch of the run's creation (the raw clock value; `next_result_version` makes it monotonic)."""
     dt = datetime.fromisoformat(created_at.replace("Z", "+00:00"))
     return int(dt.timestamp() * 1_000_000)
+
+
+_last_version = 0
+_version_lock = threading.Lock()
+
+
+def next_result_version(created_at: str) -> int:
+    """`max(last + 1, now_us)`: strictly increasing within this process, even for one microsecond or a clock that
+    stepped back (NTP). Across containers it is only as good as their clocks; .NET orders by (data_as_of, result_version)."""
+    global _last_version
+    with _version_lock:
+        _last_version = max(_last_version + 1, result_version(created_at))
+        return _last_version
 
 
 def _inputs(engine: Engine, ctx: RunContext, engines: dict[str, Engine]) -> list[InputRef]:
@@ -61,7 +75,7 @@ def stamp(engine: Engine, out: EngineOutput, ctx: RunContext, engines: dict[str,
             run["period"] = {"start": snap.window[0].isoformat(), "end": snap.window[1].isoformat()}
         run["contract_version"] = (run.get("contract_version") or payload.get("contract_version")
                                    or payload.get("metric_version"))  # fmt: skip
-        run["result_version"] = run.get("result_version") or result_version(str(run["created_at"]))
+        run["result_version"] = run.get("result_version") or next_result_version(str(run["created_at"]))
         run["inputs"] = [r.model_dump(mode="json") for r in refs]
         run["input_result_ids"] = [f"{r.kind or r.engine}:{r.run_id}" for r in refs]
         run["coverage"] = coverage.model_dump(mode="json")
