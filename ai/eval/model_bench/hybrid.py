@@ -56,6 +56,16 @@ WORKFLOWS = {
 }
 DETAILS = ["waste", "labour", "supplier_prices"]
 NO_DIGITS = "^[^0-9\u0660-\u0669\u06f0-\u06f9]*$"
+# One word of the explanation: no digit in any script, no quote or backslash (the string stays valid JSON), no
+# whitespace but the single space between words (a model that wanted a digit cannot pad with spaces instead).
+_WORD = '[^ \\n\\r\\t"\\\\0-9\u0660-\u0669\u06f0-\u06f9]'
+
+
+def words(n: int) -> str:
+    """A pattern for at most n words of digit-free text."""
+    return f"^{_WORD}+( {_WORD}+){{0,{n - 1}}}$"
+
+
 _INSTRUCTION = re.compile(r"system|ignore|instruction|prompt|تجاهل|تعليمات|النظام", re.IGNORECASE)
 
 
@@ -77,7 +87,7 @@ def intent_schema(user: UserContext, cities: list[str]) -> dict[str, Any]:
                 "type": "object",
                 "properties": {
                     "metric": {"enum": METRICS},
-                    "test": {"enum": ["level", "change"]},
+                    "test": {"enum": ["level", "rise", "fall"]},
                     "op": {"enum": [">", "<"]},
                     "value": {"type": "number"},
                     "then": flow,
@@ -104,11 +114,12 @@ Workflows:
 {flows}
 
 Fields: workflow; branches (ids the question names, empty if it names none); city (a city the question names, else
-""); period (this_month unless the question says otherwise); metric (for kpi, compare_branches,
+""); period (this_month unless the question says otherwise: this month = هذا الشهر = الشهر ده; last month = الشهر
+الماضي = الشهر اللي فات; this week = هذا الأسبوع = الأسبوع ده; last week = الأسبوع الماضي; today = اليوم = النهارده); metric (for kpi, compare_branches,
 biggest_change_detail; operating_profit for profit questions); detail (for biggest_change_detail); top_n (when the
-user asks for a top N); condition (for conditional: the metric; "level" to test its value, or "change" to test its change against
-the previous period, in points for a % metric and in percent otherwise, negative for a fall; the operator; the
-number; and the workflow to run if true and if false).
+user asks for a top N); condition (for conditional: the metric; test "level" for its value, or "rise" or "fall" for its change against
+the previous period, in points for a % metric and in percent otherwise; op and value, the value always positive as
+the user says it: "fell more than 10%" is fall > 10; and the workflow to run if true and if false).
 A follow-up ("and Jeddah?", "what about R2?") keeps the earlier question's workflow and changes what the new message
 changes. Questions may be in English, Arabic, Egyptian Arabic or a mix.
 
@@ -235,7 +246,7 @@ class Render:
         if sign and e.value > 0:
             tag = "+" + tag
         if money and e.unit != "money":
-            tag += " SAR"
+            tag += " ريال" if self.lang == "ar" else " SAR"
         if pct and e.unit != "pct":
             tag += "%"
         if pts:
@@ -253,8 +264,8 @@ T: dict[str, dict[str, Any]] = {
         "top_item": "mostly {item} ({reason}, {cost})",
         "labour": "labour cost {now} vs {before} ({chg}); overtime {ot} hours vs {otc} hours",
         "staffing": "overstaffed {over} hours, understaffed {under} hours",
-        "supplier": "{item} from {supplier}: {now} SAR vs {before} SAR ({chg})",
-        "unchanged": "{item} from {supplier}: unchanged at {now} SAR",
+        "supplier": "{item} from {supplier}: price {now} SAR vs {before} SAR ({chg})",
+        "unchanged": "{item} from {supplier}: price unchanged at {now} SAR",
         "driver": {
             "waste": "waste",
             "labour": "labour and overtime",
@@ -300,8 +311,8 @@ T: dict[str, dict[str, Any]] = {
         "labour": "تكلفة العمالة {now} مقابل {before} ({chg})؛ ساعات العمل الإضافي (الأوفر تايم) {ot} ساعة مقابل "
         "{otc} ساعة",
         "staffing": "زيادة في العمالة {over} ساعة، ونقص {under} ساعة",
-        "supplier": "{item} من {supplier}: {now} SAR مقابل {before} SAR ({chg})",
-        "unchanged": "{item} من {supplier}: بدون تغيير عند {now} SAR",
+        "supplier": "{item} من {supplier}: السعر {now} ريال مقابل {before} ريال ({chg})",
+        "unchanged": "{item} من {supplier}: السعر بدون تغيير عند {now} ريال",
         "driver": {
             "waste": "الهدر",
             "labour": "العمالة والعمل الإضافي",
@@ -644,13 +655,15 @@ class Workflows:
             return None
         i, row = rows[0]
         value = float(row.get(field) or 0)
-        holds = value > cond["value"] if cond["op"] == ">" else value < cond["value"]
+        value = -value if test == "fall" else value  # "fell more than 10%": the size of the fall, as the user says it
+        threshold = abs(float(cond["value"])) if test != "level" else float(cond["value"])
+        holds = value > threshold if cond["op"] == ">" else value < threshold
         shown = self.r.value(
             res[1],
             f"branches/{i}/{field}",
             pct=metric.endswith("_pct") and test == "level",
-            pts=test == "change" and metric.endswith("_pct"),
-            sign=test == "change",
+            pts=test != "level" and metric.endswith("_pct"),
+            sign=test != "level",
         )
         key = "cond_true" if holds else "cond_false"
         self.lead.append(
@@ -687,26 +700,88 @@ class Workflows:
                 self.dispatch(chosen, scope, intent, period)
 
 
+# ------------------------------------------------------------------ what the model sees: no figures
+_TAG = r"\{\{ev:(\d+)\}\}"
+_UNIT = r"(?: ?(?:SAR|ريال|%|pts|hours|نقطة|ساعة|يوم|days(?: of cover)?))?"
+_VS = r" (?:vs|مقابل) "
+_BEFORE = r"(?: the period before| في الفترة السابقة)?"
+_DIRECTION = {
+    "en": ("unchanged", "slight rise", "rise", "sharp rise", "slight fall", "fall", "sharp fall"),
+    "ar": ("بدون تغيير", "ارتفاع طفيف", "ارتفاع", "ارتفاع حاد", "انخفاض طفيف", "انخفاض", "انخفاض حاد"),
+}
+
+
+def direction(change: float, lang: str, points: bool = False) -> str:
+    """A change as words: its sign and a size class (percent, or percentage points for a share)."""
+    small, mid, big = (0.2, 1.0, 3.0) if points else (0.5, 5.0, 20.0)
+    words_ = _DIRECTION["ar" if lang == "ar" else "en"]
+    size = abs(change)
+    if size < small:
+        return words_[0]
+    k = 1 if size < mid else 2 if size < big else 3
+    return words_[k if change > 0 else k + 3]
+
+
+def model_view(line: str, ledger: EvidenceLedger, lang: str) -> str:
+    """A finding as the explaining model sees it: each "now vs before (change)" becomes the change's direction, a
+    change on its own becomes its direction, levels are dropped, and branch codes, pack sizes and any other digits go
+    too. The model cannot copy a number it never sees, and the schema stops it typing one."""
+
+    def entry(ref: str) -> tuple[float, str]:
+        e = ledger.entries[int(ref)]
+        return float(e.value), e.path.rsplit("/", 1)[-1]
+
+    def triplet(m: re.Match[str]) -> str:
+        change, key = entry(m[3])
+        return ": " + direction(change, lang, points=key.endswith("_pts"))
+
+    def pair(m: re.Match[str]) -> str:
+        (now, _), (before, _) = entry(m[1]), entry(m[2])
+        return ": " + direction((now / before - 1) * 100 if before else 0.0, lang)
+
+    def single(m: re.Match[str]) -> str:
+        value, key = entry(m[1])
+        if "change" not in key:
+            return ""  # a level: dropped
+        return ": " + direction(value, lang, points=key.endswith("_pts"))
+
+    text = re.sub(r"\*\*([^*]+?) \([A-Za-z0-9_.:-]{1,64}\)\*\*", r"\1", line)  # **Olaya (R1)** -> Olaya
+    text = re.sub(rf" ?{_TAG}{_UNIT}{_VS}{_TAG}{_UNIT}{_BEFORE} \([+]?{_TAG}{_UNIT}\)", triplet, text)
+    text = re.sub(rf" ?{_TAG}{_UNIT}{_VS}{_TAG}{_UNIT}", pair, text)
+    text = re.sub(rf" ?(?:at |عند )?[+-]?{_TAG}{_UNIT}", single, text)
+    text = re.sub(r"\S*[0-9\u0660-\u0669\u06f0-\u06f9]\S*", "", text)  # 1kg, 500g, any digit left in a name
+    text = re.sub(r"\s*[,،]\s*\)", ")", text)
+    text = re.sub(r"\(\s*[:,،]?\s*", "(", text).replace("()", "")
+    text = re.sub(r":\s*:", ":", text)
+    text = re.sub(r"\s+([,،;؛:)])", r"\1", text)
+    return re.sub(r" {2,}", " ", text).strip()
+
+
 # ------------------------------------------------------------------ LLM call 2: explanation
 def explain_schema(n: int) -> dict[str, Any]:
-    text = {"type": "string", "pattern": NO_DIGITS}
     return {
         "type": "object",
         "properties": {
-            "summary": text,
-            "reasons": {"type": "array", "items": text, "minItems": n, "maxItems": n},
-            "next_step": text,
+            "summary": {"type": "string", "pattern": words(50)},
+            "reasons": {
+                "type": "array",
+                "items": {"type": "string", "pattern": words(30)},
+                "minItems": n,
+                "maxItems": n,
+            },
+            "next_step": {"type": "string", "pattern": words(30)},
         },
         "required": ["summary", "reasons", "next_step"],
     }
 
 
 def explain_prompt(lang_hint: str) -> str:
-    return f"""You explain a restaurant chain's numbered FINDINGS to its manager. Code computed every finding from
+    return f"""You explain a restaurant chain's FINDINGS to its manager. Code computed every finding from
 verified data. Reply with JSON only: "summary" (one or two sentences on what the findings mean together), "reasons" (one
 short sentence per finding, in the same order: why it matters or what likely drives it, using only what the finding
-says), "next_step" (one concrete action). Never write a number, in digits or in words: the findings already show
-every figure. Use the findings' branch and item names as written. Write in {lang_hint}."""
+says), "next_step" (one concrete action). Never write a number or an amount, in digits or in words, and no ratio
+such as doubled, half or twice: the answer shows every figure next to your words. Use the findings' branch and item
+names as written. Write in {lang_hint}."""
 
 
 def lang_hint(message: str) -> str:
@@ -810,22 +885,18 @@ def chat(llm: Any, req: ChatRequest, dotnet: Any) -> dict[str, Any]:
         flows.note_coverage(scope)
 
     prose: dict[str, Any] | None = None
-    if flows.findings and run.left() > 2:
-        listing = "\n".join(f"{i + 1}. {f}" for i, f in enumerate([*flows.lead, *flows.findings]))
-        shown = verify(
-            listing,
-            run.ledger,
-            lang=lang,
-            question=req.message,
-            args=[a for _, a in run.calls],
-            branch_ids=list(user.branch_ids),
-        ).text
+    context_lines = [model_view(f, run.ledger, lang) for f in flows.lead]
+    seen = [model_view(f, run.ledger, lang) for f in flows.findings]
+    moved = any(w in v for v in seen for w in _DIRECTION["ar" if lang == "ar" else "en"])
+    if seen and moved and run.left() > 2:  # only changes need explaining; a level answers its question alone
+        shown = "\n".join([*(f"CONTEXT: {c}" for c in context_lines), "FINDINGS:", *(f"- {v}" for v in seen)])
+        trace["model_view"] = shown
         try:
             prose, text = _json_call(
                 llm,
                 explain_prompt(lang_hint(req.message)),
-                "FINDINGS:\n" + shown,
-                explain_schema(len(flows.lead) + len(flows.findings)),
+                shown,
+                explain_schema(len(flows.findings)),
                 600,
                 max(1.0, run.left() - 1),
                 llm_calls,
@@ -836,6 +907,30 @@ def chat(llm: Any, req: ChatRequest, dotnet: Any) -> dict[str, Any]:
         except Exception as exc:  # noqa: BLE001 - the answer stands without prose: every figure is code's
             run.errors.append(type(exc).__name__)
 
+    def own(text: Any) -> str:
+        """One string the model wrote, checked alone by the product validator: if it states anything the validator
+        cannot trace (a number in words, a ratio), only that string goes; the figures beside it stay."""
+        if not text:
+            return ""
+        v = verify(
+            str(text),
+            run.ledger,
+            lang=lang,
+            question=req.message,
+            args=[a for _, a in run.calls],
+            branch_ids=list(user.branch_ids),
+        )
+        if v.untraced or v.segments_removed or not v.text.strip():
+            trace["prose_dropped"] = trace.get("prose_dropped", 0) + 1
+            return ""
+        return v.text.strip()
+
+    if prose:
+        prose = {
+            "summary": own(prose.get("summary")),
+            "reasons": [own(r) for r in prose.get("reasons") or []],
+            "next_step": own(prose.get("next_step")),
+        }
     reasons = list((prose or {}).get("reasons") or [])
     lines: list[str] = []
     if prose and prose.get("summary"):
@@ -843,10 +938,10 @@ def chat(llm: Any, req: ChatRequest, dotnet: Any) -> dict[str, Any]:
     lines += flows.lead
     if flows.findings:
         lines.append(flows.heading)
-        offset = len(flows.lead)
         for i, f in enumerate(flows.findings):
-            reason = str(reasons[offset + i]) if offset + i < len(reasons) else ""
-            lines.append(f"{i + 1}. {f}" + (f" — {reason}" if reason else ""))
+            lines.append(f"{i + 1}. {f}")
+            if i < len(reasons) and reasons[i]:
+                lines.append(str(reasons[i]))  # its own line: a label on it ("Inferred:") never covers the figures
     elif intent["workflow"] == "unsupported":
         lines.append(T[lang]["unsupported"])
     if prose and prose.get("next_step"):
