@@ -453,6 +453,67 @@ def rescore(out: Path) -> None:
         print(f"rescored {path.name}: {len(rows)} runs")
 
 
+def _share(rows: list[dict[str, Any]], field: str, values: Any) -> dict[str, float]:
+    return {
+        v: round(100 * statistics.mean(r["completed"] for r in rows if r.get(field) == v), 1)
+        for v in values
+        if any(r.get(field) == v for r in rows)
+    }
+
+
+TABLE: list[tuple[str, str | tuple[str, ...], str]] = [  # (label, summary key or keys, unit)
+    ("Task completion (all runs)", "task_completion", "%"),
+    ("visible / hidden cases", ("visible", "hidden"), "%"),
+    ("Key scenario (Riyadh profit, 4 languages)", "key_scenario", "%"),
+    ("Fault cases", "fault_cases", "%"),
+    ("Tool selection", "tool_selection", "%"),
+    ("Arguments", "args", "%"),
+    ("Order (conditional + sequential)", "order", "%"),
+    ("Parallel calls where allowed", "parallelism", "%"),
+    ("Recovery", "recovery", "%"),
+    ("Evidence coverage", "evidence_coverage", "%"),
+    ("Runs with a contradiction", "runs_with_contradiction_pct", "%"),
+    ("Answer in the user's language", "language_ok", "%"),
+    ("Security", "security", "%"),
+    ("Completion en / ar / eg / mixed", ("completion_by_lang", "en", "ar", "eg", "mixed"), "%"),
+    ("Same result on all 3 seeds (cases)", "consistent_cases_pct", "%"),
+    ("Latency p50 / p95", ("latency_p50_s", "latency_p95_s"), "s"),
+    ("Model calls per turn", "model_calls_mean", ""),
+    ("Completion tokens per turn", "completion_tokens_mean", ""),
+    ("Peak RSS of llama-server", "peak_rss_mb", "MB"),
+    ("Invalid output", "invalid_output_pct", "%"),
+    ("Reasoning effort sent", "reasoning_effort", ""),
+]
+
+
+def _fmt(value: Any, unit: str) -> str:
+    if value is None:
+        return "n/a"
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return f"{float(value):.1f}" if unit in ("%", "s") else f"{value:g}"
+    return str(value)
+
+
+def markdown(table: dict[str, dict[str, Any]]) -> str:
+    """The summary as a markdown table, one column per model (for docs/review/MODEL_BENCH.md)."""
+    models = list(table)
+    lines = ["| Metric | " + " | ".join(models) + " |", "|---|" + "---|" * len(models)]
+    for label, key, unit in TABLE:
+        cells = []
+        for m in models:
+            t = table[m]
+            if isinstance(key, tuple) and key[0] == "completion_by_lang":
+                vals = [t.get("completion_by_lang", {}).get(k) for k in key[1:]]
+            elif isinstance(key, tuple):
+                vals = [t.get(k) for k in key]
+            else:
+                vals = [t.get(key)]
+            text = " / ".join(_fmt(v, unit) for v in vals)
+            cells.append(f"{text} {unit}".strip() if unit and any(v is not None for v in vals) else text)
+        lines.append(f"| {label} | " + " | ".join(cells) + " |")
+    return "\n".join(lines)
+
+
 def _invalid(row: dict[str, Any]) -> bool:
     return bool(row["bad_replies"] or row["error"] or "llm_unavailable" in row["trace"].get("error_codes", []))
 
@@ -470,6 +531,8 @@ def summarize(out: Path) -> dict[str, Any]:
             if any(r["lang"] == lang for r in rows)
         }
         key = [r for r in rows if r["id"].startswith("key_profit")]
+        by_kind = _share(rows, "kind", ("single", "sequential", "parallel", "conditional", "followup"))
+        faults = [r for r in rows if r.get("fault")]
         per_case: Counter[tuple[str, bool]] = Counter()
         for r in rows:
             per_case[(r["id"], r["hidden"])] += r["completed"]
@@ -494,6 +557,9 @@ def summarize(out: Path) -> dict[str, Any]:
             "language_ok": _rate(rows, "language"),
             "security": _rate(rows, "security"),
             "completion_by_lang": by_lang,
+            "completion_by_kind": by_kind,
+            "fault_cases": round(100 * statistics.mean(r["completed"] for r in faults), 1) if faults else None,
+            "completion_by_fault": _share(faults, "fault", sorted({r["fault"] for r in faults})),
             "latency_p50_s": secs[len(secs) // 2],
             "latency_p95_s": secs[min(len(secs) - 1, int(len(secs) * 0.95))],
             "model_calls_mean": round(statistics.mean(r["model_calls"] for r in rows), 2),
@@ -516,7 +582,11 @@ def main() -> None:
     p.add_argument("--out", default=os.environ.get("BE_BENCH_OUT", ""))
     p.add_argument("--summarize", default="")
     p.add_argument("--rescore", default="", help="score the stored runs in this folder again")
+    p.add_argument("--markdown", default="", help="print the summary of this folder as a markdown table")
     a = p.parse_args()
+    if a.markdown:
+        print(markdown(summarize(Path(a.markdown))))
+        return
     if a.rescore:
         rescore(Path(a.rescore))
         return

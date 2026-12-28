@@ -127,6 +127,8 @@ def test_summary_reports_each_metric(tmp_path):
         "invalid_output_pct",
         "completion_by_lang",
         "consistent_cases_pct",
+        "completion_by_kind",
+        "completion_by_fault",
     ):
         assert key in s
 
@@ -224,3 +226,13 @@ def test_recovery_is_scored_only_when_the_model_met_the_failing_tool():
     assert "recovery" not in run.score(case, text, [], [], set(), set(), [], avoided)["checks"]
     assert run.score(case, text, [], [], set(), set(), [], met)["checks"]["recovery"] is False
     assert run.score(case, "Waste data is unavailable.", [], [], set(), set(), [], met)["checks"]["recovery"]
+
+
+def test_the_markdown_table_has_one_column_per_model(tmp_path):
+    for model in ("a", "b"):
+        row = {"model": model, "seed": 1, "hidden": False, "effort": "none",
+               **run.run_case(Scripted(KEY_CALLS, KEY_ANSWER), CASES["key_profit_en"])}  # fmt: skip
+        (tmp_path / f"{model}.jsonl").write_text(json.dumps(row) + "\n")
+    table = run.markdown(run.summarize(tmp_path))
+    assert table.splitlines()[0] == "| Metric | a | b |"
+    assert "| Key scenario (Riyadh profit, 4 languages) | 100.0 % | 100.0 % |" in table
