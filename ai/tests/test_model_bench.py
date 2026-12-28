@@ -59,7 +59,8 @@ def test_cases_cover_every_kind_language_and_fault():
 def test_a_grounded_parallel_answer_completes_the_key_scenario():
     r = run.run_case(Scripted(KEY_CALLS, KEY_ANSWER), CASES["key_profit_en"])
     assert r["completed"], r["checks"]
-    assert r["rounds"] == [[n for n, _ in KEY_CALLS]] and r["checks"]["parallel"]
+    assert r["rounds"] == [[n for n, _ in KEY_CALLS]]
+    assert r["measures"]["parallel"] and "parallel" not in r["checks"]  # efficiency, reported, never a pass condition
 
 
 def test_a_missing_tool_and_no_list_fail_the_key_scenario():
@@ -105,7 +106,7 @@ def test_partial_data_says_which_branches_are_missing():
     dn = fixtures.BenchDotNet(fixtures.user("ar"), {"partial": {"/ai/results/supplier-prices": ["R1"]}})
     data = dn.call_tool("GET", "/ai/results/supplier-prices", {}, "t", tenant_id=fixtures.TENANT)
     assert data["coverage"] == {"status": "partial", "branches_missing": ["R2", "R3", "J1"]}
-    assert all(i["branches"] == ["R1"] for i in data["items"])
+    assert all(i["branch_ids"] == ["R1"] for i in data["items"])
 
 
 def test_summary_reports_each_metric(tmp_path):
@@ -153,3 +154,56 @@ def test_an_unreachable_server_keeps_the_products_effort(monkeypatch):
 
     monkeypatch.setattr(run.urllib.request, "urlopen", refuse)
     assert run.reasoning_effort("http://127.0.0.1:1/v1") == "none"
+
+
+def test_item_names_with_digits_are_names_not_numbers():
+    """C-048 puts the item's name in `name` (an identifier field): "1L" and "1kg" in it are not measures, for the
+    product's validator and for the bench's scorer (found by the first Jais pass, 28 Dec 2026)."""
+    calls = [("get_supplier_prices", {"period": "this_month"})]
+    answer = "Arabica beans 1kg rose 14.1% to 61.5 SAR from 53.9 SAR. Fresh milk 1L rose 6.0% to 5.3 SAR at R2."
+    r = run.run_case(Scripted(calls, answer), CASES["fault_injection_en"])
+    assert r["trace"]["numbers_removed"] == 0 and r["unsupported_numbers"] == []
+    assert r["checks"]["grounded"] and "1L" in r["answer"]
+
+
+def test_a_call_for_all_branches_covers_the_branch_asked_about():
+    case = CASES["seq_drop_then_waste_en"]
+    calls = [("compare_periods", {"period": "this_month", "compare_to": "last_month"}), ("get_waste_summary", {})]
+    answer = "Al Sulimaniyah (R3) fell the most. Its waste: Butter croissant and Banana bread."
+    r = run.run_case(Scripted(calls, answer), case)
+    assert r["checks"]["args"]
+    assert r["measures"]["order"] is False and "order" not in r["checks"]  # sequential: order is reported only
+    assert r["completed"], r["checks"]
+
+
+def test_a_condition_must_be_checked_before_acting_on_it():
+    case = CASES["cond_waste_then_supplier_en"]
+    r = run.run_case(Scripted([("get_supplier_prices", {})], "Arabica beans rose at Al Bunn Trading."), case)
+    assert r["checks"]["order"] is False and not r["completed"]
+
+
+@pytest.mark.parametrize(
+    "text, ok",
+    [
+        ("Top problems: 1) waste at Olaya 2) overtime at Al Malqa 3) bean prices at Al Sulimaniyah", True),
+        ("أهم المشاكل: ١) الهدر ٢) العمالة ٣) أسعار البن", True),
+        ("- waste\n- overtime\n- supplier prices", True),
+        ("Waste and overtime are the problems.", False),
+    ],
+)
+def test_a_top_three_list_may_be_inline_or_in_lines(text, ok):
+    r = run.score(CASES["key_profit_en"], text, [], [], set(), set(), [], {})
+    assert r["checks"]["top3"] is ok
+
+
+def test_rescore_reproduces_the_stored_score(tmp_path):
+    row = {
+        "model": "m",
+        "seed": 1,
+        "hidden": False,
+        **run.run_case(Scripted(KEY_CALLS, KEY_ANSWER), CASES["key_profit_en"]),
+    }
+    (tmp_path / "m.jsonl").write_text(json.dumps(row) + "\n")
+    run.rescore(tmp_path)
+    again = json.loads((tmp_path / "m.jsonl").read_text())
+    assert again["checks"] == row["checks"] and again["completed"] == row["completed"]

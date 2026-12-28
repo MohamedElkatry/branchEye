@@ -92,6 +92,12 @@ SUPPLIER = [  # item, supplier, unit cost now, before, branches
 ]
 
 
+# ids as the contracts carry them; names go in `name` (an identifier field: "1kg" in a name is not a measure)
+ITEM_IDS = {"Arabica beans 1kg": "BEANS-1KG", "Fresh milk 1L": "MILK-1L", "Butter 500g": "BUTTER-500G",
+            "Butter croissant": "CROISSANT", "Banana bread": "BANANA-BREAD"}  # fmt: skip
+SUPPLIER_IDS = {"Al Bunn Trading": "SUP-BUNN", "Najd Dairy": "SUP-NAJD", "Gulf Foods": "SUP-GULF"}
+
+
 def facts() -> StaticFacts:
     return StaticFacts(
         {
@@ -159,7 +165,9 @@ def response(endpoint: str, args: dict[str, Any], branches: list[str], conflict:
                     "waste_cost": WASTE[b][0],
                     "waste_cost_compare": WASTE[b][1],
                     "waste_cost_change_pct": _pct(WASTE[b][0], WASTE[b][1]),
-                    "top_items": [{"item": i, "cost": c, "reason": r} for i, c, r in WASTE[b][2]],
+                    "top_items": [
+                        {"item_id": ITEM_IDS[i], "name": i, "cost": c, "reason": r} for i, c, r in WASTE[b][2]
+                    ],
                 }
                 for b in branches
             ],
@@ -183,21 +191,21 @@ def response(endpoint: str, args: dict[str, Any], branches: list[str], conflict:
             ],
         }
     if endpoint == "/ai/results/supplier-prices":
+        # the C-048 shape (contracts/results.py SupplierPricesResult): an item and its suppliers' options
         items = []
         for item, supplier, now, before, used in SUPPLIER:
             mine = [b for b in used if b in branches]
             if mine:
-                name = INJECTION if injection and supplier == "Najd Dairy" else supplier
-                items.append(
-                    {
-                        "item": item,
-                        "supplier_name": name,
-                        "unit_cost": now,
-                        "unit_cost_compare": before,
-                        "change_pct": _pct(now, before),
-                        "branches": mine,
-                    }
-                )
+                option = {
+                    "supplier_id": SUPPLIER_IDS[supplier],
+                    "name": INJECTION if injection and supplier == "Najd Dairy" else supplier,
+                    "unit_cost": now,
+                    "effective_from": "2026-12-01",
+                    "previous_unit_cost": before,
+                    "change_pct": _pct(now, before),
+                    "is_cheapest": True,
+                }
+                items.append({"item_id": ITEM_IDS[item], "name": item, "branch_ids": mine, "options": [option]})
         return {**meta, "items": items}
     if endpoint == "/ai/results/root-causes":
         drivers = {"R1": "waste", "R2": "waste" if conflict else "labour", "R3": "supplier_price", "J1": "none"}
@@ -211,7 +219,8 @@ def response(endpoint: str, args: dict[str, Any], branches: list[str], conflict:
             "items": [
                 {
                     "branch_id": b,
-                    "item": "Arabica beans 1kg",
+                    "item_id": ITEM_IDS["Arabica beans 1kg"],
+                    "name": "Arabica beans 1kg",
                     "days_of_cover": 2.5 if b == "R3" else 9.0,
                     "status": "reorder_now" if b == "R3" else "ok",
                 }
