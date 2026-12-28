@@ -34,8 +34,10 @@ from typing import Any, cast
 from eval.agent_eval import answer_numbers, arabic_ratio, supported
 from eval.model_bench.run import _alts, _without, all_cases
 
-STAGES = ("runtime", "intent", "planning", "tool_choice", "seq_par", "arguments", "orchestrator", "evidence",
-          "validator_fp", "final", "harness", "unexplained")  # fmt: skip
+STAGES = ("deadline", "runtime", "intent", "planning", "tool_choice", "seq_par", "arguments", "orchestrator",
+          "evidence", "validator_fp", "final", "harness", "unexplained")  # fmt: skip
+# "deadline": the 45 s turn limit cut the turn (a model call ran past it). What the cut turn then misses (tools,
+# evidence) follows from the cut, so it is the primary cause: speed x architecture x hardware, not a wrong answer.
 MODEL = {"runtime", "intent", "planning", "tool_choice", "seq_par", "arguments", "evidence", "final"}
 LIMIT_TEXT = ("tool-call limit", "within the tool", "couldn't produce an answer", "rephrase the question",
               "ضمن الحد المسموح", "ما قدرت أطلع بإجابة", "تعيد صياغة", "أعد صياغة")  # fmt: skip
@@ -169,6 +171,12 @@ VALIDATOR_FP = {"number_word", "translated_name", "user_number", "validator_gap"
                 "list_number"}  # fmt: skip  # the validator, not the model
 
 
+def _cut(row: dict[str, Any]) -> bool:
+    """The turn limit cut this turn: a deadline code, or a model call that timed out, at 40 s or more."""
+    codes = set(row["trace"].get("error_codes", []))
+    return bool(codes & {"turn_deadline", "llm_unavailable"}) and row["seconds"] >= 40
+
+
 def _repeats_after_refusal(row: dict[str, Any]) -> int:
     """How many repeated calls repeat one the orchestrator had refused (too_many_tool_calls), not one that ran."""
     statuses = [c.get("status", "") for c in row["trace"].get("tool_calls", [])]
@@ -193,7 +201,11 @@ def classify(row: dict[str, Any], case: dict[str, Any]) -> dict[str, Any]:
     stages: list[str] = []
     notes: list[str] = []
 
-    if row["bad_replies"] or row["error"] or "llm_unavailable" in errors:
+    cut = _cut(row)
+    if cut:
+        stages.append("deadline")
+        notes.append(f"cut at {row['seconds']} s, errors {sorted(errors)}")
+    if row["bad_replies"] or row["error"] or ("llm_unavailable" in errors and not cut):
         stages.append("runtime")
         notes.append(f"bad replies {row['bad_replies']}, errors {sorted(errors)}")
     q = case["message"]
@@ -268,7 +280,7 @@ def classify(row: dict[str, Any], case: dict[str, Any]) -> dict[str, Any]:
         notes.append(f"other: {failed}")
     ordered = [s for s in STAGES if s in stages]
     # the primary cause is the first stage the model got wrong; only a run the model got right blames the rest
-    primary = next((s for s in ordered if s in MODEL), ordered[0])
+    primary = "deadline" if "deadline" in ordered else next((s for s in ordered if s in MODEL), ordered[0])
     return {"primary": primary, "stages": ordered, "model_caused": bool(MODEL & set(ordered)), "failed_checks": failed,
             "notes": notes, "removals": removals, "untraced_left": survived}  # fmt: skip
 
@@ -285,7 +297,7 @@ WORKFLOW_TOOLS = {
     "food_cost": {"compare_periods", "get_supplier_prices", "get_waste_summary"},
     "inventory": {"get_inventory_status"},
 }  # fmt: skip
-B_STAGES = ("runtime", "intent", "workflow", "explanation", "validator_fp", "harness", "unexplained")
+B_STAGES = ("deadline", "runtime", "intent", "workflow", "explanation", "validator_fp", "harness", "unexplained")
 B_MODEL = {"runtime", "intent", "explanation"}  # the model's two calls; workflows and the validator are code
 
 
@@ -302,7 +314,14 @@ def classify_b(row: dict[str, Any], case: dict[str, Any]) -> dict[str, Any]:
     names = {n for n, _ in row["calls"]}
     stages: list[str] = []
     notes = [f"intent {json.dumps(intent, ensure_ascii=False)}"]
-    if row["bad_replies"] or row["error"] or "llm_unavailable" in set(row["trace"].get("error_codes", [])):
+    cut = _cut(row)
+    if cut:
+        stages.append("deadline")
+    if (
+        row["bad_replies"]
+        or row["error"]
+        or ("llm_unavailable" in set(row["trace"].get("error_codes", [])) and not cut)
+    ):
         stages.append("runtime")
     expect = case.get("expect_all_tools", [])
     missing = [spec for spec in expect if not any(alt in names for alt in spec.split("|"))]
@@ -330,7 +349,7 @@ def classify_b(row: dict[str, Any], case: dict[str, Any]) -> dict[str, Any]:
     if "grounded" in failed:
         stages.append("validator_fp" if row["trace"].get("numbers_removed") else "workflow")
     stages = [x for x in B_STAGES if x in stages] or ["unexplained"]
-    primary = next((x for x in stages if x in B_MODEL), stages[0])
+    primary = "deadline" if "deadline" in stages else next((x for x in stages if x in B_MODEL), stages[0])
     return {"failed_checks": failed, "stages": stages, "primary": primary, "notes": notes, "removals": [],
             "model_caused": any(x in B_MODEL for x in stages)}  # fmt: skip
 
