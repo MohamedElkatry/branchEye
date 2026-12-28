@@ -272,3 +272,45 @@ def test_a_traced_number_on_the_wrong_claim_is_a_false_reference(text, kind):
 )
 def test_a_correct_claim_is_not_a_false_reference(text):
     assert run.false_references(text, CLAIM) == []
+
+
+@pytest.mark.parametrize(
+    ("message", "period"),
+    [
+        ("ليه الربح نزل في فروع الرياض الشهر ده؟", "this_month"),
+        ("What were net sales at Olaya this month?", "this_month"),
+        ("How did Tahlia do last week?", "last_week"),
+        ("Sales are down versus last month, why?", None),  # compares: the period is the model's call
+        ("this month vs last month", None),
+        ("And what about Jeddah?", None),
+    ],
+)
+def test_the_period_a_question_names(message, period):
+    assert run.expected_period(message) == period
+
+
+def test_a_call_for_another_period_than_the_question_names_is_a_wrong_argument():
+    case = CASES["key_profit_eg"]
+    calls = [("get_waste_summary", {"period": "last_month"}), ("get_staffing_plan", {"date": "2026-12-28"})]
+    s = run.score(case, "", calls, [["get_waste_summary", "get_staffing_plan"]], set(), set(), [], {"tool_calls": []})
+    assert s["checks"]["args"] is False
+    calls[0] = ("get_waste_summary", {"period": "this_month"})
+    s = run.score(case, "", calls, [["get_waste_summary", "get_staffing_plan"]], set(), set(), [], {"tool_calls": []})
+    assert s["checks"]["args"] is True
+
+
+def test_cpu_mode_uses_no_gpu_four_threads_and_a_capped_prompt_cache():
+    args = run.server_args(cpu=True, threads=4)
+    assert "999" not in args and args[args.index("--device") + 1] == "none" and args[args.index("-ngl") + 1] == "0"
+    assert args[args.index("-t") + 1] == "4" and args[args.index("--cache-ram") + 1] == str(run.CACHE_RAM_MB)
+    assert args[args.index("-np") + 1] == "2" and "--kv-unified" in args and args[args.index("-fa") + 1] == "off"
+    assert run.server_args() == run.SERVER_ARGS  # the GPU runs keep the settings they ran with
+
+
+def test_each_language_has_its_own_server_slot(monkeypatch):
+    assert run.slot_for(CASES["key_profit_en"]) == 0
+    assert {run.slot_for(CASES[c]) for c in ("key_profit_ar", "key_profit_eg", "key_profit_mixed")} == {1}
+    sent = []
+    monkeypatch.setattr("clients.local_llm.post_chat", lambda client, url, payload, **kw: sent.append(payload) or {})
+    run.SeededLLM("bench", "http://127.0.0.1:1", seed=1, slot=1, max_retries=0)._send({"messages": []}, 1.0)
+    assert sent[0]["id_slot"] == 1 and sent[0]["seed"] == 1

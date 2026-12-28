@@ -78,6 +78,23 @@ SERVER_ARGS = [
     "1.0",
     "--no-webui",
 ]
+# llama-server keeps earlier prompts in RAM to reuse them (default up to 8 GiB): capped so the 8 GB budget holds,
+# and large enough for A's two first prompts (tool schemas + the English or the Arabic system prompt, 310-420 MiB each
+# for Jais 3), so a change of language does not cost A a cold prefill. The same cap for every model and both
+# architectures, and counted in the measured memory.
+CACHE_RAM_MB = 1024
+# Two slots sharing one KV cache (--kv-unified: no more KV memory than one), each request pinned to its user's
+# language. A's prompt is the tool schemas, then the English or the Arabic system prompt: on one slot every change of
+# language re-processes ~730 tokens (~33 s on 4 cores), and llama-server neither keeps a second slot by language nor
+# saves a state that loses under half its tokens to its RAM cache. Pinned: 16-37 new tokens a turn (Jais 3, 28 Dec,
+# en/ar alternating). The same for B, which does not need it (its intent prompt has no language).
+SLOTS = 2
+# --load-mode none: weights read into memory, not mapped. With mmap the CPU backend's repacked copy sits beside the
+# mapped original and RSS counts both (Jais 3 on 28 Dec: RSS 6,382 MB, physical footprint 3,935 MB); without it RSS is
+# the footprint (4,355 MB vs 4,272 MB), so the sampled RSS is the memory the model really holds. Speed is the same
+# (llama-bench, 4 threads: pp512 46.4 vs 46.9, tg64 27.0 vs 27.4 tok/s).
+# -fa off: flash attention is slower on these cores at every depth that matters (Jais 3, 4 threads, pp256/tg32 tok/s,
+# off vs on: depth 800 36.9/20.2 vs 35.0/19.3; depth 2,500 25.5/13.5 vs 22.0/11.2). It helps A, the deeper prompts.
 CPU_ARGS = ["--device", "none", "-ngl", "0"]  # no GPU at all: the 28 Dec limits (4 cores, 8 GB, CPU only)
 
 
@@ -85,13 +102,83 @@ def server_args(cpu: bool = False, threads: int = 4) -> list[str]:
     if not cpu:
         return list(SERVER_ARGS)
     args = [a for i, a in enumerate(SERVER_ARGS) if a != "-ngl" and (i == 0 or SERVER_ARGS[i - 1] != "-ngl")]
-    return [*args, *CPU_ARGS, "-t", str(threads), "-tb", str(threads)]
+    args[args.index("-np") + 1] = str(SLOTS)
+    return [*args, *CPU_ARGS, "-t", str(threads), "-tb", str(threads), "--cache-ram", str(CACHE_RAM_MB),
+            "--load-mode", "none", "-fa", "off", "--kv-unified"]  # fmt: skip
 
 
 PORT = 8090
+WARMUP_CASES = ("single_sales_en", "single_sales_eg")  # one English and one Arabic first request per architecture
+
+
+class _Capture(LocalLLM):
+    """Records an architecture's first request and ends the turn there (the warm-up sends it on, untimed)."""
+
+    def __init__(self, sink: list[dict[str, Any]]):
+        super().__init__("bench", "http://127.0.0.1:1", max_retries=0)
+        self.sink = sink
+
+    def _send(self, payload: dict[str, Any], time_limit: float | None) -> dict[str, Any]:
+        self.sink.append(payload)
+        return {"choices": [{"message": {"role": "assistant", "content": "-"}, "finish_reason": "stop"}],
+                "usage": {"prompt_tokens": 0, "completion_tokens": 0}}  # fmt: skip
+
+
+def warm_up(base_url: str, arch: str, effort: str) -> list[float]:
+    """Prefill each architecture's first request, in English and in Arabic, with no deadline and one output token: A's
+    tool schemas and system prompt (one per language), B's intent prompt. Returns the cold prefill seconds."""
+    cases = all_cases()
+    took = []
+    for cid in WARMUP_CASES:
+        payloads: list[dict[str, Any]] = []
+        (run_case_b if arch == "B" else run_case)(_Capture(payloads), cases[cid])
+        llm = SeededLLM("bench", base_url, seed=0, effort=effort, slot=slot_for(cases[cid]), timeout=900.0,
+                        max_retries=0)  # fmt: skip
+        t0 = time.perf_counter()
+        llm._send({**payloads[0], "max_tokens": 1}, 900.0)
+        took.append(round(time.perf_counter() - t0, 1))
+    return took
+
+
+def wait_idle(base_url: str, limit: float = 120.0) -> float:
+    """Seconds until llama-server has no slot at work. A call the client gave up on can keep the slot busy (28 Dec:
+    23 s after the cancel), and it must not eat into the next case's time."""
+    root = base_url.rstrip("/").removesuffix("/v1")
+    t0 = time.perf_counter()
+    while time.perf_counter() - t0 < limit:
+        try:
+            with urllib.request.urlopen(f"{root}/slots", timeout=5.0) as resp:  # noqa: S310 - the local server
+                slots = json.loads(resp.read())
+            if not any(slot.get("is_processing") for slot in slots):
+                break
+        except (OSError, ValueError):
+            break
+        time.sleep(0.25)
+    return round(time.perf_counter() - t0, 2)
+
+
 SEEDS = (101, 202, 303)
 _LIST = re.compile(r"(?m)^\s*(?:[-*•]|\d{1,2}[.)]|[١٢٣٤٥٦٧٨٩][.)-])\s+|\*\*\s*(?:\d|[١٢٣])")
 BAD_ARG_CODES = {"invalid_arguments", "unknown_tool", "out_of_scope"}
+# The period a question names, in English, Arabic and Egyptian Arabic. Checked only when the message names exactly
+# one and does not compare ("versus last month" leaves the period to the model): a call for another named period is a
+# wrong argument, for A and B alike. A date range is not checked.
+PERIOD_WORDS = {
+    "this_month": ("this month", "هذا الشهر", "الشهر ده", "الشهر دا", "الشهر الحالي"),
+    "last_month": ("last month", "الشهر الماضي", "الشهر اللي فات", "الشهر السابق"),
+    "this_week": ("this week", "هذا الأسبوع", "هذا الاسبوع", "الأسبوع ده", "الاسبوع ده"),
+    "last_week": ("last week", "الأسبوع الماضي", "الاسبوع الماضي", "الأسبوع اللي فات", "الاسبوع اللي فات"),
+    "today": ("today", "النهارده", "النهاردة"),
+}
+_COMPARE_WORDS = re.compile(r"\b(?:vs|versus|compared|than)\b|مقارنة|مقارنه|عن الشهر|بالشهر|من الشهر", re.IGNORECASE)
+
+
+def expected_period(message: str) -> str | None:
+    low = message.lower()
+    named = [p for p, words in PERIOD_WORDS.items() if any(w in low for w in words)]
+    return named[0] if len(named) == 1 and not _COMPARE_WORDS.search(message) else None
+
+
 FAULT_CODES = {"upstream_error", "tool_timeout", "bad_result", "tool_unavailable"}  # a tool call that hit the fault
 HIT_ONLY = {"tool_error", "timeout", "invalid_json"}  # recovery is scored only if the model met the failing tool
 # "@generic" in a case's limitation group: the ways an answer says something is not available, in both languages
@@ -128,14 +215,22 @@ class SeededLLM(LocalLLM):
     """LocalLLM with a fixed seed and the bench's reasoning effort in every request (llama-server honours both per
     request)."""
 
-    def __init__(self, *args: Any, seed: int, effort: str = "none", **kw: Any):
+    def __init__(self, *args: Any, seed: int, effort: str = "none", slot: int | None = None, **kw: Any):
         super().__init__(*args, **kw)
         self.seed = seed
         self.effort = effort
+        self.slot = slot  # CPU runs: the server slot of the user's language (see SLOTS)
 
     def _send(self, payload: dict[str, Any], time_limit: float | None) -> dict[str, Any]:
         body = {**payload, "seed": self.seed, "cache_prompt": True, "reasoning_effort": self.effort}
+        if self.slot is not None:
+            body["id_slot"] = self.slot
         return super()._send(body, time_limit)
+
+
+def slot_for(case: dict[str, Any]) -> int:
+    """English users on slot 0, Arabic users on slot 1 (see SLOTS)."""
+    return 0 if fixtures.user(case["lang"]).language == "en" else 1
 
 
 # ------------------------------------------------------------------ server
@@ -146,6 +241,7 @@ class Server:
         self.cmd = ["llama-server", "-m", gguf, "--port", str(PORT), "--host", "127.0.0.1", *(args or SERVER_ARGS)]
         self.log = log
         self.watch = list(watch or [])  # the BranchEye services running beside the model (their memory counts)
+        self.cpu = "--kv-unified" in self.cmd  # a CPU run (server_args(cpu=True)): requests are pinned to slots
         self.peak_rss_mb = 0.0
         self.peak_total_mb = 0.0
         self._stop = threading.Event()
@@ -177,6 +273,24 @@ class Server:
                 self.peak_rss_mb = max(self.peak_rss_mb, rss[self.proc.pid] / 1024)
             self.peak_total_mb = max(self.peak_total_mb, sum(rss.values()) / 1024)
             time.sleep(0.5)
+
+    def footprint_mb(self) -> dict[str, float]:
+        """macOS physical footprint (what memory pressure counts; clean mapped pages excluded), now and its peak, of
+        llama-server, and the total with the harness and the watched services."""
+        out: dict[str, float] = {}
+        total = 0.0
+        for pid in [self.proc.pid, os.getpid(), *self.watch]:
+            text = subprocess.run(["footprint", "-p", str(pid)], capture_output=True, text=True).stdout
+            now = re.search(r"phys_footprint:\s*([\d.]+)\s*([KMG])B", text)
+            peak = re.search(r"phys_footprint_peak:\s*([\d.]+)\s*([KMG])B", text)
+            scale = {"K": 1 / 1024, "M": 1.0, "G": 1024.0}
+            if pid == self.proc.pid and now and peak:
+                out["server"] = float(now[1]) * scale[now[2]]
+                out["server_peak"] = float(peak[1]) * scale[peak[2]]
+            if peak:
+                total += float(peak[1]) * scale[peak[2]]
+        out["total_peak"] = round(total, 1)
+        return out
 
     def cpu_seconds(self) -> float:
         """llama-server's CPU time so far ([[dd-]hh:]mm:ss.ss); over a turn's wall time: the cores it kept busy."""
@@ -462,6 +576,11 @@ def score(
     args_ok &= not any(str(a.get("branch_id")) in forbid for _, a in calls)
     statuses = [c.get("status", "") for c in trace.get("tool_calls", [])]
     args_ok &= not any(s in BAD_ARG_CODES for s in statuses)
+    period = expected_period(case["message"])
+    wrong_period = [
+        a["period"] for _, a in calls if period and a.get("period") in PERIOD_WORDS and a["period"] != period
+    ]
+    args_ok &= not wrong_period
     # a model that answered from other tools without meeting the failing one has nothing to recover from
     met_fault = case.get("fault") not in HIT_ONLY or any(s in FAULT_CODES for s in statuses)
     order_ok = True
@@ -553,6 +672,10 @@ def run_model(
     effort = reasoning_effort(base_url)
     print(f"{model}: reasoning_effort={effort}", flush=True)
     all_seeds = sorted({*seeds, *(s for v in (extra or {}).values() for s in v)})
+    if srv:  # a fresh server: its static prompts are cached first, as a server in service would have them
+        cold = warm_up(base_url, arch, effort)
+        (out / f"{model}.warmup.json").write_text(json.dumps({"cold_prefill_s": cold}) + "\n")
+        print(f"{model}: warm-up {cold} (cold prefill, not scored)", flush=True)
     with path.open("a", encoding="utf-8") as f:
         for seed in all_seeds:
             llm = SeededLLM(
@@ -570,12 +693,15 @@ def run_model(
                     continue
                 if seed not in seeds and seed not in (extra or {}).get(case["id"], ()):
                     continue
+                llm.slot = slot_for(case) if srv and srv.cpu else None
                 cpu0, wall0 = (srv.cpu_seconds(), time.perf_counter()) if srv else (0.0, 0.0)
                 runner = run_case_b if arch == "B" else run_case
                 row = {"model": model, "arch": arch, "seed": seed, "effort": effort, "hidden": case["hidden"],
                        **runner(llm, case)}  # fmt: skip
                 if srv:
                     row["cpu_cores"] = round((srv.cpu_seconds() - cpu0) / max(1e-6, time.perf_counter() - wall0), 2)
+                    row["server_busy_after_s"] = wait_idle(base_url)  # a cancelled call can run on; never into
+                    row["footprint_mb"] = srv.footprint_mb()  # the next case's time
                     row["peak_rss_mb"] = round(srv.peak_rss_mb, 1)
                     row["peak_rss_total_mb"] = round(srv.peak_total_mb, 1)
                 f.write(json.dumps(row, ensure_ascii=False) + "\n")
