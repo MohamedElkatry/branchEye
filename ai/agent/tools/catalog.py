@@ -147,6 +147,14 @@ TOOLS: list[ToolSpec] = [
         input_schema={"type": "object", "properties": {"branch_id": BRANCH, "only_at_risk": {"type": "boolean"}}},
     ),
     ToolSpec(
+        name="get_supplier_prices",
+        endpoint="/ai/results/supplier-prices",
+        permission="inventory.read",
+        description="Supplier unit prices per item now and before, the change in %, and other suppliers' prices "
+        "for the same item (C-048).",
+        input_schema={"type": "object", "properties": {"branch_id": BRANCH, "period": PERIOD}},
+    ),
+    ToolSpec(
         name="get_waste_summary",
         endpoint="/ai/results/waste",
         permission="inventory.read",

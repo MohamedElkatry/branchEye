@@ -21,6 +21,7 @@ def test_default_hides_tools_with_no_backend():
         "get_inventory_status",
         "get_staffing_plan",
         "get_waste_summary",
+        "get_supplier_prices",  # new (model bench); offered after a real-model gate run with it
         "investigate",
         "get_alerts",  # the anomaly engine publishes signals only, never an `alerts` result
         "get_product_matrix",  # product_performance publishes signals only, never a `products` result

@@ -22,6 +22,7 @@ NO_BACKEND = frozenset(
         "get_inventory_status",
         "get_staffing_plan",
         "get_waste_summary",
+        "get_supplier_prices",  # the supplier-prices result exists (C-048); offered after a real-model gate run with it
         "investigate",
         "get_alerts",
         "get_product_matrix",
