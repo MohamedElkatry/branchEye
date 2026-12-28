@@ -560,6 +560,10 @@ def summarize(out: Path) -> dict[str, Any]:
             "completion_by_kind": by_kind,
             "fault_cases": round(100 * statistics.mean(r["completed"] for r in faults), 1) if faults else None,
             "completion_by_fault": _share(faults, "fault", sorted({r["fault"] for r in faults})),
+            # which checks the failed runs failed (a run can fail several)
+            "fail_reasons": dict(
+                Counter(k for r in rows if not r["completed"] for k, ok in r["checks"].items() if not ok).most_common()
+            ),
             "latency_p50_s": secs[len(secs) // 2],
             "latency_p95_s": secs[min(len(secs) - 1, int(len(secs) * 0.95))],
             "model_calls_mean": round(statistics.mean(r["model_calls"] for r in rows), 2),
