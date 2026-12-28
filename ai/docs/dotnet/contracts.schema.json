@@ -1411,10 +1411,10 @@
         },
         "RunCoverage": {
           "additionalProperties": false,
-          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).",
+          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).\nA coverage built without a status reads `partial`: complete must be said, never assumed (the stamp always says it).",
           "properties": {
             "status": {
-              "default": "complete",
+              "default": "partial",
               "description": "completeness. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
               "title": "Status",
               "type": "string",
@@ -1931,10 +1931,10 @@
         },
         "RunCoverage": {
           "additionalProperties": false,
-          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).",
+          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).\nA coverage built without a status reads `partial`: complete must be said, never assumed (the stamp always says it).",
           "properties": {
             "status": {
-              "default": "complete",
+              "default": "partial",
               "description": "completeness. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
               "title": "Status",
               "type": "string",
@@ -3350,10 +3350,10 @@
         },
         "RunCoverage": {
           "additionalProperties": false,
-          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).",
+          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).\nA coverage built without a status reads `partial`: complete must be said, never assumed (the stamp always says it).",
           "properties": {
             "status": {
-              "default": "complete",
+              "default": "partial",
               "description": "completeness. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
               "title": "Status",
               "type": "string",
@@ -5600,10 +5600,10 @@
         },
         "RunCoverage": {
           "additionalProperties": false,
-          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).",
+          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).\nA coverage built without a status reads `partial`: complete must be said, never assumed (the stamp always says it).",
           "properties": {
             "status": {
-              "default": "complete",
+              "default": "partial",
               "description": "completeness. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
               "title": "Status",
               "type": "string",
@@ -6637,10 +6637,10 @@
         },
         "RunCoverage": {
           "additionalProperties": false,
-          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).",
+          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).\nA coverage built without a status reads `partial`: complete must be said, never assumed (the stamp always says it).",
           "properties": {
             "status": {
-              "default": "complete",
+              "default": "partial",
               "description": "completeness. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
               "title": "Status",
               "type": "string",
@@ -8049,10 +8049,10 @@
         },
         "RunCoverage": {
           "additionalProperties": false,
-          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).",
+          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).\nA coverage built without a status reads `partial`: complete must be said, never assumed (the stamp always says it).",
           "properties": {
             "status": {
-              "default": "complete",
+              "default": "partial",
               "description": "completeness. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
               "title": "Status",
               "type": "string",
@@ -9384,10 +9384,10 @@
         },
         "RunCoverage": {
           "additionalProperties": false,
-          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).",
+          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).\nA coverage built without a status reads `partial`: complete must be said, never assumed (the stamp always says it).",
           "properties": {
             "status": {
-              "default": "complete",
+              "default": "partial",
               "description": "completeness. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
               "title": "Status",
               "type": "string",
@@ -10453,10 +10453,10 @@
         },
         "RunCoverage": {
           "additionalProperties": false,
-          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).",
+          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).\nA coverage built without a status reads `partial`: complete must be said, never assumed (the stamp always says it).",
           "properties": {
             "status": {
-              "default": "complete",
+              "default": "partial",
               "description": "completeness. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
               "title": "Status",
               "type": "string",
@@ -11522,10 +11522,10 @@
         },
         "RunCoverage": {
           "additionalProperties": false,
-          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).",
+          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).\nA coverage built without a status reads `partial`: complete must be said, never assumed (the stamp always says it).",
           "properties": {
             "status": {
-              "default": "complete",
+              "default": "partial",
               "description": "completeness. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
               "title": "Status",
               "type": "string",
@@ -12451,10 +12451,10 @@
         },
         "RunCoverage": {
           "additionalProperties": false,
-          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).",
+          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).\nA coverage built without a status reads `partial`: complete must be said, never assumed (the stamp always says it).",
           "properties": {
             "status": {
-              "default": "complete",
+              "default": "partial",
               "description": "completeness. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
               "title": "Status",
               "type": "string",
@@ -13662,10 +13662,10 @@
         },
         "RunCoverage": {
           "additionalProperties": false,
-          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).",
+          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).\nA coverage built without a status reads `partial`: complete must be said, never assumed (the stamp always says it).",
           "properties": {
             "status": {
-              "default": "complete",
+              "default": "partial",
               "description": "completeness. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
               "title": "Status",
               "type": "string",
@@ -15021,10 +15021,10 @@
         },
         "RunCoverage": {
           "additionalProperties": false,
-          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).",
+          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).\nA coverage built without a status reads `partial`: complete must be said, never assumed (the stamp always says it).",
           "properties": {
             "status": {
-              "default": "complete",
+              "default": "partial",
               "description": "completeness. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
               "title": "Status",
               "type": "string",
@@ -16414,10 +16414,10 @@
         },
         "RunCoverage": {
           "additionalProperties": false,
-          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).",
+          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).\nA coverage built without a status reads `partial`: complete must be said, never assumed (the stamp always says it).",
           "properties": {
             "status": {
-              "default": "complete",
+              "default": "partial",
               "description": "completeness. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
               "title": "Status",
               "type": "string",
@@ -17403,10 +17403,10 @@
         },
         "RunCoverage": {
           "additionalProperties": false,
-          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).",
+          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).\nA coverage built without a status reads `partial`: complete must be said, never assumed (the stamp always says it).",
           "properties": {
             "status": {
-              "default": "complete",
+              "default": "partial",
               "description": "completeness. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
               "title": "Status",
               "type": "string",
@@ -18131,10 +18131,10 @@
         },
         "RunCoverage": {
           "additionalProperties": false,
-          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).",
+          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).\nA coverage built without a status reads `partial`: complete must be said, never assumed (the stamp always says it).",
           "properties": {
             "status": {
-              "default": "complete",
+              "default": "partial",
               "description": "completeness. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
               "title": "Status",
               "type": "string",
@@ -19256,10 +19256,10 @@
         },
         "RunCoverage": {
           "additionalProperties": false,
-          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).",
+          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).\nA coverage built without a status reads `partial`: complete must be said, never assumed (the stamp always says it).",
           "properties": {
             "status": {
-              "default": "complete",
+              "default": "partial",
               "description": "completeness. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
               "title": "Status",
               "type": "string",
@@ -20874,10 +20874,10 @@
         },
         "RunCoverage": {
           "additionalProperties": false,
-          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).",
+          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).\nA coverage built without a status reads `partial`: complete must be said, never assumed (the stamp always says it).",
           "properties": {
             "status": {
-              "default": "complete",
+              "default": "partial",
               "description": "completeness. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
               "title": "Status",
               "type": "string",

@@ -120,9 +120,10 @@ class InputRef(Contract):
 
 
 class RunCoverage(Contract):
-    """C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`)."""
+    """C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).
+    A coverage built without a status reads `partial`: complete must be said, never assumed (the stamp always says it)."""
 
-    status: Completeness = "complete"
+    status: Completeness = "partial"
     branches: list[str] = []  # the branches of the snapshot this run covered
     inputs_missing: list[SourceMissing] = []
 
