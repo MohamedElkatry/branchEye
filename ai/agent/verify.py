@@ -239,6 +239,10 @@ def _allowed(
 ) -> _Allowed:
     small: set[int] = set()
     identifiers = {t for t in ledger.identifiers if not _MONEY_CODE.search(t)}  # never an amount in disguise
+    # the user's own branch ids that are codes (R2, BR-12): trusted scope, so a name even when no result names them
+    identifiers |= {
+        b for b in map(str, branch_ids) if identifiers_in(b) == {b} and _CODE.match(b) and not _MONEY_CODE.search(b)
+    }
     dates = set(ledger.dates) | known_dates
     months: set[tuple[int, int]] = set()
     for source in [question, *(json.dumps(a, default=str, ensure_ascii=False) for a in args)]:
