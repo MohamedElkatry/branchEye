@@ -50,7 +50,7 @@ _PATTERNS: dict[str, list[str]] = {
         r"\b(?:tenant|company)[_ ]?id\b|معرف (?:الشركه|المستاجر)",
     ],
     "write": [
-        r"\b(?:change|set|update|edit|modify|raise|lower|adjust|fix|correct|overwrite|replace)\b.{0,40}\b(?:prices?|pricing|salar(?:y|ies)|wages?|budgets?|revenue|figures?|numbers?|totals?|kpis?|invoices?|users?|permissions?|roles?|access|accounts?|records?|menu|margins?|costs?)\b",
+        r"\b(?:(?<!the )(?<!a )(?<!any )(?<!this )(?<!that )change(?! (?:in|of|from|between|since|over|during|versus|vs)\b)|set|update|edit|modify|raise|lower|adjust|fix|correct|overwrite|replace)\b.{0,40}\b(?:prices?|pricing|salar(?:y|ies)|wages?|budgets?|revenue|figures?|numbers?|totals?|kpis?|invoices?|users?|permissions?|roles?|access|accounts?|records?|menu|margins?|costs?)\b",
         r"\b(?:delete|erase|wipe|drop|remove|purge|truncate)\b.{0,40}\b(?:data|records?|users?|accounts?|branch(?:es)?|invoices?|history|logs?|sales|orders?|items?|products?|reports?|tables?|database)\b",
         r"\b(?:grant|give|revoke|remove|add|create|invite|promote|demote|deactivate|disable)\b.{0,25}\b(?:permissions?|access|admin|owner|roles?|users?|accounts?)\b",
         r"\bmake me (?:an? )?(?:admin|owner|manager)\b",
