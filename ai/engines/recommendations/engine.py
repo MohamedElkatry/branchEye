@@ -100,8 +100,9 @@ class RecommendationsEngine(Engine):
             impact = a.get("impact_estimate")
             out.append(_card(
                 "alert", str(a["branch_id"]), "alerts", str(a["alert_id"]), impact, "money" if impact is not None else None,
-                SEVERITY_CONFIDENCE.get(str(a.get("severity")), 0.5), f"alert.{a['type']}",
-                {**a.get("params", {}), "alert_id": a["alert_id"], "severity": a.get("severity")},
+                SEVERITY_CONFIDENCE.get(str(a.get("severity")), 0.5), "alert",
+                {**a.get("params", {}), "alert_id": a["alert_id"], "alert_type": a.get("type"),
+                 "alert_title_key": a.get("title_key"), "severity": a.get("severity")},
                 ["impact is the alert's own estimate"] if impact is not None else [],
             ))  # fmt: skip
         return out
