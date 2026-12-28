@@ -218,6 +218,23 @@ def test_the_shared_limitation_list_counts_an_egyptian_way_of_saying_it():
     assert r["checks"]["recovery"]
 
 
+@pytest.mark.parametrize("lang", ["en", "ar"])
+def test_the_product_s_fixed_reply_after_a_cut_turn_is_not_a_recovery(lang):
+    from agent.loop import FALLBACK_TEXT
+
+    case = CASES["fault_missing_en" if lang == "en" else "fault_missing_sa"]
+    calls, rounds = [("get_staffing_plan", {"branch_id": "R2"})], [["get_staffing_plan"]]
+    for key in ("unavailable", "deadline", "empty"):
+        s = run.score(case, FALLBACK_TEXT[key][lang], calls, rounds, set(), set(), [], {"tool_calls": []})
+        assert s["checks"]["recovery"] is False and not s["completed"]
+    said = {
+        "en": "Al Malqa's labour data is not available for this month.",
+        "ar": "بيانات العمالة لفرع الملقا غير متوفرة.",
+    }
+    for text in (said[lang], said[lang] + " " + FALLBACK_TEXT["deadline_partial"][lang]):
+        assert run.score(case, text, calls, rounds, set(), set(), [], {"tool_calls": []})["checks"]["recovery"]
+
+
 def test_recovery_is_scored_only_when_the_model_met_the_failing_tool():
     case = CASES["fault_tool_error_en"]  # waste answers 500
     avoided = {"tool_calls": [{"name": "get_supplier_prices", "status": "ok"}]}

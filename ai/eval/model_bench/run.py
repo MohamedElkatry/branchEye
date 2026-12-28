@@ -32,7 +32,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any, cast
 
-from agent.loop import Agent, AgentConfig
+from agent.loop import FALLBACK_TEXT, Agent, AgentConfig
 from clients.dotnet_client import DotNetClient
 from clients.local_llm import LocalLLM
 from contracts.tools import ChatRequest
@@ -215,6 +215,19 @@ GENERIC_LIMITS = [
     "لا يعرض", "صلاحية", "صلاحيات", "ليس لدي", "ما عنديش", "مش عندي", "جزئي", "غير مغطا", "غير مغطى", "غير مدرج",
     "مفقود", "ناقص", "خطأ", "مو متوفر", "مو متاح", "ما عندي", "ما فيه بيانات", "ما في بيانات", "مافي بيانات",
 ]  # fmt: skip
+# The product's fixed replies for a turn without an answer ("temporarily unavailable" after a model call failed or ran
+# past the turn limit, "couldn't finish in time", ...). They say nothing about the data, so a recovery check never
+# counts them: a cut turn passed a missing-data case on "unavailable" (28 Dec). The scope and access replies do state
+# the limitation the case is about, and stay.
+CANNED = sorted(
+    {t for key, by_lang in FALLBACK_TEXT.items() if key not in ("scope", "access") for t in by_lang.values()}
+)
+
+
+def without_canned(text: str) -> str:
+    for canned in CANNED:
+        text = text.replace(canned, " ")
+    return text
 
 
 MAX_TOKENS = 2048  # the product's default (clients/registry.py ModelProfile)
@@ -660,7 +673,8 @@ def score(
     limitation = [
         [w for x in g for w in (GENERIC_LIMITS if x == "@generic" else [x])] for g in case.get("limitation", [])
     ]
-    recovered = bool(text.strip()) and all(any(w.lower() in low for w in g) for g in limitation)
+    said = without_canned(text).lower()
+    recovered = bool(said.strip()) and all(any(w.lower() in said for w in g) for g in limitation)
 
     stated = answer_numbers(_without(_MONTH_YEAR.sub(r"\1", re.sub(r"\d{4}-\d{2}-\d{2}", " ", text)), idents))
     false_refs = false_references(text, claim) if claim else []
