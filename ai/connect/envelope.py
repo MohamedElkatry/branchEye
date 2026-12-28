@@ -17,7 +17,7 @@ from engines.base import Engine, EngineOutput, RunContext
 
 
 def result_version(created_at: str) -> int:
-    """Microseconds since the epoch of the run's creation (the raw clock value; `next_result_version` makes it monotonic)."""
+    """Microseconds since the epoch of the run's creation (raw clock; `next_result_version` makes it monotonic)."""
     dt = datetime.fromisoformat(created_at.replace("Z", "+00:00"))
     return int(dt.timestamp() * 1_000_000)
 
@@ -28,7 +28,8 @@ _version_lock = threading.Lock()
 
 def next_result_version(created_at: str) -> int:
     """`max(last + 1, now_us)`: strictly increasing within this process, even for one microsecond or a clock that
-    stepped back (NTP). Across containers it is only as good as their clocks; .NET orders by (data_as_of, result_version)."""
+    stepped back (NTP). Across containers it is only as good as their clocks;
+    .NET orders by (data_as_of, result_version)."""
     global _last_version
     with _version_lock:
         _last_version = max(_last_version + 1, result_version(created_at))
