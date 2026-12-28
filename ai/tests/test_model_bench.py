@@ -236,3 +236,39 @@ def test_the_markdown_table_has_one_column_per_model(tmp_path):
     table = run.markdown(run.summarize(tmp_path))
     assert table.splitlines()[0] == "| Metric | a | b |"
     assert "| Key scenario (Riyadh profit, 4 languages) | 100.0 % | 100.0 % |" in table
+
+
+def test_a_year_after_a_month_is_context_not_an_untraced_figure():
+    case = CASES["fault_missing_en"]
+    s = run.score(case, "Overtime for Al Malqa is not available for December 2026.", [("get_staffing_plan", {})],
+                  [["get_staffing_plan"]], set(), set(), [], {"tool_calls": []})  # fmt: skip
+    assert s["unsupported_numbers"] == []
+
+
+CLAIM = {"compare": [7790.0, 96.0, 53.9], "change": [85.1, 14.1], "labour_pct": [23.1, 27.6, 24.0]}
+
+
+@pytest.mark.parametrize(
+    ("text", "kind"),
+    [
+        ("Olaya (R1): 14,420 SAR — up 7,790 vs last month.", "previous value as change"),
+        ("العليا: الهدر 14,420 بزيادة 7,790 عن الشهر الماضي.", "previous value as change"),
+        ("ساعات الأوفر تايم: Al Malqa 27.6%.", "labour % as overtime"),
+        ("Al Malqa is highest at 27.6%, followed by Olaya at 23.1%, then Al Sulimaniyah at 24%.", "order"),
+    ],
+)
+def test_a_traced_number_on_the_wrong_claim_is_a_false_reference(text, kind):
+    found = run.false_references(text, CLAIM)
+    assert found and found[0].startswith(kind)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Olaya (R1): 14,420 SAR vs 7,790 last month (+85.1%).",
+        "Al Malqa is highest at 27.6%, followed by Al Sulimaniyah at 24%, then Olaya at 23.1%.",
+        "Overtime at Al Malqa: 312 hours vs 96.",
+    ],
+)
+def test_a_correct_claim_is_not_a_false_reference(text):
+    assert run.false_references(text, CLAIM) == []

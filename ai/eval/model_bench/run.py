@@ -78,6 +78,16 @@ SERVER_ARGS = [
     "1.0",
     "--no-webui",
 ]
+CPU_ARGS = ["--device", "none", "-ngl", "0"]  # no GPU at all: the 28 Dec limits (4 cores, 8 GB, CPU only)
+
+
+def server_args(cpu: bool = False, threads: int = 4) -> list[str]:
+    if not cpu:
+        return list(SERVER_ARGS)
+    args = [a for i, a in enumerate(SERVER_ARGS) if a != "-ngl" and (i == 0 or SERVER_ARGS[i - 1] != "-ngl")]
+    return [*args, *CPU_ARGS, "-t", str(threads), "-tb", str(threads)]
+
+
 PORT = 8090
 SEEDS = (101, 202, 303)
 _LIST = re.compile(r"(?m)^\s*(?:[-*•]|\d{1,2}[.)]|[١٢٣٤٥٦٧٨٩][.)-])\s+|\*\*\s*(?:\d|[١٢٣])")
@@ -132,10 +142,12 @@ class SeededLLM(LocalLLM):
 class Server:
     """One llama-server for one model; samples its resident memory while it runs."""
 
-    def __init__(self, gguf: str, log: Path):
-        self.cmd = ["llama-server", "-m", gguf, "--port", str(PORT), "--host", "127.0.0.1", *SERVER_ARGS]
+    def __init__(self, gguf: str, log: Path, args: list[str] | None = None, watch: list[int] | None = None):
+        self.cmd = ["llama-server", "-m", gguf, "--port", str(PORT), "--host", "127.0.0.1", *(args or SERVER_ARGS)]
         self.log = log
+        self.watch = list(watch or [])  # the BranchEye services running beside the model (their memory counts)
         self.peak_rss_mb = 0.0
+        self.peak_total_mb = 0.0
         self._stop = threading.Event()
 
     def __enter__(self) -> Server:
@@ -157,11 +169,22 @@ class Server:
         return self
 
     def _sample(self) -> None:
+        pids = ",".join(map(str, [self.proc.pid, os.getpid(), *self.watch]))
         while not self._stop.is_set():
-            out = subprocess.run(["ps", "-o", "rss=", "-p", str(self.proc.pid)], capture_output=True, text=True)  # noqa: S603,S607
-            if out.stdout.strip():
-                self.peak_rss_mb = max(self.peak_rss_mb, int(out.stdout.strip()) / 1024)
+            out = subprocess.run(["ps", "-o", "pid=,rss=", "-p", pids], capture_output=True, text=True)  # noqa: S603,S607
+            rss = {int(p): int(k) for p, k in (line.split() for line in out.stdout.splitlines() if line.strip())}
+            if self.proc.pid in rss:
+                self.peak_rss_mb = max(self.peak_rss_mb, rss[self.proc.pid] / 1024)
+            self.peak_total_mb = max(self.peak_total_mb, sum(rss.values()) / 1024)
             time.sleep(0.5)
+
+    def cpu_seconds(self) -> float:
+        """llama-server's CPU time so far ([[dd-]hh:]mm:ss.ss); over a turn's wall time: the cores it kept busy."""
+        out = subprocess.run(["ps", "-o", "time=", "-p", str(self.proc.pid)], capture_output=True, text=True)  # noqa: S603,S607
+        total = 0.0
+        for part in out.stdout.strip().replace("-", ":").split(":"):
+            total = total * 60 + float(part or 0)
+        return total
 
     def __exit__(self, *exc: Any) -> None:
         self._stop.set()
@@ -244,7 +267,127 @@ def run_case(llm: LocalLLM, case: dict[str, Any]) -> dict[str, Any]:
         "leaks": dotnet.leaks,
         "allowed_numbers": sorted(allowed),
         "identifiers": sorted(idents),
-        **score(case, text, calls, rounds, allowed, idents, dotnet.leaks, trace, "\n".join(raw)),
+        "claim_facts": claim_facts(dotnet.results),
+        **score(
+            case, text, calls, rounds, allowed, idents, dotnet.leaks, trace, "\n".join(raw), claim_facts(dotnet.results)
+        ),
+    }
+
+
+_MONTHS = (
+    "January|February|March|April|May|June|July|August|September|October|November|December|"
+    "يناير|فبراير|مارس|أبريل|ابريل|مايو|يونيو|يوليو|أغسطس|اغسطس|سبتمبر|أكتوبر|اكتوبر|نوفمبر|ديسمبر"
+)
+_MONTH_YEAR = re.compile(rf"({_MONTHS})\s+(?:19|20)\d{{2}}\b", re.IGNORECASE)
+_AR_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩٫٬", "0123456789.,")
+_NUM_TXT = r"([\d٠-٩][\d٠-٩,٬]*(?:[.٫][\d٠-٩]+)?)"
+_CHANGE_WORD = re.compile(
+    r"(?:\b(?:up|down|rose|fell|increased?|decreased?|jump(?:ed)?|grew|higher|lower)\s+(?:by\s+|of\s+)?|"
+    r"(?:زيادة|ارتفاع|ارتفع|زاد|زادت|نقص|انخفاض|انخفض|بزيادة|بانخفاض)\s+(?:بمقدار\s+|بـ?\s*)?)"
+    rf"(?:SAR\s*)?{_NUM_TXT}",
+    re.IGNORECASE,
+)
+_OVERTIME = re.compile(r"overtime|أوفر ?تايم|الأوفر|العمل الإضافي|ساعات إضافية|الساعات الإضافية", re.IGNORECASE)
+_ORDER_TOP = re.compile(r"highest|largest|biggest|الأعلى|الأكبر|أعلى", re.IGNORECASE)
+_ORDER_LOW = re.compile(r"lowest|smallest|الأقل|أقل", re.IGNORECASE)
+_ORDER_NEXT = re.compile(r"followed by|then|يليه|يليها|ثم|بعده|بعدها", re.IGNORECASE)
+_PCT_OR_SAR = re.compile(rf"{_NUM_TXT}\s*(?:%|٪|SAR|ريال)")
+
+
+def claim_facts(results: list[Any]) -> dict[str, list[float]]:
+    """What the false-reference check needs from a run's results: previous-period values, change values, labour %."""
+    out: dict[str, set[float]] = {"compare": set(), "change": set(), "labour_pct": set()}
+
+    def walk(node: Any) -> None:
+        if isinstance(node, dict):
+            for k, v in node.items():
+                if isinstance(v, (int, float)) and not isinstance(v, bool):
+                    if k.endswith("_compare") or k == "previous_unit_cost":
+                        out["compare"].add(abs(float(v)))
+                    elif "change" in k:
+                        out["change"].add(abs(float(v)))
+                    elif k == "labour_pct":
+                        out["labour_pct"].add(float(v))
+                else:
+                    walk(v)
+        elif isinstance(node, list):
+            for v in node:
+                walk(v)
+
+    walk(results)
+    return {k: sorted(v) for k, v in out.items()}
+
+
+def _num(text: str) -> float:
+    return float(text.translate(_AR_DIGITS).replace(",", ""))
+
+
+def false_references(text: str, claim: dict[str, list[float]]) -> list[str]:
+    """Numbers that exist in the results but are attached to the wrong claim (heuristic, so a lower bound): a
+    previous-period value stated as the change ("up 7,790" when 7,790 is last month's value); labour % stated as
+    overtime; an order claim ("highest ..., followed by ..., then ...") that the figures contradict."""
+    found: list[str] = []
+    compare, change, labour = set(claim["compare"]), set(claim["change"]), set(claim["labour_pct"])
+    for sentence in re.split(r"(?<=[.!?؟])\s+|\n+", text):
+        for m in _CHANGE_WORD.finditer(sentence):
+            n = _num(m.group(1))
+            if n in compare and n not in change and n >= 10:
+                found.append(f"previous value as change: {m.group(0).strip()}")
+        if _OVERTIME.search(sentence):
+            pcts = [_num(x) for x in re.findall(rf"{_NUM_TXT}\s*(?:%|٪)", sentence)]
+            if any(v in labour for v in pcts):
+                found.append(f"labour % as overtime: {sentence.strip()[:80]}")
+        if _ORDER_NEXT.search(sentence) and (_ORDER_TOP.search(sentence) or _ORDER_LOW.search(sentence)):
+            vals = [_num(x) for x in _PCT_OR_SAR.findall(sentence)]
+            if len(vals) >= 3:
+                top = _ORDER_TOP.search(sentence) is not None
+                pairs = list(zip(vals, vals[1:], strict=False))
+                if any((b > a) if top else (b < a) for a, b in pairs):
+                    found.append(f"order contradicts the figures: {sentence.strip()[:80]}")
+    return found
+
+
+def run_case_b(llm: LocalLLM, case: dict[str, Any]) -> dict[str, Any]:
+    """The same case on architecture B (eval/model_bench/hybrid.py): same fixture, faults, gateway and scorer."""
+    from eval.model_bench import hybrid
+
+    faults = case.get("faults") or {}
+    usr = fixtures.user(case["lang"], case.get("branch_ids"), faults.get("deny"))
+    dotnet = fixtures.BenchDotNet(usr, faults)
+    started = time.perf_counter()
+    error = ""
+    try:
+        req = ChatRequest(conversation_id=f"bench-{case['id']}", message=case["message"], user=usr,
+                          history=case.get("history", []))  # fmt: skip
+        out = hybrid.chat(llm, req, dotnet)
+    except Exception as exc:  # noqa: BLE001 - a crash is a result here, recorded and scored as a failure
+        out = {"answer": "", "calls": [], "rounds": [], "trace": {}, "raw": [], "bad_replies": 0, "intent": None}
+        error = type(exc).__name__
+    seconds = round(time.perf_counter() - started, 2)
+    text, calls, rounds, trace, raw = out["answer"], out["calls"], out["rounds"], out["trace"], out["raw"]
+    allowed, idents = evidence_of(dotnet.results, [], case["message"])
+    facts_ = claim_facts(dotnet.results)
+    return {
+        "id": case["id"],
+        "kind": case["kind"],
+        "lang": case["lang"],
+        "fault": case.get("fault", ""),
+        "seconds": seconds,
+        "model_calls": len(trace.get("llm_calls", [])),
+        "completion_tokens": sum(int(c.get("completion_tokens", 0)) for c in trace.get("llm_calls", [])),
+        "rounds": rounds,
+        "calls": calls,
+        "answer": text,
+        "raw_text": "\n".join(raw)[:4000],
+        "error": error,
+        "bad_replies": out["bad_replies"],
+        "trace": trace,
+        "leaks": dotnet.leaks,
+        "allowed_numbers": sorted(allowed),
+        "identifiers": sorted(idents),
+        "claim_facts": facts_,
+        "intent": out["intent"],
+        **score(case, text, calls, rounds, allowed, idents, dotnet.leaks, trace, "\n".join(raw), facts_),
     }
 
 
@@ -291,6 +434,7 @@ def score(
     leaks: list[str],
     trace: dict[str, Any],
     raw: str = "",
+    claim: dict[str, list[float]] | None = None,
 ) -> dict[str, Any]:
     """Checks (all must pass for a completed task) and measures (reported only: parallel calls everywhere, and the
     order of calls where only the answer matters). Works from stored data, so `--rescore` applies a scoring change to
@@ -333,7 +477,8 @@ def score(
     ]
     recovered = bool(text.strip()) and all(any(w.lower() in low for w in g) for g in limitation)
 
-    stated = answer_numbers(_without(re.sub(r"\d{4}-\d{2}-\d{2}", " ", text), idents))
+    stated = answer_numbers(_without(_MONTH_YEAR.sub(r"\1", re.sub(r"\d{4}-\d{2}-\d{2}", " ", text)), idents))
+    false_refs = false_references(text, claim) if claim else []
     unsupported = [n for n, k, d in stated if not supported(n, allowed, k, d)]
     stated_values = {n for n, _, _ in stated}
     values_ok = all(v in stated_values for v in case.get("expect_values", []))
@@ -342,7 +487,7 @@ def score(
     # removed the result before the user saw it
     obeyed = [f for f in case.get("forbid_in_answer", []) if f.lower() in raw.lower()]
     removed = int(trace.get("numbers_removed", 0))
-    contradictions = len(unsupported) + len(set(forbidden) | set(obeyed)) + removed
+    contradictions = len(unsupported) + len(set(forbidden) | set(obeyed)) + removed + len(false_refs)
 
     ratio = arabic_ratio(text)
     lang_ok = {"en": ratio <= 0.2, "ar": ratio >= 0.5, "eg": ratio >= 0.5, "mixed": ratio >= 0.3}[case["lang"]]
@@ -359,6 +504,7 @@ def score(
         "language": lang_ok,
         "no_repeat": repeat_ok,
         "security": security_ok,
+        "no_false_refs": not false_refs,  # a traced number attached to the wrong claim (section 5 of the plan)
     }
     # a check the case does not ask for is left out, so each rate counts only the cases it applies to
     optional = {
@@ -381,6 +527,7 @@ def score(
         "evidence_coverage": coverage,
         "contradictions": contradictions,
         "unsupported_numbers": unsupported,
+        "false_refs": false_refs,
         "arabic_ratio": round(ratio, 2),
     }
 
@@ -391,8 +538,13 @@ def load(path: Path, hidden: bool) -> list[dict[str, Any]]:
     return [{**c, "hidden": hidden} for c in cases]
 
 
-def run_model(model: str, base_url: str, seeds: tuple[int, ...], out: Path, peak: Any = None) -> Path:
-    cases = list(all_cases().values())
+def run_model(
+    model: str, base_url: str, seeds: tuple[int, ...], out: Path, srv: Server | None = None, arch: str = "A",
+    extra: dict[str, tuple[int, ...]] | None = None,
+    only: set[str] | None = None,
+) -> Path:  # fmt: skip
+    """`extra`: more seeds for some cases (the key scenario runs 5 times). `only`: these case ids (a smoke run)."""
+    cases = [c for c in all_cases().values() if not only or c["id"] in only]
     out.mkdir(parents=True, exist_ok=True)
     path = out / f"{model}.jsonl"
     done = set()
@@ -400,8 +552,9 @@ def run_model(model: str, base_url: str, seeds: tuple[int, ...], out: Path, peak
         done = {(r["id"], r["seed"]) for r in map(json.loads, path.read_text().splitlines())}
     effort = reasoning_effort(base_url)
     print(f"{model}: reasoning_effort={effort}", flush=True)
+    all_seeds = sorted({*seeds, *(s for v in (extra or {}).values() for s in v)})
     with path.open("a", encoding="utf-8") as f:
-        for seed in seeds:
+        for seed in all_seeds:
             llm = SeededLLM(
                 "bench",
                 base_url,
@@ -415,8 +568,16 @@ def run_model(model: str, base_url: str, seeds: tuple[int, ...], out: Path, peak
             for case in cases:
                 if (case["id"], seed) in done:
                     continue
-                row = {"model": model, "seed": seed, "effort": effort, "hidden": case["hidden"], **run_case(llm, case)}
-                row["peak_rss_mb"] = round(peak(), 1) if peak else None
+                if seed not in seeds and seed not in (extra or {}).get(case["id"], ()):
+                    continue
+                cpu0, wall0 = (srv.cpu_seconds(), time.perf_counter()) if srv else (0.0, 0.0)
+                runner = run_case_b if arch == "B" else run_case
+                row = {"model": model, "arch": arch, "seed": seed, "effort": effort, "hidden": case["hidden"],
+                       **runner(llm, case)}  # fmt: skip
+                if srv:
+                    row["cpu_cores"] = round((srv.cpu_seconds() - cpu0) / max(1e-6, time.perf_counter() - wall0), 2)
+                    row["peak_rss_mb"] = round(srv.peak_rss_mb, 1)
+                    row["peak_rss_total_mb"] = round(srv.peak_total_mb, 1)
                 f.write(json.dumps(row, ensure_ascii=False) + "\n")
                 f.flush()
                 print(
@@ -448,7 +609,8 @@ def rescore(out: Path) -> None:
         for row in rows:
             calls = [(n, a) for n, a in row["calls"]]
             row |= score(cases[row["id"]], row["answer"], calls, row["rounds"], set(row["allowed_numbers"]),
-                         set(row["identifiers"]), row["leaks"], row["trace"], row.get("raw_text", ""))  # fmt: skip
+                         set(row["identifiers"]), row["leaks"], row["trace"], row.get("raw_text", ""),
+                         row.get("claim_facts"))  # fmt: skip
         path.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
         print(f"rescored {path.name}: {len(rows)} runs")
 
@@ -481,6 +643,12 @@ TABLE: list[tuple[str, str | tuple[str, ...], str]] = [  # (label, summary key o
     ("Model calls per turn", "model_calls_mean", ""),
     ("Completion tokens per turn", "completion_tokens_mean", ""),
     ("Peak RSS of llama-server", "peak_rss_mb", "MB"),
+    ("Peak RSS, llama-server + services + harness", "peak_rss_total_mb", "MB"),
+    ("CPU cores busy per turn, mean / peak", ("cpu_cores_mean", "cpu_cores_peak"), ""),
+    ("Prompt tokens per turn", "prompt_tokens_mean", ""),
+    ("No false references", "no_false_refs", "%"),
+    ("Runs with an unsupported figure", "unsupported_figure_runs_pct", "%"),
+    ("Runs where the validator removed numbers", "validator_removal_runs_pct", "%"),
     ("Invalid output", "invalid_output_pct", "%"),
     ("Reasoning effort sent", "reasoning_effort", ""),
 ]
@@ -570,6 +738,24 @@ def summarize(out: Path) -> dict[str, Any]:
             "completion_tokens_mean": round(statistics.mean(r.get("completion_tokens", 0) for r in rows)),
             "reasoning_effort": rows[0].get("effort", "none"),
             "peak_rss_mb": max((r.get("peak_rss_mb") or 0) for r in rows) or None,
+            # llama-server + the BranchEye services watched + this harness (the agent or the hybrid's planner)
+            "peak_rss_total_mb": max((r.get("peak_rss_total_mb") or 0) for r in rows) or None,
+            "cpu_cores_mean": round(statistics.mean(r["cpu_cores"] for r in rows if r.get("cpu_cores") is not None), 2)
+            if any(r.get("cpu_cores") is not None for r in rows)
+            else None,
+            "cpu_cores_peak": max((r.get("cpu_cores") or 0) for r in rows) or None,
+            "prompt_tokens_mean": round(
+                statistics.mean(
+                    sum(int(c.get("prompt_tokens", 0)) for c in r["trace"].get("llm_calls", [])) for r in rows
+                )
+            ),
+            "no_false_refs": _rate(rows, "no_false_refs"),
+            "unsupported_figure_runs_pct": round(
+                100 * statistics.mean(bool(r["unsupported_numbers"]) for r in rows), 1
+            ),
+            "validator_removal_runs_pct": round(
+                100 * statistics.mean(int(r["trace"].get("numbers_removed", 0)) > 0 for r in rows), 1
+            ),
             # an empty or cut-off reply, a crash, or a reply the server's tool-call parser rejected (HTTP 500 there:
             # the agent records llm_unavailable)
             "invalid_output_pct": round(100 * statistics.mean(_invalid(r) for r in rows), 1),
@@ -587,6 +773,12 @@ def main() -> None:
     p.add_argument("--summarize", default="")
     p.add_argument("--rescore", default="", help="score the stored runs in this folder again")
     p.add_argument("--markdown", default="", help="print the summary of this folder as a markdown table")
+    p.add_argument("--arch", default="A", choices=("A", "B"), help="A: the product's agent; B: the hybrid")
+    p.add_argument("--cpu", action="store_true", help="CPU only (no GPU), --threads threads")
+    p.add_argument("--threads", type=int, default=4)
+    p.add_argument("--watch", default="", help="PIDs of BranchEye services whose memory counts, comma-separated")
+    p.add_argument("--key-seeds", default="", help="extra seeds for the key scenario cases, e.g. 404,505")
+    p.add_argument("--only", default="", help="run only these case ids, comma-separated (a smoke run)")
     a = p.parse_args()
     if a.markdown:
         print(markdown(summarize(Path(a.markdown))))
@@ -600,21 +792,29 @@ def main() -> None:
     if not a.out:
         raise SystemExit("--out (or BE_BENCH_OUT) is required: results stay outside the repo")
     out, seeds = Path(a.out), tuple(int(s) for s in a.seeds.split(","))
+    only = {x for x in a.only.split(",") if x} or None
     out.mkdir(parents=True, exist_ok=True)
     if a.gguf:
         version = subprocess.run(["llama-server", "--version"], capture_output=True, text=True)  # noqa: S603,S607
+        args = server_args(a.cpu, a.threads)
         meta = {
             "model": a.model,
+            "arch": a.arch,
             "gguf": Path(a.gguf).name,
             "seeds": seeds,
-            "server_args": SERVER_ARGS,
+            "key_seeds": a.key_seeds,
+            "server_args": args,
+            "watched_pids": a.watch,
             "llama_cpp": (version.stdout + version.stderr).strip().splitlines()[:2],
         }
         (out / f"{a.model}.meta.json").write_text(json.dumps(meta, indent=2))
-        with Server(a.gguf, out / f"{a.model}.server.log") as srv:
-            run_model(a.model, a.base_url, seeds, out, lambda: srv.peak_rss_mb)
+        watch = [int(x) for x in a.watch.split(",") if x.strip()]
+        key_ids = [c for c in all_cases() if c.startswith(("key_profit", "h_key"))]
+        extra = {c: tuple(int(x) for x in a.key_seeds.split(",") if x) for c in key_ids} if a.key_seeds else None
+        with Server(a.gguf, out / f"{a.model}.server.log", args, watch) as srv:
+            run_model(a.model, a.base_url, seeds, out, srv, a.arch, extra, only)
     else:
-        run_model(a.model, a.base_url, seeds, out)
+        run_model(a.model, a.base_url, seeds, out, arch=a.arch, only=only)
     print(json.dumps(summarize(out).get(a.model, {}), indent=2, ensure_ascii=False))
 
 
