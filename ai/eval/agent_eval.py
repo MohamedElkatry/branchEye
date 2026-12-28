@@ -417,19 +417,26 @@ class FakeDotNet:
 # holds anything else keeps its place in the hash, so a real change still changes the fingerprint.
 #   calendar_version, day_status (forecast C-020, C-015) and the run envelope of the engines (C-055: data_as_of,
 #   contract_version, result_version, input_result_ids, inputs, coverage): the assistant reads none of them
-NEW_EMPTY_FIELDS: dict[str, Any] = {
-    "calendar_version": None, "day_status": None, "data_as_of": None, "contract_version": None,
-    "result_version": None, "input_result_ids": [], "inputs": [], "coverage": None,
+ENVELOPE_EMPTY_FIELDS: dict[str, Any] = {
+    "data_as_of": None, "contract_version": None, "result_version": None, "input_result_ids": [], "inputs": [],
+    "coverage": None,
 }  # fmt: skip
+CALENDAR_EMPTY_FIELDS: dict[str, Any] = {"calendar_version": None, "day_status": None}
 
 
-def _without_new_empty_fields(data: Any) -> Any:
-    """Drops fields the contracts gained after the sets were frozen, while empty: no answer depends on them."""
+def _is_empty(k: str, v: Any, fields: dict[str, Any]) -> bool:
+    return k in fields and v == fields[k] and type(v) is type(fields[k])
+
+
+def _without_new_empty_fields(data: Any, in_run: bool = False) -> Any:
+    """Drops fields the contracts gained after the sets were frozen, while empty: no answer depends on them. The
+    calendar fields (C-020, C-015) go wherever they sit; the envelope fields (C-055) only inside a `run` block, so an
+    unrelated field of the same name elsewhere still changes the fingerprint."""
     if isinstance(data, dict):
         return {
-            k: _without_new_empty_fields(v)
+            k: _without_new_empty_fields(v, k == "run")
             for k, v in data.items()
-            if not (k in NEW_EMPTY_FIELDS and v == NEW_EMPTY_FIELDS[k] and type(v) is type(NEW_EMPTY_FIELDS[k]))
+            if not (_is_empty(k, v, CALENDAR_EMPTY_FIELDS) or (in_run and _is_empty(k, v, ENVELOPE_EMPTY_FIELDS)))
         }
     return [_without_new_empty_fields(v) for v in data] if isinstance(data, list) else data
 

@@ -53,7 +53,10 @@ def _inputs(engine: Engine, ctx: RunContext, engines: dict[str, Engine]) -> list
 
 
 def stamp(engine: Engine, out: EngineOutput, ctx: RunContext, engines: dict[str, Engine]) -> None:
-    """Fill the `run` block of the engine's result and of its extra results (in place)."""
+    """Fill the `run` block of the engine's result and of its extra results (in place).
+    It keeps what the engine already set in `created_at`, `data_as_of`, `period`, `contract_version` and
+    `result_version`, and fills each only when it is empty. It always overwrites `inputs`, `input_result_ids` and
+    `coverage`: only the orchestrator knows what this run consumed."""
     snap = ctx.snapshot
     refs = _inputs(engine, ctx, engines)
     declared = {d: (engines[d].result_kind or d) for d in (*engine.depends_on, *engine.optional_deps)
