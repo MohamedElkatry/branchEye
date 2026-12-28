@@ -455,7 +455,7 @@ MESSAGES: dict[str, dict[str, str]] = {
         "ar": "خفّض التحضير اليومي ليتناسب مع انخفاض المبيعات.",
     },
     "action.forecast_over": {
-        "en": "Order and prep below the forecast until it catches up; tell .NET about closures and events.",
+        "en": "Order and prep below the forecast until it catches up; report closures and events.",
         "ar": "اطلب وحضّر أقل من التوقع حتى يتكيف؛ وأبلغ عن أيام الإغلاق والمناسبات.",
     },
     "action.forecast_under": {
