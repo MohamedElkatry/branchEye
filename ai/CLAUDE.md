@@ -9,7 +9,7 @@ This file covers `ai/` (Python AI service, the agent's scope). The rest of the r
 - `contracts/` Pydantic v2 contracts shared with .NET (`extra="forbid"`); `scripts/export_contracts.py` writes `docs/dotnet/`
 - `clients/` the only data path to .NET (`dotnet_client.py`), LLM adapters (local Qwen default, Anthropic optional)
 - `data/` snapshot (parquet + fingerprint), quality gate, marts
-- `engines/` 22 engines in `engines/registry.py`; 17 are real, 5 are `PlannedEngine` (`patterns`, `inventory`, `recipe_bom`, `labour`, `recommendations`: they return `skipped`). `connect/insight_builder.py` builds the insights (texts: `connect/i18n.py`)
+- `engines/` 22 engines in `engines/registry.py`, all built. Five are off by default until .NET sends their data and stores their results: `patterns`, `inventory`, `recipe_bom`, `labour`, `recommendations` (C-067 to C-071; `BE_<NAME>=1` turns one on). `connect/insight_builder.py` builds the insights (texts: `connect/i18n.py`)
 - `connect/` DAG orchestrator, SQLite signal store, insight builder
 - `agent/` one tool-calling agent (`loop.py`), Tool Gateway, tool catalog, prompts (ar/en). Approved target (ADR-0003, `docs/plans/ASSISTANT_AGENTS.md`): code router + code orchestrator + 3 bounded specialists, with a direct single-agent path
 - `mock_dotnet/` fake .NET backend: `demo-coffee-chain` (token `dev-service-token`), `demo-multi-pos` (`multi-pos-token`), Rossmann (`rossmann-token`, Kaggle files git-ignored)

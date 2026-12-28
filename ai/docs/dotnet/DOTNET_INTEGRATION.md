@@ -288,10 +288,31 @@ and the assistant, service token for internal use).
 | `price-elasticity` | Price elasticity engine (C-050) | Insights Expected Impact, Menu Engineering price suggestions |
 | `strategic-assessments` | Strategic assessment engine (C-051) | AI Strategic Assessment per branch |
 | `products` | Product performance | Menu / product matrix |
-| `inventory` | Inventory engine | Stock, reorder suggestions |
+| `patterns` | Patterns engine (`PatternsResult`, C-067, **off by default**) | Sales patterns: weekdays, day parts, channels, product mix, past Ramadan/Eid |
+| `inventory` | Inventory engine (`InventoryResult`, C-068, **off by default**) | Stock, days of cover, reorder suggestions |
+| `item-demand` | Recipe/BOM engine (`RecipeBomResult`, C-069, **off by default**) | Ingredient demand for the next 7 days, waste risk |
 | `waste` | Inventory / anomaly | Waste screen |
-| `labour` | Labour engine | Staffing plan |
-| `insights` | Insight builder + recommendations | Insights screen |
+| `labour` | Labour engine (`LabourResult`, C-070, **off by default**) | Staff needed per hour vs usual staffing (a suggestion, not a roster) |
+| `recommendations` | Recommendations engine (`RecommendationsResult`, C-071, **off by default**) | Ranked action cards (drafts) |
+| `insights` | Insight builder | Insights screen |
+
+### 4.1 Data the five newly built engines need (C-067 to C-071)
+
+The engines are built and tested against the contracts with synthetic data, and **off by default** (`BE_PATTERNS`,
+`BE_INVENTORY`, `BE_RECIPE_BOM`, `BE_LABOUR`, `BE_RECOMMENDATIONS`, each `"1"` to turn on). Before one is turned on
+for a tenant, .NET must store its result kind (table above) and send the data below. Field lists: `DATA_CONTRACTS.md`.
+
+| Engine | Needs from .NET today | Needs that .NET does not send yet |
+|---|---|---|
+| patterns | `sales-lines`, `branches` (with `country` for the Ramadan/Eid reading), `orders.channel` (optional) | nothing |
+| recommendations | nothing new: it reads this run's results | the `recommendations` result kind |
+| inventory | `sales-lines` | `items` (`unit`, `shelf_life_days`, `supplier_id`), `suppliers.lead_time_days`, `stock-counts` (`count_date`, `counted_qty`, at least one count per branch-item), `purchases` (`order_date`, `delivery_date`, `qty`: open orders count as on order), `waste` (`waste_date`, `qty`), `bom` (`product_id`, `item_id`, `qty_per_unit`); capabilities `inventory`, `bom` |
+| recipe_bom | `sales-lines`, the forecast | `bom`, `items`, `item-prices` (or `items.base_unit_cost`), `stock-counts` (for the waste risk); capability `bom` |
+| labour | `sales-lines`, the forecast (the `orders` target when published) | `labour-hours` (`business_date`, `hour`, `staff_on_shift`, `labour_hours`) for at least 14 of the last 56 final days per branch; capability `labour_hours` |
+
+Rules the engines keep: a branch-item never counted is `no_count` (stock unknown, never zero); a supplier without a
+lead time gets 2 days and the item says `lead_time_assumed`; fewer than 14 labour days is `no_labour_data`. Nothing is
+ordered or rostered by the AI: every quantity is a suggestion a person confirms in .NET.
 
 Every document carries a **run envelope** (`EngineRun` in `DATA_CONTRACTS.md`):
 `run_id, tenant_id, engine_name, engine_version, input_snapshot_id, status, warnings, created_at`.

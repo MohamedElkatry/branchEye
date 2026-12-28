@@ -872,6 +872,38 @@ product list's `unit_cost`, which has no date, so today's cost is applied to pas
 product cost (a `product-costs` dataset with `effective_from`) so the AI can cost past days at the cost of that day; until then show
 "cost as of today" for `current_master_cost`.
 
+
+## C-067 to C-071 (proposed): the five planned engines, built and off by default (28 Dec 2026, branch `feat/engines-five`, not merged)
+
+**New result kinds, all additive, all behind a flag that is off by default.** Schemas in `contracts.schema.json`
+(`contracts/planned_results.py`); every status is an open set. What .NET must send first: `DOTNET_INTEGRATION.md` §4.1.
+
+| Id | Kind | Contract | Flag | Data .NET does not send yet |
+|---|---|---|---|---|
+| C-067 | `patterns` | `PatternsResult` (`patterns.v1`) | `BE_PATTERNS` | none (sales only) |
+| C-068 | `inventory` | `InventoryResult` (`inventory.v1`) | `BE_INVENTORY` | items, suppliers, stock-counts, purchases, waste, bom |
+| C-069 | `item-demand` | `RecipeBomResult` (`recipe_bom.v1`) | `BE_RECIPE_BOM` | bom, items, item-prices, stock-counts |
+| C-070 | `labour` | `LabourResult` (`labour.v1`) | `BE_LABOUR` | labour-hours |
+| C-071 | `recommendations` | `RecommendationsResult` (`recommendations.v1`) | `BE_RECOMMENDATIONS` | none (reads this run's results) |
+
+- **patterns**: weekday index, day-part, channel and top-product shares per branch and network over 84 final days;
+  past Ramadan, last ten nights and both Eids against normal days of the same weekday, from the calendar tables
+  (any year; no date in code; fewer than 3 past days: left out).
+- **inventory**: on hand = last count + deliveries - recipe usage - waste since it; on order = open POs; reorder point
+  = daily demand x lead time + 1.65 x sd x sqrt(lead time); suggested quantity capped by shelf life. Statuses `ok`,
+  `reorder_now`, `stockout_risk`, `over_stock`, `no_demand`, `no_count`.
+- **item-demand**: per branch and ingredient, expected use over 7 days = recipe use per unit of net sales (28 days) x
+  the net-sales forecast (`basis: sales_intensity`: the forecast has no product split); `waste_risk` for stock above
+  the use over the shelf life; `products_without_recipe_pct`.
+- **labour**: per branch and forecast day, staff needed per hour = ceil(expected orders / the branch's 75th
+  percentile orders per labour hour), against the usual staff at that weekday-hour; `orders_basis` says whether the
+  orders forecast or net sales / order value was used.
+- **recommendations**: ranked drafts from alerts, menu engineering, peak hours, inventory and labour; numbers copied
+  from the source; money cards rank by impact x confidence, the rest by confidence; `sources_missing` lists absent
+  sources. It does not publish to `insights` (the stub planned that; it would overwrite the Insight Builder's document).
+
+**.NET:** store each kind like the others (C-022 keys, C-055 order) before the flag is turned on for a tenant.
+
 ## C-030 to C-034: assistant contracts, proposed (23 Dec 2026, branch `feat/assistant-agents`, not merged)
 
 **Proposed, pending .NET agreement. None is built and none is agreed.** Each one is reviewed with the .NET developer

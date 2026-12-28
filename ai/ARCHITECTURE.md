@@ -106,9 +106,8 @@ Tenant (العميل)                       مثال: demo-multi-pos
 | --- | --- | --- | --- | --- |
 | Data contracts + quality | `data/` | — | — | ✅ |
 | Metrics | `engines/metrics` | — | sales | ✅ |
-| Patterns + peaks | `engines/patterns` | metrics | sales | planned |
+| Patterns | `engines/patterns` | (metrics) | sales | **built, off by default**: `patterns` (C-067), weekdays, day parts, channels, mix, past occasions, `BE_PATTERNS` |
 | Forecast | `engines/forecast` | metrics | sales | ✅ (v0.7.7, daily net sales per branch; needs the `ml` extra) |
-| Supplier prices | `engines/supplier_prices` | — | suppliers | planned |
 | Product performance | `engines/product_performance` | metrics (+ supplier_prices) | sales | **built (M3)**: products declining, menu class (Kasavana-Smith); signals only, `BE_INSIGHTS_PRODUCTS` |
 | Anomaly | `engines/anomaly` | metrics (+ forecast) | sales | **built (M3)**: unusual sales days (forecast or same-weekday median, robust z); signals only, `BE_INSIGHTS_ANOMALY` |
 | Alerts | `engines/alerts` | metrics (+ anomaly, product_performance, forecast) | sales | **built**: publishes `alerts` (C-040), tenant thresholds or defaults, `BE_ALERTS` |
@@ -123,11 +122,11 @@ Tenant (العميل)                       مثال: demo-multi-pos
 | Price elasticity | `engines/price_elasticity` | metrics | sales | **built**: `price-elasticity` (C-050), estimate and Expected Impact only where supported, `BE_PRICE_ELASTICITY` |
 | Strategic assessment | `engines/strategic_assessment` | alerts (+ the results above) | sales | **built**: `strategic-assessments` (C-051), only from delivered results, `BE_STRATEGIC_ASSESSMENT` |
 | Root cause | `engines/root_cause` | alerts (+ forecast) | sales | **built**: publishes `root-causes` (C-042), drivers per alert as hypotheses with evidence, `BE_ROOT_CAUSE` |
-| Inventory | `engines/inventory` | forecast (+ recipe_bom) | inventory | planned |
-| Recipe / BOM | `engines/recipe_bom` | forecast (+ supplier_prices) | bom | planned |
-| Labour | `engines/labour` | forecast | labour_hours | planned |
+| Inventory | `engines/inventory` | (recipe_bom) | inventory, bom | **built, off by default**: `inventory` (C-068), cover, reorder point, suggestion, `BE_INVENTORY` |
+| Recipe / BOM | `engines/recipe_bom` | forecast | bom | **built, off by default**: `item-demand` (C-069), ingredient demand, waste risk, `BE_RECIPE_BOM` |
+| Labour | `engines/labour` | forecast | labour_hours | **built, off by default**: `labour` (C-070), staff needed per hour vs usual, `BE_LABOUR` |
 | Insight builder | `connect/insight_builder.py` | (all diagnosis engines, optional) | sales | ✅ |
-| Recommendations | `engines/recommendations` | insight_builder | sales | planned |
+| Recommendations | `engines/recommendations` | (alerts, menu, peak hours, inventory, labour) | sales | **built, off by default**: `recommendations` (C-071), ranked drafts, `BE_RECOMMENDATIONS` |
 
 **Engine contract** (`engines/base.py`): كل engine بيعلن `name`, `version`, `depends_on`, `optional_deps`, `requires`, `result_kind`، وبيرجّع `EngineOutput(status, data, signals, result, warnings)`.
 مفيش engine بينادي engine تاني. بيقرا من الـ snapshot ومن `ctx.upstream("name")`.

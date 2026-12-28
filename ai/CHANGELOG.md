@@ -2,6 +2,21 @@
 
 Changes to `.NET`-facing contracts are recorded separately in `docs/dotnet/CONTRACTS_CHANGELOG.md`.
 
+## Branch `feat/engines-five` (28 Dec 2026, from `fix/c055-graphify`; pushed, not merged)
+
+The five planned engines are built, tested on synthetic data and **off by default** (C-067 to C-071; what .NET must
+send: `docs/dotnet/DOTNET_INTEGRATION.md` §4.1). One commit each; tests `tests/test_patterns.py`,
+`test_inventory_engine.py`, `test_recipe_bom_engine.py`, `test_labour_engine.py`, `test_recommendations_engine.py`,
+`test_planned_engines_texts.py`.
+- **patterns** (`BE_PATTERNS`): weekday index, day parts, channels, top products, past Ramadan/last ten nights/Eid
+  against normal days of the same weekday, from the calendar tables for any year (no date in code).
+- **inventory** (`BE_INVENTORY`): on hand, on order, days of cover, reorder point, suggested quantity capped by
+  shelf life; signals `stockout_risk`, `over_ordering`. No longer needs the forecast (recipe_bom brings it when on).
+- **recipe_bom** (`BE_RECIPE_BOM`): ingredient demand from the net-sales forecast and the recipes, waste risk.
+- **labour** (`BE_LABOUR`): staff needed per hour for the forecast days vs usual staffing.
+- **recommendations** (`BE_RECOMMENDATIONS`): ranked draft cards from this run's results; own kind
+  `recommendations` (no longer `insights`).
+
 ## Branch `fix/pre-launch-3` (26 Dec 2026, from `fix/pre-launch-2` de91b2a; local commits, not pushed)
 
 The owner's review of de91b2a: three items, one commit each. Report `docs/review/PRE_LAUNCH_3_REPORT.md`. Tests:
