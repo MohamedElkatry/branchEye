@@ -83,15 +83,35 @@ _LIST = re.compile(r"(?m)^\s*(?:[-*•]|\d{1,2}[.)]|[١٢٣٤٥٦٧٨٩][.)-])\s
 BAD_ARG_CODES = {"invalid_arguments", "unknown_tool", "out_of_scope"}
 
 
-class SeededLLM(LocalLLM):
-    """LocalLLM with a fixed seed in every request (llama-server honours it per request)."""
+MAX_TOKENS = 2048  # the product's default (clients/registry.py ModelProfile)
+EFFORTS = ("none", "minimal", "low", "medium", "high")  # lowest first
 
-    def __init__(self, *args: Any, seed: int, **kw: Any):
+
+def reasoning_effort(base_url: str) -> str:
+    """Thinking off where the model's chat template allows it, else the template's lowest level. The product sends
+    "none"; a template that knows only low/medium/high (Jais 3) treats an unknown value as its default, high, and then
+    spends the whole answer budget thinking."""
+    try:
+        with urllib.request.urlopen(base_url.removesuffix("/v1") + "/props", timeout=10) as r:  # noqa: S310
+            caps = json.load(r).get("chat_template_caps") or {}
+    except OSError:
+        return "none"
+    levels = caps.get("reasoning_effort_levels") or []
+    return next((e for e in EFFORTS if e in levels), "none") if levels else "none"
+
+
+class SeededLLM(LocalLLM):
+    """LocalLLM with a fixed seed and the bench's reasoning effort in every request (llama-server honours both per
+    request)."""
+
+    def __init__(self, *args: Any, seed: int, effort: str = "none", **kw: Any):
         super().__init__(*args, **kw)
         self.seed = seed
+        self.effort = effort
 
     def _send(self, payload: dict[str, Any], time_limit: float | None) -> dict[str, Any]:
-        return super()._send({**payload, "seed": self.seed, "cache_prompt": True}, time_limit)
+        body = {**payload, "seed": self.seed, "cache_prompt": True, "reasoning_effort": self.effort}
+        return super()._send(body, time_limit)
 
 
 # ------------------------------------------------------------------ server
@@ -197,9 +217,12 @@ def run_case(llm: LocalLLM, case: dict[str, Any]) -> dict[str, Any]:
         "fault": case.get("fault", ""),
         "seconds": seconds,
         "model_calls": len(trace.get("llm_calls", [])),
+        # a model that thinks despite the effort setting shows here (its thinking counts as completion tokens)
+        "completion_tokens": sum(int(c.get("completion_tokens", 0)) for c in trace.get("llm_calls", [])),
         "rounds": rounds,
         "calls": calls,
         "answer": text,
+        "raw_text": "\n".join(raw)[:4000],  # the model's own text, before the validator (kept outside the repo)
         "error": error,
         "bad_replies": bad_replies,
         "trace": trace,
@@ -314,15 +337,24 @@ def run_model(model: str, base_url: str, seeds: tuple[int, ...], out: Path, peak
     done = set()
     if path.exists():
         done = {(r["id"], r["seed"]) for r in map(json.loads, path.read_text().splitlines())}
+    effort = reasoning_effort(base_url)
+    print(f"{model}: reasoning_effort={effort}", flush=True)
     with path.open("a", encoding="utf-8") as f:
         for seed in seeds:
             llm = SeededLLM(
-                "bench", base_url, seed=seed, temperature=TEMPERATURE, max_tokens=1024, timeout=120.0, max_retries=0
+                "bench",
+                base_url,
+                seed=seed,
+                effort=effort,
+                temperature=TEMPERATURE,
+                max_tokens=MAX_TOKENS,
+                timeout=120.0,
+                max_retries=0,
             )
             for case in cases:
                 if (case["id"], seed) in done:
                     continue
-                row = {"model": model, "seed": seed, "hidden": case["hidden"], **run_case(llm, case)}
+                row = {"model": model, "seed": seed, "effort": effort, "hidden": case["hidden"], **run_case(llm, case)}
                 row["peak_rss_mb"] = round(peak(), 1) if peak else None
                 f.write(json.dumps(row, ensure_ascii=False) + "\n")
                 f.flush()
@@ -383,6 +415,8 @@ def summarize(out: Path) -> dict[str, Any]:
             "latency_p50_s": secs[len(secs) // 2],
             "latency_p95_s": secs[min(len(secs) - 1, int(len(secs) * 0.95))],
             "model_calls_mean": round(statistics.mean(r["model_calls"] for r in rows), 2),
+            "completion_tokens_mean": round(statistics.mean(r.get("completion_tokens", 0) for r in rows)),
+            "reasoning_effort": rows[0].get("effort", "none"),
             "peak_rss_mb": max((r.get("peak_rss_mb") or 0) for r in rows) or None,
             # an empty or cut-off reply, a crash, or a reply the server's tool-call parser rejected (HTTP 500 there:
             # the agent records llm_unavailable)

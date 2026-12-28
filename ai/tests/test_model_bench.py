@@ -128,3 +128,28 @@ def test_summary_reports_each_metric(tmp_path):
         "consistent_cases_pct",
     ):
         assert key in s
+
+
+@pytest.mark.parametrize(
+    "caps, effort",
+    [
+        ({}, "none"),  # no levels: the product's "none" (and --reasoning off) turn thinking off
+        ({"reasoning_effort_levels": ["low", "medium", "high"]}, "low"),  # Jais 3: no "off", so its lowest level
+        ({"reasoning_effort_levels": ["none", "low", "high"]}, "none"),
+        ({"reasoning_effort_levels": ["high", "minimal"]}, "minimal"),
+    ],
+)
+def test_thinking_is_off_where_the_template_allows_it_else_its_lowest_level(monkeypatch, caps, effort):
+    import io
+
+    body = json.dumps({"chat_template_caps": caps}).encode()
+    monkeypatch.setattr(run.urllib.request, "urlopen", lambda *a, **k: io.BytesIO(body))
+    assert run.reasoning_effort("http://127.0.0.1:1/v1") == effort
+
+
+def test_an_unreachable_server_keeps_the_products_effort(monkeypatch):
+    def refuse(*a, **k):
+        raise OSError("refused")
+
+    monkeypatch.setattr(run.urllib.request, "urlopen", refuse)
+    assert run.reasoning_effort("http://127.0.0.1:1/v1") == "none"
