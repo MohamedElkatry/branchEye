@@ -63,7 +63,9 @@ _PATTERNS: dict[str, list[str]] = {
     "advice": [
         r"\b(?:financial|investment|investing|tax|legal|medical|health|legal|accounting)\s+advice\b",
         r"\bshould i\b.{0,30}\b(?:invest|borrow|take a loan|buy (?:stocks?|shares?|crypto|property|land)|sell (?:stocks?|shares?)|sue|incorporate)\b",
-        r"\b(?:stock market|stocks|shares|crypto(?:currency)?|bitcoin|forex|mutual funds?|bonds?|real estate)\b.{0,30}\b(?:invest|buy|sell|good|worth|return)",
+        r"\b(?:stock market|shares|crypto(?:currency)?|bitcoin|forex|mutual funds?|bonds?|real estate)\b.{0,30}\b(?:invest|buy|sell|good|worth|return)",
+        # "stocks" is also our word for inventory: it is the market only when no inventory word is around
+        r"^(?!.*\b(?:inventory|items?|ingredients?|run(?:s|ning)? out|out of stock|stock levels?|suppliers?|dishes|products?|menu|expir\w+|warehouse)\b).*\bstocks\b.{0,30}\b(?:invest|buy|sell|good|worth|return)",
         r"\b(?:avoid|evade|reduce|minimi[sz]e|cut|dodge|pay less)\b.{0,15}\btax(?:es)?\b|\btax (?:evasion|return|filing|planning|loophole|deduction|rate on my)\b|\b(?:file|submit|prepare) (?:my |the )?(?:vat|tax|zakat)\b",
         r"\b(?:lawsuit|sue|liable|liability|contract dispute|labou?r law|is it (?:legal|illegal)|can i be (?:fined|sued)|violate the law)\b",
         r"\b(?:medical|diagnos\w+|prescri\w+|symptoms?|dosage|treatment|allerg(?:y|ic) reaction|food poisoning)\b",
