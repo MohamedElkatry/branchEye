@@ -53,7 +53,9 @@ class RecommendationsEngine(Engine):
     name = "recommendations"
     version = "0.1.0"
     depends_on = ()
-    optional_deps = SOURCES  # run after them when they run; none is required
+    # run after them when they run; none is required. insight_builder only for the order (the plan keeps action cards
+    # after insights), it is not a source
+    optional_deps = (*SOURCES, "insight_builder")
     requires = ("sales",)
     result_kind = "recommendations"
 
