@@ -1411,7 +1411,7 @@
         },
         "RunCoverage": {
           "additionalProperties": false,
-          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).\nA coverage built without a status reads `partial`: complete must be said, never assumed (the stamp always says it).",
+          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).\nBuilt without a status it reads `partial`: complete must be said, never assumed (the stamp always says it).",
           "properties": {
             "status": {
               "default": "partial",
@@ -1931,7 +1931,7 @@
         },
         "RunCoverage": {
           "additionalProperties": false,
-          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).\nA coverage built without a status reads `partial`: complete must be said, never assumed (the stamp always says it).",
+          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).\nBuilt without a status it reads `partial`: complete must be said, never assumed (the stamp always says it).",
           "properties": {
             "status": {
               "default": "partial",
@@ -3350,7 +3350,7 @@
         },
         "RunCoverage": {
           "additionalProperties": false,
-          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).\nA coverage built without a status reads `partial`: complete must be said, never assumed (the stamp always says it).",
+          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).\nBuilt without a status it reads `partial`: complete must be said, never assumed (the stamp always says it).",
           "properties": {
             "status": {
               "default": "partial",
@@ -5600,7 +5600,7 @@
         },
         "RunCoverage": {
           "additionalProperties": false,
-          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).\nA coverage built without a status reads `partial`: complete must be said, never assumed (the stamp always says it).",
+          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).\nBuilt without a status it reads `partial`: complete must be said, never assumed (the stamp always says it).",
           "properties": {
             "status": {
               "default": "partial",
@@ -6637,7 +6637,7 @@
         },
         "RunCoverage": {
           "additionalProperties": false,
-          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).\nA coverage built without a status reads `partial`: complete must be said, never assumed (the stamp always says it).",
+          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).\nBuilt without a status it reads `partial`: complete must be said, never assumed (the stamp always says it).",
           "properties": {
             "status": {
               "default": "partial",
@@ -7761,7 +7761,7 @@
               "title": "Branch Id"
             },
             "status": {
-              "default": "available",
+              "default": "not_forecast",
               "description": "forecast screen branch status. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
               "title": "Status",
               "type": "string",
@@ -8049,7 +8049,7 @@
         },
         "RunCoverage": {
           "additionalProperties": false,
-          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).\nA coverage built without a status reads `partial`: complete must be said, never assumed (the stamp always says it).",
+          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).\nBuilt without a status it reads `partial`: complete must be said, never assumed (the stamp always says it).",
           "properties": {
             "status": {
               "default": "partial",
@@ -8496,7 +8496,7 @@
           "title": "Branch Id"
         },
         "status": {
-          "default": "available",
+          "default": "not_forecast",
           "description": "forecast screen branch status. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
           "title": "Status",
           "type": "string",
@@ -9384,7 +9384,7 @@
         },
         "RunCoverage": {
           "additionalProperties": false,
-          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).\nA coverage built without a status reads `partial`: complete must be said, never assumed (the stamp always says it).",
+          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).\nBuilt without a status it reads `partial`: complete must be said, never assumed (the stamp always says it).",
           "properties": {
             "status": {
               "default": "partial",
@@ -10453,7 +10453,7 @@
         },
         "RunCoverage": {
           "additionalProperties": false,
-          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).\nA coverage built without a status reads `partial`: complete must be said, never assumed (the stamp always says it).",
+          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).\nBuilt without a status it reads `partial`: complete must be said, never assumed (the stamp always says it).",
           "properties": {
             "status": {
               "default": "partial",
@@ -11522,7 +11522,7 @@
         },
         "RunCoverage": {
           "additionalProperties": false,
-          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).\nA coverage built without a status reads `partial`: complete must be said, never assumed (the stamp always says it).",
+          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).\nBuilt without a status it reads `partial`: complete must be said, never assumed (the stamp always says it).",
           "properties": {
             "status": {
               "default": "partial",
@@ -12451,7 +12451,7 @@
         },
         "RunCoverage": {
           "additionalProperties": false,
-          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).\nA coverage built without a status reads `partial`: complete must be said, never assumed (the stamp always says it).",
+          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).\nBuilt without a status it reads `partial`: complete must be said, never assumed (the stamp always says it).",
           "properties": {
             "status": {
               "default": "partial",
@@ -13662,7 +13662,7 @@
         },
         "RunCoverage": {
           "additionalProperties": false,
-          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).\nA coverage built without a status reads `partial`: complete must be said, never assumed (the stamp always says it).",
+          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).\nBuilt without a status it reads `partial`: complete must be said, never assumed (the stamp always says it).",
           "properties": {
             "status": {
               "default": "partial",
@@ -15021,7 +15021,7 @@
         },
         "RunCoverage": {
           "additionalProperties": false,
-          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).\nA coverage built without a status reads `partial`: complete must be said, never assumed (the stamp always says it).",
+          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).\nBuilt without a status it reads `partial`: complete must be said, never assumed (the stamp always says it).",
           "properties": {
             "status": {
               "default": "partial",
@@ -16414,7 +16414,7 @@
         },
         "RunCoverage": {
           "additionalProperties": false,
-          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).\nA coverage built without a status reads `partial`: complete must be said, never assumed (the stamp always says it).",
+          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).\nBuilt without a status it reads `partial`: complete must be said, never assumed (the stamp always says it).",
           "properties": {
             "status": {
               "default": "partial",
@@ -17403,7 +17403,7 @@
         },
         "RunCoverage": {
           "additionalProperties": false,
-          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).\nA coverage built without a status reads `partial`: complete must be said, never assumed (the stamp always says it).",
+          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).\nBuilt without a status it reads `partial`: complete must be said, never assumed (the stamp always says it).",
           "properties": {
             "status": {
               "default": "partial",
@@ -18131,7 +18131,7 @@
         },
         "RunCoverage": {
           "additionalProperties": false,
-          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).\nA coverage built without a status reads `partial`: complete must be said, never assumed (the stamp always says it).",
+          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).\nBuilt without a status it reads `partial`: complete must be said, never assumed (the stamp always says it).",
           "properties": {
             "status": {
               "default": "partial",
@@ -19256,7 +19256,7 @@
         },
         "RunCoverage": {
           "additionalProperties": false,
-          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).\nA coverage built without a status reads `partial`: complete must be said, never assumed (the stamp always says it).",
+          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).\nBuilt without a status it reads `partial`: complete must be said, never assumed (the stamp always says it).",
           "properties": {
             "status": {
               "default": "partial",
@@ -20874,7 +20874,7 @@
         },
         "RunCoverage": {
           "additionalProperties": false,
-          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).\nA coverage built without a status reads `partial`: complete must be said, never assumed (the stamp always says it).",
+          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).\nBuilt without a status it reads `partial`: complete must be said, never assumed (the stamp always says it).",
           "properties": {
             "status": {
               "default": "partial",

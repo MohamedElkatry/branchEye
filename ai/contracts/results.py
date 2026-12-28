@@ -121,7 +121,7 @@ class InputRef(Contract):
 
 class RunCoverage(Contract):
     """C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).
-    A coverage built without a status reads `partial`: complete must be said, never assumed (the stamp always says it)."""
+    Built without a status it reads `partial`: complete must be said, never assumed (the stamp always says it)."""
 
     status: Completeness = "partial"
     branches: list[str] = []  # the branches of the snapshot this run covered
@@ -654,7 +654,7 @@ class ForecastScreenScope(Contract):
     # a short history (read the accuracy card: collecting); excluded: the forecast left it out (`status_reasons`,
     # no days);
     # not_forecast: the branch is in the snapshot but the forecast has no result for it
-    status: ScreenBranchStatus = "available"
+    status: ScreenBranchStatus = "not_forecast"  # omitted = no forecast known: `available` must be said, never assumed
     status_reasons: list[str] = []
     branches_included: list[str]
     branches_missing: list[str] = []  # forecast excluded: the network total leaves them out

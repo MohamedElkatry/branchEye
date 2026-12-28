@@ -259,6 +259,7 @@ class ForecastScreenEngine(Engine):
         return ForecastScreenScope(
             scope="branch" if branch is not None else "network",
             branch_id=branch,
+            status="available",  # a served forecast says so (the contract default is not_forecast)
             branches_included=members,
             branches_missing=excluded,
             data_until=max(known) if known else None,
