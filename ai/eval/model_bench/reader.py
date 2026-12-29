@@ -143,6 +143,7 @@ class Reading:
     move: str | None = None  # the change it asks about: fall or rise
     most_moved: bool = False  # which branch changed most, not which is highest
     leans: bool = False  # it leans on the question before it: "and Jeddah?"
+    versus: bool = False  # it asks for the period before beside this one: "compare it with last month"
 
 
 def _city_pattern(city: str) -> str:
@@ -230,6 +231,7 @@ def read(message: str, cities: list[str], names: dict[str, str] | None = None) -
         move=turns[0] if len(turns) == 1 else None,
         most_moved=bool(_MOST_MOVED.search(text)),
         leans=bool(_CONNECTIVE.match(text)) or len(text.split()) <= 4,
+        versus=bool(base),
     )
     if not out.excepted and not _REST.search(text):
         known = {b: normalize(name) for b, name in (names or {}).items() if len(name) > 3}
@@ -256,6 +258,7 @@ def complete(said: Reading, before: Reading) -> Reading:
     if not said.dated:
         said.period, said.dated = before.period, before.dated
     said.end, said.move = said.end or before.end, said.move or before.move
+    said.versus = said.versus or before.versus
     if not (said.branches or said.cities or said.left_out or said.excepted):  # it names no place: the one before holds
         said.branches, said.cities, said.left_out, said.group = (
             before.branches,

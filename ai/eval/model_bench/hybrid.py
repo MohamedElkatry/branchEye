@@ -1014,6 +1014,19 @@ class Workflows:
         return self.t["conflict"].format(named=self.t["driver"][named], other=self.t["driver"][other]), other
 
     def kpi(self, scope: list[str], period: str, metric: str | None) -> None:
+        if self.said.versus:  # "compare it with last month": now, before and the change, from one comparison
+            (res,) = self.run.batch([self.compared(period, scope)])
+            rows, (now, before) = self.rows(res, "branches", scope), self.when(period, res)
+            shown = [metric] if metric in METRICS else ["net_sales", "operating_profit"]
+            for i, row in rows:
+                figures = self.comma.join(
+                    f"{self.t['kpi'][m]} {v}" if (v := self.versus(res, i, m, before))
+                    else str(self.t["no_metric"]).format(metric=self.t["kpi"][m])
+                    for m in shown
+                )  # fmt: skip
+                self.section.findings.append(f"{self.name(row['branch_id'])} {now}: {figures}")
+            self.missing(res, scope, shown[0], rows)
+            return
         (res,) = self.run.batch([self.call("get_kpis", {"period": period}, scope)])
         rows, (now, _) = self.rows(res, "branches", scope), self.when(period, res)
         if metric in METRICS and len(rows) > 1:

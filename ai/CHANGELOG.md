@@ -29,6 +29,11 @@ run lost in either set. No flag, contract, KPI definition or setting changed. Th
   of a month, this or last year. A range that is exactly a named period goes by its name. Ramadan and Eid (Hijri) get "I
   can't answer for that period yet", never this month's figures. Before, all of these fell back to this month. Tests:
   `tests/test_model_bench_dates.py`.
+- **User test 1, fault 4 (`reader.py:Reading.versus`, `hybrid.py:Workflows.kpi`):** "compare it with last month" shows
+  each branch's figure now, the figure before (with that period named) and the change, from one `compare_periods` call. A
+  short follow-up keeps asking for the comparison. Before, only this month was shown. For an unfinished month the period
+  before is the whole previous month, as `previous_period` already did. Whether .NET compares the same days is still open.
+  Tests: `tests/test_model_bench_versus.py`.
 - **Security, network findings (`agent/tools/shaping.py`, `tool_gateway.py`, `context.py`, `loop.py`):** a tenant-wide
   insight is shown only when the user is proven to see every branch (H4). Until now it was shown to branch-limited users
   when .NET did not filter it. `tests/test_result_scope.py` expected the old behaviour. Its expectation is changed with a
