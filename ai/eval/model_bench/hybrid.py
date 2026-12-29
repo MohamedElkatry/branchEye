@@ -46,6 +46,10 @@ MAX_TOPICS = 3
 # LLM call 2 (`--explain`): on the 195 runs the model's explanation added nothing to the score, took most of the turn's
 # time and gave false causes (docs/review/MODEL_BENCH.md). Off: code writes the whole answer.
 EXPLAIN = False
+# The first day of the week (owner, 29 Dec 2026: Monday, Sunday or Saturday; Monday by default). `--week-start` sets it.
+# .NET resolves `this_week` on its own side: the per-tenant setting is a contract request, not decided here.
+WEEK_STARTS = {"monday": 0, "saturday": 5, "sunday": 6}  # date.weekday() of the first day
+WEEK_START = "monday"
 PERIODS = ["today", "this_week", "last_week", "this_month", "last_month"]
 METRICS = ["net_sales", "operating_profit", "operating_margin_pct", "cost_of_sales_pct", "waste_pct", "labour_pct"]
 # Every measure a branch can be ranked or tested by, and the tool whose result carries it for each branch. The KPIs come
@@ -519,14 +523,16 @@ def change_field(metric: str) -> str:
     return f"{metric}_change_pts" if metric.endswith("_pct") else f"{metric}_change_pct"
 
 
-def span(period: str, today: str) -> tuple[date, date]:
-    """The first and last day of a period. A week starts on Monday here; .NET's own rule is not written down yet."""
+def span(period: str, today: str, week_start: str | None = None) -> tuple[date, date]:
+    """The first and last day of a period. A week starts on `week_start` (default `WEEK_START`); an unknown day is a
+    KeyError, which `covers` does not swallow."""
     now = date.fromisoformat(today)
-    monday, first, day = now - timedelta(days=now.weekday()), now.replace(day=1), timedelta(days=1)
+    weekday = WEEK_STARTS[week_start or WEEK_START]
+    week, first, day = now - timedelta(days=(now.weekday() - weekday) % 7), now.replace(day=1), timedelta(days=1)
     named = {
         "today": (now, now),
-        "this_week": (monday, now),
-        "last_week": (monday - 7 * day, monday - day),
+        "this_week": (week, now),
+        "last_week": (week - 7 * day, week - day),
         "this_month": (first, now),
         "last_month": ((first - day).replace(day=1), first - day),
     }
@@ -539,21 +545,22 @@ def span(period: str, today: str) -> tuple[date, date]:
     return date.fromisoformat(begins), date.fromisoformat(ends or begins)
 
 
-def covers(own: Any, period: str, today: str) -> bool:
+def covers(own: Any, period: str, today: str, week_start: str | None = None) -> bool:
     """Whether a result's own period is the one asked for. A label that is no period says nothing against it."""
+    WEEK_STARTS[week_start or WEEK_START]  # an unknown first day fails here, not inside the ValueError guard
     try:
-        (start, end), (asked, until) = span(str(own), today), span(period, today)
+        (start, end), (asked, until) = span(str(own), today, week_start), span(period, today, week_start)
     except ValueError:
         return True
     now = date.fromisoformat(today)
     return start == asked and min(end, now) == min(until, now)
 
 
-def previous_period(period: str, today: str) -> str:
+def previous_period(period: str, today: str, week_start: str | None = None) -> str:
     """The period before `period`, in the form compare_periods accepts (a named period or a date range)."""
     if period in ("this_month", "this_week"):
         return period.replace("this", "last")
-    start, end = span(period, today)
+    start, end = span(period, today, week_start)
     last = start - timedelta(days=1)
     whole_month = start.day == 1 and end == (start + timedelta(days=31)).replace(day=1) - timedelta(days=1)
     first = last.replace(day=1) if whole_month else last - (end - start)

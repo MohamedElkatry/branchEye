@@ -1084,6 +1084,9 @@ def main() -> None:
     p.add_argument("--markdown", default="", help="print the summary of this folder as a markdown table")
     p.add_argument("--arch", default="A", choices=("A", "B"), help="A: the product's agent; B: the hybrid")
     p.add_argument("--explain", action="store_true", help="B: add the model's own words around the figures (call 2)")
+    p.add_argument(
+        "--week-start", choices=("monday", "sunday", "saturday"), default="monday", help="B: first day of a week"
+    )
     p.add_argument("--cpu", action="store_true", help="CPU only (no GPU), --threads threads")
     p.add_argument("--threads", type=int, default=4)
     p.add_argument("--watch", default="", help="PIDs of BranchEye services whose memory counts, comma-separated")
@@ -1103,10 +1106,10 @@ def main() -> None:
         return
     if not a.out:
         raise SystemExit("--out (or BE_BENCH_OUT) is required: results stay outside the repo")
-    if a.explain:
-        from eval.model_bench import hybrid
+    from eval.model_bench import hybrid
 
-        hybrid.EXPLAIN = True
+    hybrid.EXPLAIN = a.explain
+    hybrid.WEEK_START = a.week_start
     out, seeds = Path(a.out), tuple(int(s) for s in a.seeds.split(","))
     only = [x for x in a.only.split(",") if x] or None
     out.mkdir(parents=True, exist_ok=True)
@@ -1117,6 +1120,7 @@ def main() -> None:
             "model": a.model,
             "arch": a.arch,
             "explain": a.explain,
+            "week_start": a.week_start,
             "gguf": Path(a.gguf).name,
             "seeds": seeds,
             "key_seeds": a.key_seeds,

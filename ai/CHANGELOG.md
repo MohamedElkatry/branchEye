@@ -17,6 +17,11 @@ run lost in either set. No flag, contract, KPI definition or setting changed. Th
   condition from the question. Waste cost, labour cost and overtime can be ranked and compared. Up to three topics per
   question. Code writes the whole answer, and the model explanation is off (`--explain`). A condition is checked per
   branch. A missing value is said as missing, never as zero. An item or branch name cannot print as a figure or a link.
+- **First day of the week (owner, 29 Dec):** Monday (default), Sunday or Saturday. `hybrid.WEEK_STARTS`, `span`, `covers`
+  and `previous_period` take it, and the bench has `--week-start`. An unknown day is an error, never a silent pass. Tests:
+  `tests/test_model_bench_week_start.py` (14 passed, 0 failed, 0 skipped, one of them a Hypothesis property over every
+  date). Still open: .NET resolves `this_week` itself, so a per-tenant setting needs a contract field that .NET fills.
+  This is proposed, not done (it is a contract change: owner first).
 - **Basis line (`agent/verify.py`):** shows the period as the user reads it ("this month", «هذا الشهر»), not the tool's
   code word.
 - Tests: `tests/test_model_bench_*.py`, `tests/test_policy_words.py`, `tests/test_basis_and_labels.py`. Full suite on
