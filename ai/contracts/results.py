@@ -207,7 +207,7 @@ class ForecastDataChecks(Contract):
     negative_line_amount: float = 0.0  # sum of those lines, sign kept (<= 0), reporting currency
     outlier_dates: list[date] = []  # reported; since step 2b outliers are also excluded from training (day_counts)
     declared_closed_weekdays: list[int] = []  # from .NET, 0 = Monday
-    possibly_closed_weekdays: list[int] = []  # usually empty but NOT declared: reported, treated as missing
+    possibly_closed_weekdays: list[int] = []  # usually empty but NOT declared: reported, nothing assumed closed
     partial_dates: list[date] = []
 
 
