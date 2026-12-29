@@ -29,3 +29,21 @@ public sealed class WasteReason : CompanyListItem
     public static readonly IReadOnlyList<string> DefaultNames =
         ["Overproduction", "Expiration", "Spoilage", "Customer Return", "Other"];
 }
+
+/// <summary>How an order reached the customer, such as dine-in or a delivery app.</summary>
+public sealed class SalesChannel : CompanyListItem
+{
+    /// <summary>What every new company starts with.</summary>
+    public static readonly IReadOnlyList<string> DefaultNames = ["Dine-in", "Takeaway", "Delivery", "Delivery Apps"];
+}
+
+/// <summary>How an order was paid for.</summary>
+public sealed class PaymentMethod : CompanyListItem
+{
+    /// <summary>What every new company starts with.</summary>
+    public static readonly IReadOnlyList<string> DefaultNames =
+        ["Mada", "Visa / Mastercard", "Cash", "Apple Pay", "STC Pay"];
+}
+
+/// <summary>A group of products on the menu, such as Burgers. A new company starts with none.</summary>
+public sealed class ProductCategory : CompanyListItem;

@@ -1,8 +1,10 @@
 using BranchEye.Api.Admin;
 using BranchEye.Api.Auth;
+using BranchEye.Api.Branches;
 using BranchEye.Api.Companies;
 using BranchEye.Api.Email;
 using BranchEye.Api.Jobs;
+using BranchEye.Api.Products;
 using BranchEye.Api.Settings;
 using BranchEye.Api.Users;
 using BranchEye.Data;
@@ -28,7 +30,11 @@ builder.Services.AddBranchEyeData(connectionString);
 builder.Services.AddBranchEyeAuth(builder.Configuration, builder.Environment);
 builder.Services.AddBranchEyeEmail(builder.Configuration, builder.Environment);
 if (!isAdminCommand)
+{
     builder.Services.AddBranchEyeJobs(connectionString);
+    // Queues its emails as background jobs, which admin commands don't have.
+    builder.Services.AddScoped<UserService>();
+}
 
 builder.Services.AddHealthChecks().AddDbContextCheck<BranchEyeDbContext>("postgres");
 builder.Services.AddEndpointsApiExplorer();
@@ -62,6 +68,8 @@ api.MapUserEndpoints();
 api.MapCompanyEndpoints();
 api.MapSettingsEndpoints();
 api.MapCompanyListEndpoints();
+api.MapBranchEndpoints();
+api.MapProductEndpoints();
 
 app.ScheduleBranchEyeJobs();
 

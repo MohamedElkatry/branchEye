@@ -105,6 +105,8 @@ public static class AdminCommands
         db.CompanySettings.Add(new CompanySettings { CompanyId = company.Id });
         db.CostCenters.AddRange(CostCenter.DefaultNames.Select(n => new CostCenter { CompanyId = company.Id, Name = n }));
         db.WasteReasons.AddRange(WasteReason.DefaultNames.Select(n => new WasteReason { CompanyId = company.Id, Name = n }));
+        db.SalesChannels.AddRange(SalesChannel.DefaultNames.Select(n => new SalesChannel { CompanyId = company.Id, Name = n }));
+        db.PaymentMethods.AddRange(PaymentMethod.DefaultNames.Select(n => new PaymentMethod { CompanyId = company.Id, Name = n }));
         await db.SaveChangesAsync();
         var adminRole = roles.Single(r => r.IsAdmin);
         var (admin, result) = await auth.CreateUserAsync(company.Id, adminRole.Id, adminEmail, adminName, CancellationToken.None);

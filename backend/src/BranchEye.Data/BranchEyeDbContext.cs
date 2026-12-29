@@ -16,6 +16,10 @@ public sealed class BranchEyeDbContext(DbContextOptions<BranchEyeDbContext> opti
     public DbSet<CompanySettings> CompanySettings => Set<CompanySettings>();
     public DbSet<CostCenter> CostCenters => Set<CostCenter>();
     public DbSet<WasteReason> WasteReasons => Set<WasteReason>();
+    public DbSet<SalesChannel> SalesChannels => Set<SalesChannel>();
+    public DbSet<PaymentMethod> PaymentMethods => Set<PaymentMethod>();
+    public DbSet<ProductCategory> ProductCategories => Set<ProductCategory>();
+    public DbSet<Product> Products => Set<Product>();
     public DbSet<Role> Roles => Set<Role>();
     public DbSet<Permission> Permissions => Set<Permission>();
     public DbSet<RolePermission> RolePermissions => Set<RolePermission>();

@@ -37,7 +37,7 @@ internal sealed class CompanySettingsConfiguration : IEntityTypeConfiguration<Co
 
 /// <summary>
 /// The parts every company list shares. The unique index on (company_id, lower(name)) is in the
-/// CompanySettings migration, because EF Core can't describe an index on an expression.
+/// migration that creates each table, because EF Core can't describe an index on an expression.
 /// </summary>
 internal abstract class CompanyListItemConfiguration<T>(string table) : IEntityTypeConfiguration<T>
     where T : CompanyListItem
@@ -56,3 +56,9 @@ internal abstract class CompanyListItemConfiguration<T>(string table) : IEntityT
 internal sealed class CostCenterConfiguration() : CompanyListItemConfiguration<CostCenter>("cost_centers");
 
 internal sealed class WasteReasonConfiguration() : CompanyListItemConfiguration<WasteReason>("waste_reasons");
+
+internal sealed class SalesChannelConfiguration() : CompanyListItemConfiguration<SalesChannel>("sales_channels");
+
+internal sealed class PaymentMethodConfiguration() : CompanyListItemConfiguration<PaymentMethod>("payment_methods");
+
+internal sealed class ProductCategoryConfiguration() : CompanyListItemConfiguration<ProductCategory>("product_categories");

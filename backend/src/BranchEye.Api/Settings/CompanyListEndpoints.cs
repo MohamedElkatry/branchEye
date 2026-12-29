@@ -16,9 +16,9 @@ public sealed record CreateListItemRequest(string? Name);
 public sealed record UpdateListItemRequest(string? Name, bool? IsActive);
 
 /// <summary>
-/// The lists a company keeps for itself: cost centers and waste reasons. Changing them needs
-/// company.manage, which only the Admin role has. Every signed-in user can read them, to choose from
-/// them and to filter by them.
+/// The lists a company keeps for itself: cost centers, waste reasons, sales channels, payment methods
+/// and product categories. Changing them needs company.manage, which only the Admin role has. Every
+/// signed-in user can read them, to choose from them and to filter by them.
 /// </summary>
 public static class CompanyListEndpoints
 {
@@ -28,6 +28,9 @@ public static class CompanyListEndpoints
     {
         MapList(api, "/cost-centers", "cost_center", name => new CostCenter { Name = name });
         MapList(api, "/waste-reasons", "waste_reason", name => new WasteReason { Name = name });
+        MapList(api, "/sales-channels", "sales_channel", name => new SalesChannel { Name = name });
+        MapList(api, "/payment-methods", "payment_method", name => new PaymentMethod { Name = name });
+        MapList(api, "/product-categories", "product_category", name => new ProductCategory { Name = name });
         return api;
     }
 
@@ -49,7 +52,7 @@ public static class CompanyListEndpoints
 
         list.MapPost("/", async (CreateListItemRequest request, HttpContext http, BranchEyeDbContext db, CancellationToken cancellationToken) =>
         {
-            if (Clean(request.Name) is not { } name)
+            if (CleanName(request.Name) is not { } name)
                 return InvalidName();
 
             // The entry and its audit row together: the audit row needs the entry's id.
@@ -68,7 +71,7 @@ public static class CompanyListEndpoints
 
         list.MapPut("/{id:int}", async (int id, UpdateListItemRequest request, HttpContext http, BranchEyeDbContext db, CancellationToken cancellationToken) =>
         {
-            if (Clean(request.Name) is not { } name)
+            if (CleanName(request.Name) is not { } name)
                 return InvalidName();
             if (request.IsActive is not { } isActive)
                 return AuthEndpoints.Error(StatusCodes.Status400BadRequest, "invalid_request", "Say whether it is active.");
@@ -92,8 +95,8 @@ public static class CompanyListEndpoints
         }).RequirePermission(Permissions.CompanyManage);
     }
 
-    /// <summary>False when the company already has an entry with this name; the unique index decides.</summary>
-    private static async Task<bool> TrySaveAsync(BranchEyeDbContext db, CancellationToken cancellationToken)
+    /// <summary>False when a unique index refused the change, such as a name the company already uses.</summary>
+    internal static async Task<bool> TrySaveAsync(BranchEyeDbContext db, CancellationToken cancellationToken)
     {
         try
         {
@@ -107,7 +110,7 @@ public static class CompanyListEndpoints
     }
 
     /// <summary>The trimmed name, or null when it can't be used.</summary>
-    private static string? Clean(string? name)
+    internal static string? CleanName(string? name)
     {
         name = name?.Trim();
         return string.IsNullOrEmpty(name) || name.Length > MaxNameLength || name.Any(char.IsControl) ? null : name;
@@ -115,7 +118,7 @@ public static class CompanyListEndpoints
 
     private static ListItemDetails Describe(CompanyListItem item) => new(item.Id, item.Name, item.IsActive);
 
-    private static IResult InvalidName() =>
+    internal static IResult InvalidName() =>
         AuthEndpoints.Error(StatusCodes.Status400BadRequest, "invalid_request", $"Enter a name of up to {MaxNameLength} characters.");
 
     private static IResult NameTaken() =>

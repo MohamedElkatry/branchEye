@@ -637,6 +637,145 @@ namespace BranchEye.Data.Migrations
                     b.ToTable("cost_centers", "app");
                 });
 
+            modelBuilder.Entity("BranchEye.Core.Companies.PaymentMethod", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<int>("Id"));
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("company_id");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("name");
+
+                    b.HasKey("Id")
+                        .HasName("pk_payment_methods");
+
+                    b.HasAlternateKey("CompanyId", "Id")
+                        .HasName("ak_payment_methods_company_id_id");
+
+                    b.ToTable("payment_methods", "app");
+                });
+
+            modelBuilder.Entity("BranchEye.Core.Companies.Product", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("CategoryId")
+                        .HasColumnType("integer")
+                        .HasColumnName("category_id");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("company_id");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("name");
+
+                    b.Property<decimal>("Price")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("price");
+
+                    b.HasKey("Id")
+                        .HasName("pk_products");
+
+                    b.HasAlternateKey("CompanyId", "Id")
+                        .HasName("ak_products_company_id_id");
+
+                    b.HasIndex("CompanyId", "CategoryId")
+                        .HasDatabaseName("ix_products_company_id_category_id");
+
+                    b.ToTable("products", "app", t =>
+                        {
+                            t.HasCheckConstraint("ck_products_price", "price >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("BranchEye.Core.Companies.ProductCategory", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<int>("Id"));
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("company_id");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("name");
+
+                    b.HasKey("Id")
+                        .HasName("pk_product_categories");
+
+                    b.HasAlternateKey("CompanyId", "Id")
+                        .HasName("ak_product_categories_company_id_id");
+
+                    b.ToTable("product_categories", "app");
+                });
+
+            modelBuilder.Entity("BranchEye.Core.Companies.SalesChannel", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<int>("Id"));
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("company_id");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("name");
+
+                    b.HasKey("Id")
+                        .HasName("pk_sales_channels");
+
+                    b.HasAlternateKey("CompanyId", "Id")
+                        .HasName("ak_sales_channels_company_id_id");
+
+                    b.ToTable("sales_channels", "app");
+                });
+
             modelBuilder.Entity("BranchEye.Core.Companies.WasteReason", b =>
                 {
                     b.Property<int>("Id")
@@ -787,6 +926,54 @@ namespace BranchEye.Data.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_cost_centers_companies_company_id");
+                });
+
+            modelBuilder.Entity("BranchEye.Core.Companies.PaymentMethod", b =>
+                {
+                    b.HasOne("BranchEye.Core.Companies.Company", null)
+                        .WithMany()
+                        .HasForeignKey("CompanyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_payment_methods_companies_company_id");
+                });
+
+            modelBuilder.Entity("BranchEye.Core.Companies.Product", b =>
+                {
+                    b.HasOne("BranchEye.Core.Companies.Company", null)
+                        .WithMany()
+                        .HasForeignKey("CompanyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_products_companies_company_id");
+
+                    b.HasOne("BranchEye.Core.Companies.ProductCategory", null)
+                        .WithMany()
+                        .HasForeignKey("CompanyId", "CategoryId")
+                        .HasPrincipalKey("CompanyId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_products_product_categories_company_id_category_id");
+                });
+
+            modelBuilder.Entity("BranchEye.Core.Companies.ProductCategory", b =>
+                {
+                    b.HasOne("BranchEye.Core.Companies.Company", null)
+                        .WithMany()
+                        .HasForeignKey("CompanyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_product_categories_companies_company_id");
+                });
+
+            modelBuilder.Entity("BranchEye.Core.Companies.SalesChannel", b =>
+                {
+                    b.HasOne("BranchEye.Core.Companies.Company", null)
+                        .WithMany()
+                        .HasForeignKey("CompanyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_sales_channels_companies_company_id");
                 });
 
             modelBuilder.Entity("BranchEye.Core.Companies.WasteReason", b =>
