@@ -3,6 +3,7 @@ import { ColumnSizer, ResizableTh, columnTableWidth, useResizableColumns } from 
 import Icon from "./components/Icon";
 import AlertsView from "./components/AlertsView";
 import BudgetsView from "./components/BudgetsView";
+import BranchesLiveView from "./components/BranchesLiveView";
 import BranchesView from "./components/BranchesView";
 import CompanyView from "./components/CompanyView";
 import PeakHoursView from "./components/PeakHoursView";
@@ -476,6 +477,8 @@ export default function App({ user, onUserChange, onLogout }) {
             <UsersView currentUser={user} onCurrentUserChange={onUserChange} openMenu={openMenu} setOpenMenu={setOpenMenu} menusRef={menusRef} />
           ) : activeNav === "company" ? (
             <CompanyView onSaved={(company) => onUserChange({ ...user, companyName: company.name })} />
+          ) : activeNav === "branches" && !__DEMO_WITHOUT_API__ ? (
+            <BranchesLiveView canManage={Boolean(user.permissions?.includes("company.manage"))} openMenu={openMenu} setOpenMenu={setOpenMenu} menusRef={menusRef} />
           ) : activeNav === "alerts" ? (
             <AlertsView />
           ) : activeNav === "reports" ? (

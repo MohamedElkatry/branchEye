@@ -1,4 +1,4 @@
-// The .NET API (backend/README.md, "Sign-in", "Users" and "Company profile").
+// The .NET API (backend/README.md, "Sign-in", "Users", "Company profile" and "Branches and products").
 
 export class ApiError extends Error {
   constructor(status, code, message, details) {
@@ -52,3 +52,8 @@ export const reactivateUser = (id) => request("POST", `users/${id}/reactivate`);
 // Admin only (the company.manage permission).
 export const getCompany = () => request("GET", "company");
 export const updateCompany = (company) => request("PUT", "company", company);
+
+// Everyone gets the branches they can see; changing them needs the company.manage permission. An update replaces every field.
+export const getBranches = () => request("GET", "branches");
+export const createBranch = (branch) => request("POST", "branches", branch);
+export const updateBranch = (id, branch) => request("PUT", `branches/${id}`, branch);
