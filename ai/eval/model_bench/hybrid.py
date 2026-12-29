@@ -41,6 +41,13 @@ TOOL_CAP_S = 30.0
 MAX_CALLS = 8
 PERIODS = ["today", "this_week", "last_week", "this_month", "last_month"]
 METRICS = ["net_sales", "operating_profit", "operating_margin_pct", "cost_of_sales_pct", "waste_pct", "labour_pct"]
+# Every measure a branch can be ranked or tested by, and the tool whose result carries it for each branch. The KPIs come
+# from the KPI tools; the amounts below are fields of the waste and staffing results, ranked here in code.
+MEASURES = {m: "get_kpis" for m in METRICS} | {
+    "waste_cost": "get_waste_summary",
+    "labour_cost": "get_staffing_plan",
+    "overtime_hours": "get_staffing_plan",
+}
 WORKFLOWS = {
     "profit_drivers": "why profit (or sales) changed: root causes, waste, labour, supplier prices, the top problems",
     "kpi": "one or more KPIs (sales, profit, cost of sales %, waste %, labour %) for branches in a period",
@@ -283,7 +290,11 @@ T: dict[str, dict[str, Any]] = {
             "cost_of_sales_pct": "cost of sales",
             "waste_pct": "waste",
             "labour_pct": "labour",
+            "waste_cost": "waste cost",
+            "labour_cost": "labour cost",
+            "overtime_hours": "overtime",
         },
+        "hours": "hours",
         "cover": "{item}: {days} days of cover ({status})",
         "cond_true": "The condition you set holds for {branch} ({metric} {value}), so:",
         "cond_false": "The condition you set does not hold for {branch} ({metric} {value}), so:",
@@ -330,7 +341,11 @@ T: dict[str, dict[str, Any]] = {
             "cost_of_sales_pct": "تكلفة المبيعات",
             "waste_pct": "الهدر",
             "labour_pct": "العمالة",
+            "waste_cost": "تكلفة الهدر",
+            "labour_cost": "تكلفة العمالة",
+            "overtime_hours": "العمل الإضافي (الأوفر تايم)",
         },
+        "hours": "ساعة",
         "cover": "{item}: يكفي {days} يوم ({status})",
         "cond_true": "الشرط الذي حددته متحقق في {branch} ({metric} {value})، لذلك:",
         "cond_false": "الشرط الذي حددته غير متحقق في {branch} ({metric} {value})، لذلك:",
@@ -353,12 +368,10 @@ T: dict[str, dict[str, Any]] = {
 }
 
 
-COST_SHARES = {"cost_of_sales_pct", "waste_pct", "labour_pct"}  # a rise is the bad direction
-_WHY = {
-    "cost_of_sales_pct": "food_cost",
-    "waste_pct": "waste",
-    "labour_pct": "labour",
-}  # the workflow on what drives it
+COSTS = {"cost_of_sales_pct", "waste_pct", "labour_pct", "waste_cost", "labour_cost", "overtime_hours"}  # up is worse
+# the workflow about a cost: what it is made of and what drives it
+_ABOUT = {"cost_of_sales_pct": "food_cost", "waste_pct": "waste", "labour_pct": "labour"}
+_ABOUT_AMOUNT = {"waste_cost": "waste", "labour_cost": "labour", "overtime_hours": "labour"}
 
 
 def change_field(metric: str) -> str:
@@ -578,14 +591,33 @@ class Workflows:
             ]
             self.findings.append(f"{self.name(row['branch_id'])}: " + ("، " if self.lang == "ar" else ", ").join(vals))
 
+    def measured(
+        self, metric: str, scope: list[str], period: str, change: bool = False
+    ) -> tuple[Any, list[tuple[int, dict]]]:
+        """The result that carries this measure (and its change), and its row for each branch in scope."""
+        tool, args = MEASURES[metric], {"period": period}
+        if tool == "get_staffing_plan":
+            args = {"date": self.today}
+        elif change and metric in METRICS:  # the waste and staffing results carry their own change
+            tool, args = "compare_periods", {"period": period, "compare_to": previous_period(period, self.today)}
+        (res,) = self.run.batch([self.call(tool, args, scope)])
+        return res, self.rows(res, "branches", scope)
+
+    def shown(self, res: Any, path: str, metric: str) -> str | None:
+        """One value with its unit."""
+        text = self.r.value(res[1], path, money=metric.endswith("_cost"), pct=metric.endswith("_pct"))
+        return f"{text} {self.t['hours']}" if text and metric.endswith("_hours") else text
+
     def compare_branches(self, scope: list[str], period: str, metric: str) -> None:
-        (res,) = self.run.batch([("get_branch_ranking", {"metric": metric, "period": period})])
-        if res is None:
-            return
-        for i, row in enumerate(res[0].get("ranking") or []):
-            if row.get("branch_id") in scope:
-                v = self.r.value(res[1], f"ranking/{i}/{metric}", pct=metric.endswith("_pct"))
-                self.findings.append(f"{self.name(row['branch_id'])}: {self.t['kpi'][metric]} {v}")
+        if metric in METRICS:
+            (res,) = self.run.batch([("get_branch_ranking", {"metric": metric, "period": period})])
+            rows, key = self.rows(res, "ranking", scope), "ranking"
+        else:
+            res, rows = self.measured(metric, scope, period)
+            rows, key = sorted(rows, key=lambda ir: -(ir[1].get(metric) or 0)), "branches"
+        for i, row in rows:
+            v = self.shown(res, f"{key}/{i}/{metric}", metric)
+            self.findings.append(f"{self.name(row['branch_id'])}: {self.t['kpi'][metric]} {v}")
 
     def detail(self, kind: str, scope: list[str], period: str) -> None:
         if kind == "waste":
@@ -639,15 +671,12 @@ class Workflows:
                 self.findings.append(f"{self.name(b)}: " + ("؛ " if self.lang == "ar" else "; ").join(parts))
 
     def biggest_change_detail(self, scope: list[str], period: str, metric: str, kind: str) -> None:
-        (compare,) = self.run.batch(
-            [self.call("compare_periods", {"period": period, "compare_to": previous_period(period, self.today)}, scope)]
-        )
+        compare, rows = self.measured(metric, scope, period, change=True)
         field = change_field(metric)
-        rows = self.rows(compare, "branches", scope)
         if not rows:
             return
         # "biggest change": the largest fall for a measure of results, the largest rise for a cost share
-        i, row = (max if metric in COST_SHARES else min)(rows, key=lambda ir: ir[1].get(field) or 0)
+        i, row = (max if metric in COSTS else min)(rows, key=lambda ir: ir[1].get(field) or 0)
         chg = self.r.value(
             compare[1], f"branches/{i}/{field}", pct=not metric.endswith("_pct"), pts=metric.endswith("_pct"), sign=True
         )
@@ -658,19 +687,8 @@ class Workflows:
 
     def conditional(self, scope: list[str], period: str, cond: dict[str, Any]) -> str | None:
         metric, test = cond["metric"], cond["test"]
-        if test == "level":
-            (res,) = self.run.batch([self.call("get_kpis", {"period": period}, scope)])
-            field = metric
-        else:
-            (res,) = self.run.batch(
-                [
-                    self.call(
-                        "compare_periods", {"period": period, "compare_to": previous_period(period, self.today)}, scope
-                    )
-                ]
-            )
-            field = change_field(metric)
-        rows = self.rows(res, "branches", scope)
+        res, rows = self.measured(metric, scope, period, change=test != "level")
+        field = metric if test == "level" else change_field(metric)
         if not rows:
             return None
         i, row = rows[0]
@@ -678,13 +696,9 @@ class Workflows:
         value = -value if test == "fall" else value  # "fell more than 10%": the size of the fall, as the user says it
         threshold = abs(float(cond["value"])) if test != "level" else float(cond["value"])
         holds = value > threshold if cond["op"] == ">" else value < threshold
-        shown = self.r.value(
-            res[1],
-            f"branches/{i}/{field}",
-            pct=metric.endswith("_pct") and test == "level",
-            pts=test != "level" and metric.endswith("_pct"),
-            sign=test != "level",
-        )
+        path, share = f"branches/{i}/{field}", metric.endswith("_pct")
+        change = self.r.value(res[1], path, pct=not share, pts=share, sign=True)
+        shown = self.shown(res, path, metric) if test == "level" else change
         key = "cond_true" if holds else "cond_false"
         self.lead.append(
             self.t[key].format(branch=self.name(row["branch_id"]), metric=self.t["kpi"][metric], value=shown)
@@ -705,7 +719,9 @@ class Workflows:
     def dispatch(self, flow: str, scope: list[str], intent: dict[str, Any], period: str) -> None:
         metric = intent.get("metric")
         if flow == "profit_drivers":
-            flow = _WHY.get(str(metric), flow)
+            flow = (_ABOUT | _ABOUT_AMOUNT).get(str(metric), flow)
+        elif flow == "kpi":
+            flow = _ABOUT_AMOUNT.get(str(metric), flow)
         if flow == "profit_drivers":
             self.profit_drivers(scope, period, int(intent.get("top_n") or 3), metric or "operating_profit")
         elif flow == "kpi":

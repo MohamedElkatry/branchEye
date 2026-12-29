@@ -198,3 +198,69 @@ def test_a_new_question_does_not_take_the_period_of_the_old_one():
 @pytest.mark.parametrize("message", ["وش أسعار الموردين اللي تغيرت؟", "وين أكثر هدر عندنا في الفروع؟"])
 def test_a_saudi_question_word_is_not_a_connective(message):
     assert not read(message, CITIES).leans
+
+
+# ---------------------------------------------------------------- ranking by a figure that is not a KPI
+@pytest.mark.parametrize(
+    "message, measure",
+    [
+        ("Compare the waste cost of my branches", "waste_cost"),
+        ("How much does the cost of waste differ between branches?", "waste_cost"),
+        ("رتب الفروع حسب تكلفة الهدر", "waste_cost"),
+        ("Rank branches by waste %", "waste_pct"),
+        ("نسبة الهدر في كل فرع", "waste_pct"),
+        ("Which branch has the highest labour cost?", "labour_cost"),
+        ("مين أعلى فرع في تكلفة العمالة؟", "labour_cost"),
+        ("Rank by labour cost %", "labour_pct"),
+        ("Rank my branches by overtime", "overtime_hours"),
+        ("وش أكثر فرع عنده ساعات أوفر تايم؟", "overtime_hours"),
+        ("أي فرع فيه أكثر عمل إضافي؟", "overtime_hours"),
+    ],
+)
+def test_an_amount_and_a_share_are_different_measures(message, measure):
+    assert read(message, CITIES).measures == [measure]
+
+
+@pytest.mark.parametrize(
+    "message, tool, order",
+    [
+        ("Rank my branches by waste cost", "get_waste_summary", ["14,420", "8,470", "4,710", "4,630"]),
+        ("رتب فروعي حسب تكلفة الهدر", "get_waste_summary", ["14,420", "8,470", "4,710", "4,630"]),
+        ("Rank my branches by labour cost", "get_staffing_plan", ["57,430", "54,210", "47,320", "41,500"]),
+        ("Rank my branches by overtime hours", "get_staffing_plan", ["312", "88", "80", "70"]),
+    ],
+)
+def test_branches_rank_by_a_figure_of_another_result(message, tool, order):
+    form = {"workflow": "compare_branches", "metric": "waste_pct"}
+    out = ask(message, form, lang="en" if message.isascii() else "ar")
+    assert [n for n, _ in out["calls"]] == [tool]
+    places = [out["answer"].index(value) for value in order]
+    assert places == sorted(places)
+
+
+def test_a_figure_outside_the_kpis_is_not_asked_of_the_kpi_tool():
+    out = ask("What is the waste cost at Olaya?", {"workflow": "kpi", "branches": ["R1"], "metric": "waste_pct"})
+    assert [n for n, _ in out["calls"]] == ["get_waste_summary"] and "14,420 SAR" in out["answer"]
+
+
+def test_a_condition_can_be_on_a_waste_amount():
+    condition = {
+        "metric": "waste_pct",
+        "test": "level",
+        "op": ">",
+        "value": 10000,
+        "then": "supplier_prices",
+        "else": "labour",
+    }
+    form = {"workflow": "conditional", "branches": ["R1"], "condition": condition}
+    out = ask("If waste cost at Olaya is above 10,000 SAR show supplier prices, otherwise staffing", form)
+    assert [n for n, _ in out["calls"]] == ["get_waste_summary", "get_supplier_prices"] and "14,420 SAR" in out[
+        "answer"
+    ]
+
+
+def test_the_biggest_rise_in_waste_cost_is_found_in_the_waste_result():
+    form = {"workflow": "biggest_change_detail", "metric": "waste_pct", "detail": "supplier_prices"}
+    out = ask("Which branch's waste cost rose most? Show its supplier prices", form)
+    assert [n for n, _ in out["calls"]] == ["get_waste_summary", "get_supplier_prices"]
+    assert out["calls"][1][1]["branch_id"] == "R1" and "+85.1%" in out["answer"]

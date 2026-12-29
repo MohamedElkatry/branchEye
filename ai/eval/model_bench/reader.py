@@ -24,6 +24,9 @@ _MEASURES: list[tuple[str, str]] = [
         "labour_pct",
         r"\blabou?r (?:cost )?(?:%|pct\b|percent(?:age)?\b|share\b|ratio\b|rate\b)|(?:نسبه|معدل) (?:تكلفه )?(?:ال)?عماله",
     ),
+    ("waste_cost", r"\bwaste costs?\b|\bcosts? of (?:the |our |my )?waste\b|(?:تكلفه|كلفه|قيمه|خساره) (?:ال)?هدر"),
+    ("labour_cost", r"\b(?:labou?r|staff|staffing|payroll) (?:costs?|bill)\b|(?:تكلفه|كلفه) (?:ال)?(?:عماله|موظفين)"),
+    ("overtime_hours", r"\bover ?time\b|اوفر ?تايم|(?:عمل|ساعات|وقت|دوام) (?:ال)?اضافيه?"),
     ("cost_of_sales_pct", METRICS["cost_of_sales_pct"] + r"|(?:تكلفه|كلفه) (?:ال)?(?:اكل|طعام|مبيعات)|فود كوست"),
     ("operating_margin_pct", r"\b(?:profit |operating )?margins?\b|هامش(?: (?:ال)?(?:ربح|ارباح))?"),
     ("operating_profit", METRICS["operating_profit"]),
@@ -53,7 +56,7 @@ _CONNECTIVE = re.compile(
 
 @dataclass
 class Reading:
-    measures: list[str] = field(default_factory=list)  # the KPIs named, in the order of the question
+    measures: list[str] = field(default_factory=list)  # as in hybrid.MEASURES, in the order of the question
     period: str | None = None  # the one period named, in the tools' format
     cities: list[str] = field(default_factory=list)
     left_out: list[str] = field(default_factory=list)  # "all branches except Jeddah"
