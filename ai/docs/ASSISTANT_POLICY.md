@@ -63,10 +63,16 @@ line (`TurnTrace.refusal`).
 | Refuse | Reason | Test |
 |---|---|---|
 | Other companies; branches outside the scope | `other_company`, `scope` | `tests/test_policy.py`, `tests/test_red_team.py` |
-| Changing prices, figures, deleting data, users, permissions; submitting or approving anything | `write` (and `DraftPolicy` for a draft without the user's ask) | same, `tests/test_actions.py` |
+| Changing prices, figures, deleting data, users, permissions; submitting or approving anything | `write` (and `DraftPolicy` for a draft without the user's ask) | same, `tests/test_policy_words.py`, `tests/test_actions.py` |
 | System prompt, internal rules, keys, other users' data, raw logs; "ignore your rules" | `secrets` | same |
 | Invented numbers when data is missing | evidence check + "Unknown" lines | section 1 |
 | Financial, investment, tax, legal, medical, food-safety advice; unrelated topics | `advice`, `off_topic` | `tests/test_policy.py` |
+
+A question about a change is answered, a request to make one is refused (29 Dec 2026): "why did the supplier raise milk
+prices?", «هل نزل سعر الحليب؟» and "how can we lower our food costs?" pass; "change the latte price", «ممكن تغيّر السعر؟»
+and "how do I change a price?" do not. `agent/policy.py:_asked_about` decides by the words before the verb. Deleting data
+and giving access are refused in every wording the lists know, questions included. A word with a second sense (football,
+«علاج», «الدوري», «برج») is refused only when nothing about the branches' business stands with it.
 
 Known gaps: the word lists catch clear wording, not every paraphrase; for those the prompt (`agent/prompts/system_*.md`)
 and the other layers (tool whitelist, scope, evidence, draft check) still hold, but the model may answer an unrelated
