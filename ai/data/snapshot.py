@@ -16,7 +16,7 @@ import pandas as pd
 
 from clients.dotnet_client import DotNetClient
 from contracts.data import Capabilities
-from data.quality import SETTINGS, QualityReport, normalize_setting, run_quality
+from data.quality import SETTINGS, QualityReport, normalize_setting, parse_dates, run_quality
 
 # Which capability a dataset needs. Datasets the client lacks are simply not pulled.
 DATASET_CAPABILITY = {
@@ -47,6 +47,18 @@ DATE_COLUMNS = {
     "item-prices": ["effective_from"],
     "erp-daily-sales": ["business_date"],
 }
+
+# What already happened cannot be dated ahead (a delivery due next week or a price list for next month can).
+PAST_ONLY = {
+    "sales-lines": "business_date",
+    "orders": "business_date",
+    "stock-counts": "count_date",
+    "waste": "waste_date",
+    "erp-daily-sales": "business_date",
+}
+
+# How .NET writes a DateTime that holds a day: midnight, with or without a zone.
+MIDNIGHT = r"^(\d{4}-\d{2}-\d{2})[T ]00:00(?::00(?:\.0+)?)?(?:Z|[+-]\d{2}:?\d{2})?$"
 
 
 @dataclass
@@ -90,6 +102,26 @@ def _fingerprint(tables: dict[str, pd.DataFrame], tenant_id: str = "") -> str:
     return h.hexdigest()[:16]
 
 
+def drop_future_rows(tables: dict[str, pd.DataFrame]) -> list[str]:
+    """Leave out rows dated after tomorrow (UTC; a branch east of it is a day ahead) and say so: a wrong device clock.
+    Every window ends on the tenant's last day, so one such sale would leave all the branches looking out of date."""
+    last = pd.Timestamp(datetime.now(timezone.utc).date()) + pd.Timedelta(days=1)
+    notes = []
+    for name, col in PAST_ONLY.items():
+        if name not in tables or col not in tables[name].columns:
+            continue
+        on = parse_dates(tables[name][col])
+        late = on > last
+        if late.any():
+            tables[name] = tables[name][~late].reset_index(drop=True)
+            n = int(late.sum())
+            notes.append(
+                f"{name}: {n} row{'s' if n > 1 else ''} dated in the future (up to {on.max().date()}) left out: "
+                "check the clock of the device or system that sent them"
+            )
+    return notes
+
+
 def build_snapshot(
     client: DotNetClient, datasets: list[str] | None = None, expected_tenant: str | None = None
 ) -> Snapshot:
@@ -110,13 +142,14 @@ def build_snapshot(
             if name not in SETTINGS:
                 raise
             unread.append(f"{name}: not read ({type(exc).__name__}); defaults apply")  # a setting never stops a run
+    dates = [(n, c) for n, cols in DATE_COLUMNS.items() if n in tables for c in cols if c in tables[n].columns]
+    for name, c in dates:  # the branch's day as written, never moved to UTC
+        tables[name][c] = tables[name][c].replace(MIDNIGHT, r"\1", regex=True)
+    future = drop_future_rows(tables)
     quality = run_quality(tables, caps)
-    quality.warnings += unread
-    for name, cols in DATE_COLUMNS.items():
-        if name in tables:
-            for c in cols:
-                # invalid dates become NaT: the quality gate has already reported them and blocks the engines
-                tables[name][c] = pd.to_datetime(tables[name][c], errors="coerce", format="mixed")
+    quality.warnings += unread + future
+    for name, c in dates:  # invalid dates become NaT: the quality gate has already reported them and blocks the engines
+        tables[name][c] = parse_dates(tables[name][c])
     return Snapshot(
         snapshot_id=f"snap_{_fingerprint(tables, caps.tenant_id)}", capabilities=caps, tables=tables, quality=quality
     )

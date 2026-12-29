@@ -164,7 +164,10 @@ Response (every dataset, same envelope):
 1. **IDs are strings** everywhere (`"8"`, not `8`), stable across syncs, and **unique across the whole tenant**
    (prefix them with the source when a tenant has several POS systems, §1).
 2. **`business_date` is the branch's trading day in local time.** Decide the cut-off once (e.g. sales until 03:00
-   belong to the previous day) and apply it everywhere. `time` is local `HH:MM:SS`.
+   belong to the previous day) and apply it everywhere. `time` is local `HH:MM:SS`. Send dates as `YYYY-MM-DD`; midnight
+   with a zone (`2024-03-01T00:00:00Z`) is read as the day as written, and any other time of day in a date **blocks the
+   run** (nobody can tell which day was meant). Sales, orders, stock counts, waste and ERP rows dated after tomorrow are
+   left out with a warning: a device with a wrong clock.
 3. **`net_amount = qty × unit_price − discount`**, per line, in the tenant's `reporting_currency`. Our quality gate **blocks the run**
    if this does not hold for more than 0.5% of lines.
 4. **Returns and voids:** send returns as lines with negative `qty` and negative `net_amount` that reference the
@@ -178,6 +181,7 @@ Response (every dataset, same envelope):
    The first row per item is the opening price. Do not send only the current price.
 9. **Unknown fields are rejected.** If you need to add a field, tell us first and we bump the contract version.
 10. Money: plain decimals in the `reporting_currency`, no currency symbols, at least 2 decimal places of precision.
+    A number is a JSON number: text (`"12.50"`) blocks the run.
 
 ### 3.4 Data issue to fix at the source
 

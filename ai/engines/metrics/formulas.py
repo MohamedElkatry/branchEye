@@ -47,8 +47,3 @@ REGISTRY: dict[str, MetricDef] = {
         MetricDef("operating_margin_pct", "pct", ("month",), "operating_profit / net_sales * 100", ("expenses",)),
     ]
 }
-
-
-def safe_div(a, b):
-    """Division that returns NaN instead of crashing or inventing a number when b is 0."""
-    return a / b.where(b != 0) if hasattr(b, "where") else (a / b if b else float("nan"))

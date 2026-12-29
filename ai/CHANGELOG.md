@@ -2,6 +2,19 @@
 
 Changes to `.NET`-facing contracts are recorded separately in `docs/dotnet/CONTRACTS_CHANGELOG.md`.
 
+## Branch `test/ai-full-check` (29 Dec 2026, from `feat/engines-five` b4a23c8; local commits, not pushed)
+
+Every AI part tested as a user would, against numbers worked out from the raw rows (plan and the list of faults:
+`docs/plans/AI_FULL_CHECK.md`; tests `tests/test_truth_*.py` on the hand-countable tenant `tests/mini_tenant.py`).
+- **Data gate and marts.** A normal client is no longer refused: no waste, purchases or suppliers rows or module, only
+  urgent purchases, an unlisted supplier, recipes of products not sold, or an optional column left out. Refused by name
+  instead of crashing: a number sent as text, a day with a time of its own, a missing or misnamed date column. A day
+  sent as `2024-03-01T00:00:00Z` is the day as written. Sales, orders, counts, waste and ERP rows dated after tomorrow
+  are left out with a warning (a wrong device clock moved every window and left no alert to judge). Columns the
+  contract does not know are named in a warning.
+- **Metrics.** A percentage of zero net sales is unknown (it was infinite, which is not valid JSON); labour cost and
+  labour % are unknown until .NET declares `labour_account_codes` (they were 0).
+
 ## Branch `feat/engines-five` (28 Dec 2026, from `fix/c055-graphify`; pushed, not merged)
 
 The five planned engines are built, tested on synthetic data and **off by default** (C-067 to C-071; what .NET must
