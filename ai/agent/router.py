@@ -34,6 +34,7 @@ DOMAIN_TOOLS: dict[str, frozenset[str]] = {
             "get_alerts",
             "get_root_causes",
             "get_product_matrix",
+            "get_supplier_prices",
             "investigate",
         }
     ),
