@@ -24,6 +24,11 @@ run lost in either set. No flag, contract, KPI definition or setting changed. Th
 - **User test 1, fault 2 (`eval/model_bench/reader.py`):** a follow-up that names no place of its own keeps the branches or
   cities of the question before it ("Olaya or Al Malqa?" then "in profit?"). Before, it showed every branch. A branch the
   words name is used when the model named none. Tests: `tests/test_model_bench_followup_scope.py`.
+- **User test 1, fault 3 (`eval/model_bench/dates.py`):** dates the tools' period names cannot say are read by code into
+  a date range: yesterday, one day, a range of days, the last N days, a quarter, a month without its year, the first week
+  of a month, this or last year. A range that is exactly a named period goes by its name. Ramadan and Eid (Hijri) get "I
+  can't answer for that period yet", never this month's figures. Before, all of these fell back to this month. Tests:
+  `tests/test_model_bench_dates.py`.
 - **Security, network findings (`agent/tools/shaping.py`, `tool_gateway.py`, `context.py`, `loop.py`):** a tenant-wide
   insight is shown only when the user is proven to see every branch (H4). Until now it was shown to branch-limited users
   when .NET did not filter it. `tests/test_result_scope.py` expected the old behaviour. Its expectation is changed with a

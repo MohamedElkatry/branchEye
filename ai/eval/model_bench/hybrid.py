@@ -37,6 +37,7 @@ from clients.dotnet_client import DotNetClient
 from contracts.tools import ChatRequest, ToolCall, UserContext
 from eval.agent_eval import arabic_ratio
 from eval.model_bench import fixtures
+from eval.model_bench.dates import resolve as resolve_dates
 from eval.model_bench.reader import (
     AMOUNT,
     DETAILS,
@@ -1463,6 +1464,14 @@ def _explanation(
     return {"summary": own(prose.get("summary")), "reasons": reasons, "next_step": own(prose.get("next_step"))}
 
 
+NO_PERIOD = {
+    "en": "I can't answer for that period yet. I can answer for a day, a week, a month, a quarter, a year or a date"
+    " range, for example “1 to 10 December”.",
+    "ar": "ما أقدر أجاوب عن هذه الفترة حالياً. أقدر أجاوب عن يوم أو أسبوع أو شهر أو ربع سنة أو سنة أو فترة بين تاريخين،"
+    " مثل «من 1 إلى 10 ديسمبر».",
+}
+
+
 def not_theirs(places: list[str], names: dict[str, str], lang: str) -> str:
     """The answer to a question about a place that is not the user's. It names only their own branches, so it neither
     confirms nor denies that another branch exists."""
@@ -1522,6 +1531,14 @@ def chat(llm: Any, req: ChatRequest, dotnet: Any) -> dict[str, Any]:
     names = {b: f.name for b, f in known.branches.items() if f.name and b in user.branch_ids}
     before = earlier(req.history, cities, names)
     said = read(req.message, cities, names)
+    dated = resolve_dates(req.message, today) if not said.period else None
+    if dated == "?":  # a time no date range can hold (Ramadan, Eid): never another period's figures
+        trace.update(outcome="period_not_covered", tool_calls=[], error_codes=[])
+        return {"answer": NO_PERIOD[lang], "calls": [], "rounds": [], "trace": trace, "raw": raw,
+                "bad_replies": bad, "intent": intent}  # fmt: skip
+    if dated:  # a range that is exactly one of the tools' own periods goes by its name
+        said.period = next((p for p in PERIODS if span(p, today) == span(dated, today)), dated)
+        said.dated = True
     own_place = bool(said.branches or said.cities or said.excepted)  # what this message names, before complete()
     said = complete(said, before)
     every = {b: f.name for b, f in facts.facts(user.tenant_id, list(fixtures.ALL)).branches.items() if f.name}
