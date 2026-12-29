@@ -22,6 +22,8 @@ a permission or a number check.
 | 6 | The model writes the explanation | Adds 0 to the score, 80% of the time, false causes | Code writes the whole answer: one sentence that answers the question, the numbers, what is missing, and the basis. A cause appears only if the root-cause data names it, as "likely". No raw code words such as `expired`, `reorder_now` or `this_month` in the text |
 | 7 | **The planner gives wrong answers with right numbers** in cases the 195 runs do not contain | Plan review (below) | Check a condition on every branch asked about. Say that a value is missing, never count it as zero |
 
+| 8 | A change is read as a level. Found by running the 195 again after fixes 1 to 7: two scenarios that passed before failed | 5 runs | Code reads "fell by more than 10%" as a condition on the change, and "which branch fell the most" as a ranking by the change. Where the words also fit a level ("fell below 200,000"), the model's reading stands |
+
 The 29 failed runs are all covered by fixes 1, 3, 4 and 5. That is the most they can bring, not a forecast: the model can still fail a
 question that now reaches it. Fix 7 will not move the score, because no current question tests it.
 

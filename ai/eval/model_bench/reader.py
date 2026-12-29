@@ -60,13 +60,35 @@ _ENDS = {  # the end of a ranking; best and worst depend on the measure
     "best": r"\b(?:best|strongest)\b|(?<!\w)(?:ال)?(?:افضل|احسن|اقوي)(?!\w)",
     "worst": r"\b(?:worst|weakest)\b|(?<!\w)(?:ال)?(?:اسوا|اضعف|اردا)(?!\w)",
 }
-_MOVES = {  # the direction of the change a question is about
-    "fall": r"\b(?:fell|fall(?:s|en|ing)?|drop(?:s|ped|ping)?|declin(?:e|ed|es|ing)|decreas(?:e|ed|es|ing)|down|low(?:er)?|lost|shrank|shrunk)\b"
-    r"|نزل|نازل|انخفض|انخفاض|منخفض|هبط|هبوط|تراجع|(?<!\w)[وف]?(?:قل|قلت|طاح|طاحت|نقص|نقصت)(?!\w)",
-    "rise": r"\b(?:rose|ris(?:e|es|en|ing)|increas(?:e|ed|es|ing)|gr[eo]w(?:s|n|ing|th)?|up|high(?:er)?|jump(?:s|ed)?|improv(?:e|ed|es|ing)|climb(?:s|ed)?)\b"
-    r"|زاد|ازداد|زياده|ارتفع|ارتفاع|مرتفع|(?<!\w)[وف]?(?:طلع|طلعت|صعد|صعدت|عالي|عاليه|غلي|غليت|تحسن|تحسنت)(?!\w)",
+_CHANGES = {  # words that say a figure changed
+    "fall": r"\b(?:fell|fall(?:s|en|ing)?|drop(?:s|ped|ping)?|declin(?:e|ed|es|ing)|decreas(?:e|ed|es|ing)|lost|shrank|shrunk)\b"
+    r"|نزل|نازل|انخفض|انخفاض|[يت]نخفض|هبط|هبوط|تراجع|(?<!\w)[وف]?(?:قل|قلت|طاح|طاحت|نقص|نقصت)(?!\w)",
+    "rise": r"\b(?:rose|ris(?:e|es|en|ing)|increas(?:e|ed|es|ing)|gr[eo]w(?:s|n|ing|th)?|jump(?:s|ed)?|climb(?:s|ed)?)\b"
+    r"|زاد|ازداد|زياده|(?<!\w)[يت]زيد(?!\w)|ارتفع|ارتفاع|[يت]رتفع|(?<!\w)[وف]?(?:صعد|صعدت|غلي|غليت)(?!\w)",
 }
+_MOVES = {  # the direction of the change a question is about; the added words can also be about a level
+    "fall": _CHANGES["fall"] + r"|\b(?:down|low(?:er)?)\b|منخفض",
+    "rise": _CHANGES["rise"]
+    + r"|\b(?:up|high(?:er)?|improv(?:e|ed|es|ing))\b|مرتفع|(?<!\w)[وف]?(?:طلع|طلعت|عالي|عاليه|تحسن|تحسنت)(?!\w)",
+}
+_LEVEL = r"to|below|above|under|over|عن|الي|فوق|تحت|لاقل|لاكثر"  # "fell below 90%" is about where it ended
+# the rest of the verb, then a few words of its own clause
+_BETWEEN = r"(?:\w*\s+(?!(?:{stop}|and|or|is|are|show|و\w*|اعرض)\b)){{1,6}}?"
+_SIZE = r"(?P<than>(?:by\s+)?(?:more|less|at least)(?:\s+than)?|by|ب?(?:اكثر|اقل) من|بنسبه|بمقدار)?\s*ب?"
+_BY = {  # the change a condition is about, with its size: "fell by more than 10%", "rose 2 points"
+    way: re.compile(
+        rf"(?:{verb}){_BETWEEN.format(stop=_LEVEL)}{_SIZE}\d[\d.]*\s*(?:[%٪]|per ?cent\b|بالمئه|بالمائه|بالميه)"
+        rf"|(?:{verb}){_BETWEEN.format(stop='to')}{_SIZE.replace('than>', 'points>')}(?:[\w.]+\s+)?(?:points?\b|pts\b|نقطه|نقطتين|نقاط)"
+    )
+    for way, verb in _CHANGES.items()
+}
+_NOT = re.compile(r"\bnot\b|n't\b|(?<!\w)[وف]?(?:لم|ما|مو|مش|لا)(?!\w)")
+_CLAUSE_END = re.compile(r"[,.](?!\d)|[;؛?:\n]")
 _FILLER = r"(?:\s+(?:in|the|my|our|all|branch(?:es)?|في|فرع|فروع|فرعي|فروعي|مدينه|حق))*\s+"
+_CHANGE = "|".join(_CHANGES.values())
+_MOST_MOVED = re.compile(  # "fell the most", "the biggest drop": ranked by the change, not by the figure
+    rf"(?:{_ENDS['high']})(?:\s+\w+){{0,2}}\s+(?:{_CHANGE})|(?:{_CHANGE})\w*(?:\s+(?!and\b|و)\w+){{0,4}}\s+(?:{_ENDS['high']})"
+)
 _GROUP = re.compile(
     r"\bbranches\b|\bwhich\b|فروع|(?<!\w)(?:اي|وش|ايش|انهي) فرع"
 )  # the city's branches, not one of them
@@ -95,10 +117,13 @@ class Reading:
     condition: bool = False
     otherwise: bool = False  # it says what to do when the condition is not met
     tested: str | None = None  # the measure the condition is about
+    test: str | None = None  # the condition is about a change: fall or rise
+    op: str | None = None  # and whether by more or by less than its size
     after: list[str] = field(default_factory=list)  # measures named after its "otherwise"
     follow: tuple[list[str], list[str]] = field(default_factory=lambda: ([], []))  # topics: if met, otherwise
     end: str | None = None  # the end of a ranking it asks for: a key of _ENDS
     move: str | None = None  # the change it asks about: fall or rise
+    most_moved: bool = False  # which branch changed most, not which is highest
     leans: bool = False  # it leans on the question before it: "and Jeddah?"
 
 
@@ -135,6 +160,9 @@ def read(message: str, cities: list[str]) -> Reading:
     about = [(at, name) for at, name in sorted(topics) if not tested or at != tested[0]]
     if_met = list(dict.fromkeys(name for at, name in about if at <= other))
     if_not = list(dict.fromkeys(name for at, name in about if at > other))
+    clause = _CLAUSE_END.split(text[first.end() : other], maxsplit=1)[0] if first else ""
+    sizes = {way: m["than"] or m["points"] or "" for way, p in _BY.items() for m in p.finditer(clause)}
+    test = next(iter(sizes)) if len(sizes) == 1 and not _NOT.search(clause) else None
     out = Reading(
         measures=list(dict.fromkeys(name for _, name in places)),
         bare=plain,
@@ -143,11 +171,14 @@ def read(message: str, cities: list[str]) -> Reading:
         group=bool(_GROUP.search(text)),
         condition=bool(first),
         otherwise=other < len(text),
+        test=test,
+        op=("<" if re.search(r"less|اقل", sizes[test]) else ">") if test else None,
         after=list(dict.fromkeys(name for at, name in places if at > other)),
         tested=tested[1] if tested else None,
         follow=(if_met, if_not),
         end=ends[0] if len(ends) == 1 else None,
         move=turns[0] if len(turns) == 1 else None,
+        most_moved=bool(_MOST_MOVED.search(text)),
         leans=bool(_CONNECTIVE.match(text)) or len(text.split()) <= 4,
     )
     for city in cities:
@@ -203,8 +234,13 @@ def settle(
         if about != metric:
             changed["condition.metric"] = [metric, about]
             form["condition"] = {**form["condition"], "metric": about}
+        if said.test and (said.test, said.op) != (form["condition"].get("test"), form["condition"].get("op")):
+            changed["condition.test"] = [form["condition"].get("test"), said.test]
+            form["condition"] = {**form["condition"], "test": said.test, "op": said.op}
     elif len(measures) == 1:
         put("metric", measures[0])
+    if form.get("workflow") == "compare_branches" and said.most_moved:
+        put("workflow", "biggest_change_detail")
     if form.get("workflow") in ("kpi", "profit_drivers", "waste", "labour") and form.get("metric") in said.bare:
         put("workflow", TOPIC_OF[form["metric"]])  # the cost, its change and what is behind it, not one percentage
         put("metric", AMOUNT[form["metric"]])

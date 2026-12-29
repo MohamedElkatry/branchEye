@@ -387,3 +387,76 @@ def test_waste_as_a_topic_and_waste_as_a_share(message, tools):
     out = ask(message, form, lang="en" if message.isascii() else "ar")
     assert [n for n, _ in out["calls"]] == tools
     assert ("5.8%" in out["answer"]) == ("%" in message or "نسبة" in message)
+
+
+# ---------------------------------------------------------------- a change, not a level
+@pytest.mark.parametrize(
+    "message, test, op",
+    [
+        ("If sales at Olaya fell by more than 10%, show waste, otherwise labour", "fall", ">"),
+        ("If waste % at Olaya rose this month by more than 1.5 points, show supplier prices", "rise", ">"),
+        ("If profit dropped less than 5 percent show labour", "fall", "<"),
+        ("If labour % increased 2 points show overtime", "rise", ">"),
+        ("إذا انخفضت المبيعات في الملقا بأكثر من ١٠٪ اعرض الهدر وإلا اعرض العمالة", "fall", ">"),
+        ("لو هامش الربح نزل هالشهر أكثر من ٣ نقاط وريني العمالة", "fall", ">"),
+        ("إذا ارتفعت نسبة الهدر نقطتين اعرض أسعار الموردين", "rise", ">"),
+        # a level, or not said plainly: the model's reading stands
+        ("If labour % at Olaya is higher than 25%, show overtime", None, None),
+        ("If sales fell below 200,000 SAR, show waste", None, None),
+        ("If sales fell to less than 90% show waste", None, None),
+        ("If sales dropped by more than 10,000 SAR, show waste", None, None),
+        ("If waste is above 5%, show why sales fell by more than 10%", None, None),
+        ("If profit did not fall by more than 10%, show waste", None, None),
+        ("إذا نسبة العمالة أعلى من ٢٥٪ وريني الأوفر تايم", None, None),
+        ("إذا زادت نسبة العمالة عن ٢٥٪ وريني الأوفر تايم", None, None),
+        ("إذا ما زادت المبيعات أكثر من ١٠٪ وريني الهدر", None, None),
+        ("Why did sales fall by more than 10%?", None, None),
+    ],
+)
+def test_whether_a_condition_is_about_a_change(message, test, op):
+    said = read(message, CITIES)
+    assert (said.test, said.op) == (test, op)
+
+
+def test_a_condition_on_a_change_is_tested_on_the_change():
+    condition = {"metric": "net_sales", "test": "level", "op": "<", "value": 10, "then": "supplier_prices",
+                 "else": "waste"}  # fmt: skip
+    out = ask("If sales at Olaya fell by more than 10%, show supplier prices, otherwise waste",
+              {"workflow": "conditional", "branches": ["R1"], "condition": condition})  # fmt: skip
+    assert [n for n, _ in out["calls"]] == ["compare_periods", "get_waste_summary"]  # sales fell 1.1%
+    assert "does not hold" in out["answer"]
+
+
+@pytest.mark.parametrize(
+    "message, moved",
+    [
+        ("Which branch's sales fell the most?", True),
+        ("Where was the biggest profit drop this month?", True),
+        ("Which branch had the largest increase in waste cost?", True),
+        ("أي فرع ارتفع هدره أكثر شي؟", True),
+        ("وين أكبر انخفاض في الأرباح؟", True),
+        ("أي فرع كان ارتفاع تكلفة العمالة فيه الأكبر؟", True),
+        ("Which branch has the highest sales?", False),
+        ("Which branch has the lowest waste?", False),
+        ("Which branch has the most waste, and did its sales fall?", False),
+        ("Which branches fell more than 10%?", False),
+        ("أي فرع أعلى مبيعات؟", False),
+        ("أي فرع نزلت مبيعاته وعنده أكثر هدر؟", False),
+        ("أي فروع نزلت أكثر من ١٠٪؟", False),
+    ],
+)
+def test_whether_a_ranking_is_by_the_change(message, moved):
+    assert read(message, CITIES).most_moved is moved
+
+
+@pytest.mark.parametrize("detail", [{"detail": "waste"}, {}])
+def test_the_branch_that_moved_most_is_not_the_one_with_the_lowest_figure(detail):
+    out = ask("Which branch's profit fell the most in percent? Then show its waste",
+              {"workflow": "compare_branches", "metric": "operating_profit", **detail})  # fmt: skip
+    assert [n for n, _ in out["calls"]] == ["compare_periods", "get_waste_summary"]
+    assert out["calls"][1][1]["branch_id"] == "R3"
+
+
+def test_a_ranking_by_the_figure_stays_one():
+    out = ask("Which branch has the highest sales?", {"workflow": "compare_branches", "metric": "net_sales"})
+    assert [n for n, _ in out["calls"]] == ["get_branch_ranking"]

@@ -214,8 +214,12 @@ def test_the_condition_is_context_for_the_model_and_the_reasons_match_the_findin
      ("fall", ">", -10, "get_waste_summary")],  # a fall of 18%: over 10, not over 20, no rise; the sign is code's
 )  # fmt: skip
 def test_a_rise_or_fall_is_tested_as_the_user_says_it(test, op, value, runs):
-    row, _ = _row("cond_multi_tool_mixed", {
+    asked = (
+        f"If profit at Olaya {'fell' if test == 'fall' else 'rose'} by more than {abs(value)}%, why? Otherwise its KPIs"
+    )
+    llm = ScriptedJSON({
         "workflow": "conditional", "branches": ["R1"], "period": "this_month",
         "condition": {"metric": "operating_profit", "test": test, "op": op, "value": value,
                       "then": "profit_drivers", "else": "kpi"}})  # fmt: skip
+    row = run.run_case_b(llm, {**CASES["cond_multi_tool_mixed"], "message": asked})
     assert runs in [n for n, _ in row["calls"][1:]]
