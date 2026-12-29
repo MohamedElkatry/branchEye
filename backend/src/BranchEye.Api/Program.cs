@@ -3,6 +3,7 @@ using BranchEye.Api.Auth;
 using BranchEye.Api.Companies;
 using BranchEye.Api.Email;
 using BranchEye.Api.Jobs;
+using BranchEye.Api.Settings;
 using BranchEye.Api.Users;
 using BranchEye.Data;
 using Hangfire;
@@ -59,6 +60,8 @@ if (app.Environment.IsDevelopment())
 var api = app.MapBranchEyeApi();
 api.MapUserEndpoints();
 api.MapCompanyEndpoints();
+api.MapSettingsEndpoints();
+api.MapCompanyListEndpoints();
 
 app.ScheduleBranchEyeJobs();
 
