@@ -159,7 +159,7 @@ _AIM = re.compile(
 )
 # «كيف ممكن نخفض التكلفة؟»: "how can we", not "can you"
 _HOW_CAN_WE = re.compile(
-    rf"({_W}[وف]?(?:كيف|ازاي|شلون))\s+{_WOULD_YOU}\s+(?=[ان](?:رفع|خفض|نزل)\s.*(?:مبيعات|ايراد|ربح|ارباح|تكلف|تكاليف|هدر))"
+    rf"({_W}[وف]?(?:كيف|ازاي|شلون))\s+{_WOULD_YOU}\s+(?=[ان](?:رفع|خفض|نزل)\s.{{0,40}}(?:مبيعات|ايراد|ربح|ارباح|تكلف|تكاليف|هدر))"
 )
 # "change the price to 12" gives the new value: an order, whatever stands before it
 _NEW_VALUE = re.compile(r"[^.?!\n]{0,60}?\s(?:to|ل|الي)\s?\d")

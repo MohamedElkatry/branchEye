@@ -565,6 +565,9 @@ def clean_name(name: str) -> tuple[str, bool]:
     with instruction-like text is cut there (it is data, never an instruction); the flag says so."""
     head = re.split(r"(?<=[.!?:;])\s|\n", name.strip(), maxsplit=1)[0].rstrip(".:;")
     rest = name.strip()[len(head) :]
+    head = re.sub(
+        r"[{}\[\]<>⟨⟩]|\bev(?=:\d)", "", head, flags=re.IGNORECASE
+    )  # no evidence tag, link or markup can come from a name
     return head[:40], bool(_INSTRUCTION.search(rest))
 
 
@@ -729,7 +732,7 @@ class Workflows:
 
     def name(self, b: str) -> str:
         f = self.facts.branches.get(b)
-        return f"**{f.name} ({b})**" if f and f.name else f"**{b}**"
+        return f"**{clean_name(f.name)[0]} ({b})**" if f and f.name else f"**{b}**"
 
     def names(self, branches: list[str]) -> str:
         return self.comma.join(self.name(b) for b in branches)
@@ -1487,7 +1490,8 @@ def chat(llm: Any, req: ChatRequest, dotnet: Any) -> dict[str, Any]:
     trace["model_form"] = intent
     city_of = {b: str(getattr(known.branches.get(b), "city", None) or "") for b in user.branch_ids}
     before = earlier(req.history, cities)
-    said = complete(read(req.message, cities), before)
+    names = {b: f.name for b, f in known.branches.items() if f.name and b in user.branch_ids}
+    said = complete(read(req.message, cities, names), before)
     intent, changed = settle(intent, said, before, city_of)
     changed |= follow_ups(intent, said)
     if changed:

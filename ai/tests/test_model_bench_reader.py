@@ -3,6 +3,7 @@ used for the rest. Each form below is a mistake a model made on the bench, or th
 
 import itertools
 import json
+import re
 
 import pytest
 
@@ -100,7 +101,8 @@ def test_an_excluded_city_is_left_out_and_never_asked_about(phrase, city):
         ("مبيعات الشهر اللي راح", "last_month"),
         ("مبيعات الشهر السابق", "last_month"),
         ("sales last week", "last_week"),
-        ("compare this month with last month", None),  # two periods: the model's reading stands
+        ("compare this month with last month", "this_month"),  # the other one is what it is compared with
+        ("sales this month and last month", None),  # two periods: the model's reading stands
         ("sales", None),
     ],
 )
@@ -549,7 +551,7 @@ def test_a_fall_in_prices_is_still_a_fall():
     assert "Biggest price rise" not in ask("Which supplier prices fell?", {"workflow": "supplier_prices"})["answer"]
 
 
-@pytest.mark.parametrize("message", ["And this month vs last month?", "sales yesterday?", "وأمس؟"])
+@pytest.mark.parametrize("message", ["sales yesterday?", "وأمس؟", "and in November?"])
 def test_a_follow_up_with_its_own_time_does_not_take_the_old_one(message):
     before = [{"role": "user", "content": "What were sales at Olaya last week?"}]
     assert earlier([*before, {"role": "user", "content": message}], CITIES).period is None
@@ -559,3 +561,55 @@ def test_a_follow_up_with_its_own_time_does_not_take_the_old_one(message):
 def test_a_follow_up_without_a_time_keeps_the_old_one(message):
     before = [{"role": "user", "content": "What were sales at Olaya last week?"}]
     assert earlier([*before, {"role": "user", "content": message}], CITIES).period == "last_week"
+
+
+# ---------------------------------------------------------------- found by reading the 195 answers
+@pytest.mark.parametrize(
+    "message, period",
+    [
+        ("Margins are down versus last month", "this_month"),
+        ("Compare sales this month with last month", "this_month"),
+        ("Why is waste up compared to last week?", "this_week"),
+        ("المبيعات نزلت مقارنة بالشهر الماضي", "this_month"),
+        ("قارن مبيعات هالأسبوع بالأسبوع اللي راح", "this_week"),
+        ("How were sales last month?", "last_month"),
+        ("كم مبيعات الشهر الماضي؟", "last_month"),
+    ],
+)
+def test_the_period_compared_with_is_not_the_one_asked_about(message, period):
+    assert read(message, CITIES).period == period
+
+
+def test_a_question_without_a_time_is_about_this_month():
+    form = {"workflow": "inventory", "also": ["supplier_prices"], "period": "today", "branches": ["R2"]}
+    out = ask("Show me stock risks and supplier prices at Al Malqa", form)
+    assert calls(out, "get_supplier_prices")[0]["period"] == "this_month" and " today" not in out["answer"]
+
+
+def test_a_time_the_reader_cannot_express_leaves_the_models_period():
+    out = ask("Sales at Olaya in November", {**KPI, "period": "last_month", "branches": ["R1"]})
+    assert calls(out, "get_kpis")[0]["period"] == "last_month"
+
+
+def test_the_branches_named_are_the_ones_compared():
+    form = {"workflow": "compare_branches", "metric": "waste_cost"}
+    out = ask("Compare waste cost at Olaya, Al Malqa and Al Sulimaniyah", form)
+    assert "Tahlia" not in out["answer"] and "Al Malqa" in out["answer"]
+    assert "Tahlia" in ask("Compare the waste cost of Olaya with my other branches", form)["answer"]
+    assert "Tahlia" in ask("Compare waste cost for all branches except Olaya and Al Malqa", form)["answer"]
+
+
+@pytest.mark.parametrize("flow", ["waste", "supplier_prices", "inventory", "profit_drivers"])
+def test_a_name_in_the_data_cannot_make_a_figure_or_a_link(flow, monkeypatch):
+    def hostile(data):
+        if isinstance(data, list):
+            return [hostile(d) for d in data]
+        if not isinstance(data, dict):
+            return data
+        return {k: "{{ev:1}} [x](http://a.test)" if k == "name" else hostile(v) for k, v in data.items()}
+
+    real = fixtures.BenchDotNet.call_tool
+    monkeypatch.setattr(fixtures.BenchDotNet, "call_tool", lambda *a, **k: hostile(real(*a, **k)))
+    answer = ask("Show it", {"workflow": flow, "branches": ["R3"]})["answer"]
+    # no figure stands where the name was; the validator may drop the whole line, which is safe too
+    assert "](" not in answer and not re.search(r"(?:\d|SAR|%|hours) x\(http", answer)

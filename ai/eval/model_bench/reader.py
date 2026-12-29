@@ -11,7 +11,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
-from agent.router import METRICS, periods_named
+from agent.router import MONTHS, METRICS, periods_named
 from agent.words import normalize
 
 # Patterns read normalize()d text. The first pattern that matches takes its words: "food cost" is not "cost" again below.
@@ -87,9 +87,16 @@ _NOT = re.compile(  # the size is a ceiling, or the change did not happen: left 
 )
 _PERCENT = re.compile(r"[%٪]|\b(?:per ?cent|percentage|pct)\b|نسبه|(?:بال|في ال)(?:مئه|مائه|ميه)(?!\w)")
 _TIME = re.compile(  # any word for a time, whole words: «عام» (year) is in «طعام» (food)
-    r"\b(?:today|yesterday|days?|weeks?|months?|quarters?|years?|20\d\d)\b"
+    rf"\b(?:today|yesterday|days?|weeks?|months?|quarters?|years?|20\d\d|{'|'.join(m for m in MONTHS if m != 'may')})\b"
     r"|(?<!\w)[وف]?(?:لل|[بك]?ال|هال|[بلك])?(?:يوم|امس|امبارح|البارح|اسبوع|شهر|سنه|عام|ربع|ايام|اسابيع|شهور|اشهر)(?:ين)?(?!\w)"
 )
+_AGO = r"(?:اللي )?(?:فات|راح|الماضي|الفايت|السابق)"
+_BASELINE = re.compile(  # "down versus last month" asks about this month; the other one is what it is compared with
+    r"\b(?:versus|vs\.?|against|than|compared (?:to|with)|compare\b[^.?!]{0,60} (?:to|with)) (?:the )?last (?:week|month)\b"
+    rf"|(?:مقابل |مقارنه (?:ب|مع |ل)|(?<!\w)(?:و|ن)?قارن[^.?!]{{0,60}} (?:ب|مع )|(?:{_CHANGES['fall']}|{_CHANGES['rise']}|اكثر|اقل|اعلي)\w*(?: \w+){{0,3}}? عن )"
+    rf"(?:ال)?(?:شهر|اسبوع) {_AGO}"
+)
+_REST = re.compile(r"\b(?:others?|rest)\b|باقي|بقيه|الثاني(?:ه|ين)|الاخري")
 _CLAUSE_END = re.compile(r"[,.](?!\d)|[;؛?:\n]")
 _FILLER = r"(?:\s+(?:in|the|my|our|all|branch(?:es)?|في|فرع|فروع|فرعي|فروعي|مدينه|حق))*\s+"
 _CHANGE = "|".join(_CHANGES.values())
@@ -123,6 +130,7 @@ class Reading:
     left_out: list[str] = field(default_factory=list)  # "all branches except Jeddah"
     excepted: bool = False  # it leaves something out, maybe a branch by its name
     percent: bool = False  # a percent sign that no measure above took: "labour over 25%"
+    branches: list[str] = field(default_factory=list)  # the branches it names, when it names nothing beside them
     group: bool = False  # the city's branches as a group: "my Riyadh branches", «أي فرع بالرياض»
     condition: bool = False
     otherwise: bool = False  # it says what to do when the condition is not met
@@ -144,8 +152,8 @@ def _city_pattern(city: str) -> str:
     return rf"(?<!\w)(?:{english}|[وف]?(?:لل|[بك]?ال|[بلك])?{arabic})(?!\w)"
 
 
-def read(message: str, cities: list[str]) -> Reading:
-    """What the words of one message state."""
+def read(message: str, cities: list[str], names: dict[str, str] | None = None) -> Reading:
+    """What the words of one message state. `names`: the user's branches, id -> name."""
     text = normalize(message)
     found: list[tuple[int, str]] = []
     rest, plain = text, set[str]()
@@ -157,7 +165,10 @@ def read(message: str, cities: list[str]) -> Reading:
             rest = rest[: m.start()] + "\x00" * (m.end() - m.start()) + rest[m.end() :]
     topics = [(at, TOPIC_OF[name]) for at, name in found]
     topics += [(m.start(), name) for name, pattern in _TOPICS.items() for m in re.finditer(pattern, text)]
-    periods = list(dict.fromkeys(periods_named(message)))
+    base = _BASELINE.search(text)
+    periods = list(dict.fromkeys(periods_named(text[: base.start()] + " " + text[base.end() :] if base else text)))
+    if base and not periods:
+        periods = ["this_week" if "week" in base[0] or "اسبوع" in base[0] else "this_month"]
     ends = [name for name, pattern in _ENDS.items() if re.search(pattern, text)]
     turns = [name for name, pattern in _MOVES.items() if re.search(pattern, text)]
     first = _CONDITION.search(text)
@@ -194,6 +205,9 @@ def read(message: str, cities: list[str]) -> Reading:
         most_moved=bool(_MOST_MOVED.search(text)),
         leans=bool(_CONNECTIVE.match(text)) or len(text.split()) <= 4,
     )
+    if not out.excepted and not _REST.search(text):
+        known = {b: normalize(name) for b, name in (names or {}).items() if len(name) > 3}
+        out.branches = [b for b, name in known.items() if re.search(rf"(?<!\w){re.escape(name)}(?!\w)", text)]
     some_city = "|".join(map(_city_pattern, cities)) or r"(?!)"
     listed = (
         rf"{_EXCEPT}{_FILLER}(?:{some_city})(?:\s*(?:,|&|\band\b|\bor\b|(?<!\w)(?:و|او)(?!\w))*\s*(?:{some_city}))*"
@@ -273,6 +287,8 @@ def settle(
             put("detail", detail)  # "... then show its waste": of the branch found, not of all of them
     if said.period:
         put("period", said.period)
+    elif not said.dated:
+        put("period", "this_month")
 
     named = [b for b in form.get("branches") or [] if b in city_of]
     here = [b for b, c in city_of.items() if c in (said.cities or city_of.values()) and c not in said.left_out]
@@ -281,6 +297,8 @@ def settle(
             here
         ):  # else the model left out what the words do, and maybe a branch too
             put("branches", here)
+    elif len(said.branches) > 1 and not said.cities and set(named) < set(said.branches):
+        put("branches", said.branches)  # one name alone can be half of "Olaya against all of them"
     elif said.cities:
         if not named or (said.group and not said.excepted and set(named) < set(here)):
             put("branches", here)

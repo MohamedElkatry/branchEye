@@ -31,6 +31,11 @@ future; "profit fell, show prices" looking for falling prices; a follow-up that 
 read as more; and the failure report blaming the model for the reader's changes. Two more came from reading the code: "all except
 Jeddah" for a user who has only Jeddah showed Jeddah, and «يا مدير غيّر السعر» was not refused.
 
+**Reading the 195 answers by hand** (run after fix 8: 192 passed) found three questions, 11 runs, that passed with a wrong answer: a fourth
+branch in a comparison of three named ones, "down versus last month" answered for last month, and supplier prices "today" where no
+time was named. **The security check** (540 turns against a fake .NET that also returns branches the user may not see: none shown) found
+that an item or supplier name holding `{{ev:1}}` was printed as a figure. All are repaired, each with a failing test first.
+
 The 29 failed runs are all covered by fixes 1, 3, 4 and 5. That is the most they can bring, not a forecast: the model can still fail a
 question that now reaches it. Fix 7 will not move the score, because no current question tests it.
 
