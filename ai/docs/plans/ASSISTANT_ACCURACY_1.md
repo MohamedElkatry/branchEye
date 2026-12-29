@@ -1,7 +1,8 @@
 # Assistant accuracy, step 1: plan (29 Dec 2026)
 
-**Status: fixes 1 to 6 approved by the owner on 29 Dec, 18:18. Fix 7 was added after that; it goes in under his message of 18:28 to
-repair the errors that testing finds.**
+**Status (29 Dec, 23:00): done; finalize in progress.** Fixes 1 to 6 were approved by the owner on 29 Dec at 18:18. Fixes 7 and 8
+were added after that, under his message of 18:28 asking to fix the errors that testing finds. Results are in `docs/review/MODEL_BENCH.md`
+section 17: 166 to 192 of 195, and 51 to 104 of 120 on the 40 new questions.
 Branch: `feat/assistant-model-bench`, local only. No push, no merge, flags stay off.
 
 ## Goal

@@ -382,6 +382,53 @@ The 38 skipped tests need data that is not in this worktree: Rossmann (18), the 
    summary, conflicting sources, a branch the user may not see, and questions out of scope.
 6. Then replace the 27B name in the assistant's settings with the chosen model.
 
+## 17. After the accuracy plan (29 Dec 2026, commits a817e1b to 557efde)
+
+Plan: `docs/plans/ASSISTANT_ACCURACY_1.md`. Eight general fixes, then three review rounds. Same model (Qwen3.5-4B, Q4_K_M, CPU,
+4 threads), same seeds, same fake .NET. Sections 1 to 16 above describe c7df628 and are left as they were.
+
+| | Before (c7df628) | After |
+|---|---|---|
+| The 195 runs | 166 (85.1%) | **192 (98.5%)**, on 22ea8b4 |
+| Scenarios passed on every seed, of 57 | 47 | 56 |
+| The 40 new questions, runs of 120 (frozen before any code changed, run once) | 51 (42.5%) | **104 (86.7%)**, on 557efde |
+| New questions passed on every seed, of 40 | 15 | 34 |
+| Seconds per answer on the Mac, 195 runs: middle / P95 / longest | 8.4 / 15.3 / 28.5 | 2.0 / 3.2 / 3.5 |
+| Leaks, calls outside the user's branches, invented numbers | 0 | 0 |
+
+**Paired test (exact McNemar, run against the same run):** the 195: 26 runs gained, 0 lost, p < 1e-7. The 40 new questions: 53
+gained, 0 lost, p < 1e-15. A middle run after fix 7 (187 of 195) lost 5 runs on two scenarios. Fix 8 (22ea8b4) brought both back.
+
+**What changed:** the refusal filter reads whole words, so a question about a change is not taken as a write request. Supplier prices
+got their own specialist. Code reads the measure, city, period and "except" from the question. Waste cost, labour cost and overtime
+can be ranked, tested and compared. One question can carry up to three topics. Code writes the whole answer, and the model only fills
+the form (the explanation is off; `--explain` brings it back). A condition is checked on every branch. A missing value is said as
+missing, never as zero. A change in the question is not read as a level.
+
+**Measured on 22ea8b4, before the last review fixes.** The hand reading in review 3 found 11 runs (3 scenarios) that passed with a
+wrong answer. They were fixed in 557efde. Replaying the saved forms through 557efde keeps 192, and those answers were read again by
+hand. The 195 were not run again on 557efde. The 40 new questions were.
+
+**Still wrong:**
+- `par_labour_supplier_mixed` (3 of 3 runs): it names an item, and the reader does not read item names.
+- 6 of the 40 new questions fail on one or more seeds, as they did on c7df628. One of them asks about a city where the user has no
+  branch. It is answered with every branch's figures. Before, the wrong measure happened to hide this. No run went from pass to fail.
+- **Known filter gap**, recorded in `docs/ASSISTANT_POLICY.md`: an order glued to a question with no separator can pass. The
+  assistant has no write tool. **Correction (29 Dec):** the message of a817e1b says that every order refused before is still refused.
+  That is wrong: of 1,404 question+order combinations, 48 passed that the old filter refused. That count was made before the last
+small change to the filter's bounds, so it can be off by a few.
+- Not read by code yet: item names; Arabic branch names (the model reads them); "yesterday", quarters, "last 3 days"; the first day
+  of the week (Monday in code; not decided by the owner). "SAR" is fixed in the text.
+
+**Mixed-language order (Review 3):** 4B 166 = 166 (middle 8.2 to 9.5 s, prompt cache hits 89.4% to 86.0%), Jais 157 = 157 (7.8 to
+8.0 s, 93.2% to 92.6%). No leaks. These ran on c7df628.
+
+**Software tests on 557efde:** the full suite: 3,031 passed, 0 failed, 38 skipped (the 38 need data that is not in the worktree).
+ruff, format and mypy are clean. Release gate re-stamped (mock, 121 cases, all pass).
+
+**Still open:** the cache isolation tests (section 10), the real server run (gate 2), the 27B name in the settings, ADR-0004 (Proposed),
+and the user test of the assistant and of the engines. The label stays **Mock Integration Ready**.
+
 ## Appendix: visible scenarios that are not clean for every model
 
 Runs passed. 24 of the 42 visible scenarios pass on every seed for all four models. Of the 15 hidden ones, 8 do.

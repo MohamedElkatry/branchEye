@@ -2,6 +2,26 @@
 
 Changes to `.NET`-facing contracts are recorded separately in `docs/dotnet/CONTRACTS_CHANGELOG.md`.
 
+## Assistant accuracy 1, unreleased (branch `feat/assistant-model-bench`, from c7df628; local commits, not pushed)
+
+Plan `docs/plans/ASSISTANT_ACCURACY_1.md`; results `docs/review/MODEL_BENCH.md` section 17; ADR-0004 (Proposed). Eight
+general fixes to the Hybrid bench planner and the refusal filter, then three review rounds (a817e1b .. 557efde). On the fake
+.NET with Qwen3.5-4B: 166 to 192 of 195 runs, and 51 to 104 of 120 on 40 new questions frozen before any code changed. No
+run lost in either set. No flag, contract, KPI definition or setting changed. The label stays Mock Integration Ready.
+- **Refusal filter (`agent/policy.py`):** whole words, and a question about a change is not taken as a write request. An
+  order behind a question is refused. Correction and the gap that is still open: `docs/ASSISTANT_POLICY.md`. Release-gate
+  stamp renewed.
+- **Router (`agent/router.py`):** supplier prices have a specialist. More Arabic words for profit, "last" and "this"
+  (month, week) are read, and `periods_named` lists the periods a message names.
+- **Bench planner (`eval/model_bench/hybrid.py`, `reader.py`, `run.py`, `rca.py`):** code reads the measure, city, period, "except" and
+  condition from the question. Waste cost, labour cost and overtime can be ranked and compared. Up to three topics per
+  question. Code writes the whole answer, and the model explanation is off (`--explain`). A condition is checked per
+  branch. A missing value is said as missing, never as zero. An item or branch name cannot print as a figure or a link.
+- **Basis line (`agent/verify.py`):** shows the period as the user reads it ("this month", «هذا الشهر»), not the tool's
+  code word.
+- Tests: `tests/test_model_bench_*.py`, `tests/test_policy_words.py`, `tests/test_basis_and_labels.py`. Full suite on
+  557efde: 3,031 passed, 0 failed, 38 skipped.
+
 ## Branch `fix/pre-launch-3` (26 Dec 2026, from `fix/pre-launch-2` de91b2a; local commits, not pushed)
 
 The owner's review of de91b2a: three items, one commit each. Report `docs/review/PRE_LAUNCH_3_REPORT.md`. Tests:
