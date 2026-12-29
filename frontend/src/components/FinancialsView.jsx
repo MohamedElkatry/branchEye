@@ -1,10 +1,10 @@
-import { directory } from "./BranchesView";
+import { useBranches } from "../branches";
 import { Button, Card, Filter, Legend, LineChart, Progress, Table, branchFull, downloadCsv, td as tdBase, tr, useToast } from "./kit";
 
 const td = `${tdBase} whitespace-nowrap`;
 
 // Mock P&L figures (SAR) until the Odoo ledger feed is connected.
-const branchPnl = [
+const mockPnl = [
   { name: "Riyadh 01", net: 1340200, cogs: 402060, waste: 16420, opex: 652000 },
   { name: "Jeddah 01", net: 1120400, cogs: 347320, waste: 13180, opex: 554100 },
   { name: "Riyadh 02", net: 894100, cogs: 277170, waste: 11050, opex: 448600 },
@@ -41,17 +41,19 @@ const priceChanges = [
 const sar = (value) => `SAR ${Math.round(value).toLocaleString("en-US")}`;
 const neg = (value) => `−SAR ${Math.round(value).toLocaleString("en-US")}`;
 const profitOf = (row) => row.net - row.cogs - row.waste - row.opex;
-const pct = (value, of) => `${((value / of) * 100).toFixed(1)}%`;
+const pct = (value, of, digits = 1) => `${(of ? (value / of) * 100 : 0).toFixed(digits)}%`;
 
 function sum(rows) {
   return rows.reduce((acc, row) => ({ net: acc.net + row.net, cogs: acc.cogs + row.cogs, waste: acc.waste + row.waste, opex: acc.opex + row.opex }), { net: 0, cogs: 0, waste: 0, opex: 0 });
 }
 
 export default function FinancialsView({ period, periods, branch, setPeriod, setBranch, openMenu, setOpenMenu, menusRef }) {
+  const { names, figures } = useBranches();
   const [toast, showToast] = useToast();
-  const branchOptions = ["All branches", ...directory.map((item) => item.name)];
+  const branchOptions = ["All branches", ...names];
+  const branchPnl = figures(mockPnl);
   const scope = branch === "All branches" ? branchPnl : branchPnl.filter((row) => row.name === branch);
-  const total = sum(scope.length ? scope : branchPnl);
+  const total = sum(scope);
   const gross = total.net * GROSS_RATIO;
   const profit = profitOf(total);
 
@@ -60,7 +62,7 @@ export default function FinancialsView({ period, periods, branch, setPeriod, set
     { label: "Discounts & Returns", value: -(gross - total.net), color: "#BF7200" },
     { label: "Net Sales", value: total.net, color: "#173046" },
     { label: `Recipe COGS (${pct(total.cogs, total.net)})`, value: -total.cogs, color: "#4280A7" },
-    { label: `Waste (${((total.waste / total.net) * 100).toFixed(2)}%)`, value: -total.waste, color: "#B00020" },
+    { label: `Waste (${pct(total.waste, total.net, 2)})`, value: -total.waste, color: "#B00020" },
     { label: "Operating Expenses", value: -total.opex, color: "#4280A7" },
     { label: "Est. Operating Profit", value: profit, color: "#359839" },
   ];
@@ -92,7 +94,7 @@ export default function FinancialsView({ period, periods, branch, setPeriod, set
             {steps.map((step) => (
               <li key={step.label} className="grid grid-cols-[150px_1fr_120px] items-center gap-3 text-[12px] leading-[1.5]">
                 <span className="truncate text-ink">{step.label}</span>
-                <Progress value={(Math.abs(step.value) / gross) * 100} color={step.color} className="h-2.5 w-full" />
+                <Progress value={gross ? (Math.abs(step.value) / gross) * 100 : 0} color={step.color} className="h-2.5 w-full" />
                 <span className={`text-right font-medium ${step.value < 0 ? "text-danger" : step.color === "#359839" ? "text-success" : "text-ink"}`}>{step.value < 0 ? neg(-step.value) : sar(step.value)}</span>
               </li>
             ))}

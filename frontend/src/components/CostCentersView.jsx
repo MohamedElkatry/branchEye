@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { directory } from "./BranchesView";
+import { useBranches } from "../branches";
+import { targetNote, useTargets } from "../targets";
 import { Bars, Button, Card, Drawer, Filter, KpiCard, LineChart, Pill, Table, downloadCsv, td as tdBase, tr, useToast } from "./kit";
 
 const td = `${tdBase} whitespace-nowrap`;
@@ -39,12 +40,12 @@ const byBranch = [
 const monthly = [2.62, 2.7, 2.68, 2.75, 2.72, 2.84];
 const sar = (value) => `SAR ${Math.round(value).toLocaleString("en-US")}`;
 const signed = (value) => (value > 0 ? `+${value.toLocaleString("en-US")}` : value < 0 ? `−${Math.abs(value).toLocaleString("en-US")}` : "0");
-const branchOptions = ["All branches", ...directory.map((item) => item.name)];
 const centerOptions = ["All Cost Centers", ...centers.map((item) => item.name)];
 
 function EntriesDrawer({ center, onClose }) {
+  const { records } = useBranches();
   const gap = center.actual - center.budget;
-  const list = entries[center.name] ?? [{ id: "JE-9010", date: "01/12", branch: "All", text: `${center.name} monthly accrual`, amount: center.actual }];
+  const list = records(entries[center.name] ?? [{ id: "JE-9010", date: "01/12", branch: "All", text: `${center.name} monthly accrual`, amount: center.actual }]);
   return (
     <Drawer
       title={`${center.name} — ERP Journal Entries`}
@@ -87,6 +88,9 @@ function EntriesDrawer({ center, onClose }) {
 }
 
 export default function CostCentersView({ period, periods, branch, setPeriod, setBranch, openMenu, setOpenMenu, menusRef }) {
+  const { names, figures } = useBranches();
+  const targets = useTargets();
+  const branchOptions = ["All branches", ...names];
   const [center, setCenter] = useState("All Cost Centers");
   const [selected, setSelected] = useState(null);
   const [toast, showToast] = useToast();
@@ -113,7 +117,7 @@ export default function CostCentersView({ period, periods, branch, setPeriod, se
         <KpiCard label="Total Expenses" prefix="SAR" value="2,841,600" icon="file-dollar" note="▼ 2.6% vs budget" tone="up" />
         <KpiCard label="vs Budget" value="97.4%" icon="checkmark-circle-01" note="SAR 75K under budget" tone="up" />
         <KpiCard label="Top Cost Center" value="Raw Materials" icon="layers-01" note="41% of expenses" />
-        <KpiCard label="Expenses % of Sales" value="71.8%" icon="chart-analysis" note="Target: 73.0% · on track" tone="up" />
+        <KpiCard label="Expenses % of Sales" value="71.8%" icon="chart-analysis" {...targetNote(71.8, targets.expensesPercent)} />
       </section>
 
       <section className="grid grid-cols-1 gap-6 xl:grid-cols-[767fr_383fr]">
@@ -139,7 +143,7 @@ export default function CostCentersView({ period, periods, branch, setPeriod, se
         {/* Figma groups this column in one white block with square corners. */}
         <div className="flex flex-col gap-6 bg-white">
           <Card flat title="By Branch (Actual vs Budget)">
-            <Bars data={byBranch} names={["Actual", "Budget"]} colors={["#173046", "#4280A7"]} height={138} highlight={branch === "All branches" ? undefined : (item) => item.label === branch} />
+            <Bars data={figures(byBranch, "label")} names={["Actual", "Budget"]} colors={["#173046", "#4280A7"]} height={138} highlight={branch === "All branches" ? undefined : (item) => item.label === branch} />
           </Card>
           <Card flat title="Monthly Trend">
             <LineChart lines={[{ values: monthly, color: "#173046" }]} labels={["Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]} height={140} grid={[0.25, 0.64]} format={(value) => `SAR ${value.toFixed(1)}M`} />

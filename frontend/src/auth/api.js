@@ -1,4 +1,4 @@
-// The .NET API (backend/README.md, "Sign-in", "Users" and "Company profile").
+// The .NET API (backend/README.md, "Sign-in", "Users", "Company profile", "Settings" and "Branches and products").
 
 export class ApiError extends Error {
   constructor(status, code, message, details) {
@@ -52,3 +52,23 @@ export const reactivateUser = (id) => request("POST", `users/${id}/reactivate`);
 // Admin only (the company.manage permission).
 export const getCompany = () => request("GET", "company");
 export const updateCompany = (company) => request("PUT", "company", company);
+
+// Everyone gets the branches they can see; changing them needs the company.manage permission. An update replaces every field.
+export const getBranches = () => request("GET", "branches");
+export const createBranch = (branch) => request("POST", "branches", branch);
+export const updateBranch = (id, branch) => request("PUT", `branches/${id}`, branch);
+
+// Everyone can read these; changing them needs the company.manage permission. An update replaces every target and limit.
+export const getSettings = () => request("GET", "settings");
+export const updateSettings = (settings) => request("PUT", "settings", settings);
+
+// The lists a company keeps: "cost-centers", "waste-reasons", "sales-channels", "payment-methods" and "product-categories".
+// Everyone can read them; changing them needs the company.manage permission.
+export const getList = (list) => request("GET", list);
+export const createListItem = (list, name) => request("POST", list, { name });
+export const updateListItem = (list, id, item) => request("PUT", `${list}/${id}`, item);
+
+// Everyone can read the products; changing them needs the company.manage permission. An update replaces every field.
+export const getProducts = () => request("GET", "products");
+export const createProduct = (product) => request("POST", "products", product);
+export const updateProduct = (id, product) => request("PUT", `products/${id}`, product);

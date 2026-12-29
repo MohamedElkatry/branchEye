@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { branches } from "../dashboardData";
+import { useBranches } from "../branches";
 import { Button, Card, Filter, KpiCard, Pill, branchFull, downloadCsv, money, useToast } from "./kit";
 
 // Mock AI insights until the insights service exists.
@@ -51,12 +51,13 @@ const sources = [
   ["ERP Cost Ledger", "Synced 12m ago", "text-muted"],
   ["Shift & Prep Logs", "Live", "text-success"],
 ];
-const branchOptions = ["All branches", ...branches.map((item) => item.name)];
 
 export default function InsightsView({ period, periods, branch, setPeriod, setBranch, openMenu, setOpenMenu, menusRef, onAskAi }) {
+  const { names, records } = useBranches();
+  const branchOptions = ["All branches", ...names];
   const [tab, setTab] = useState("All");
   const [sort, setSort] = useState("Sort: Latest");
-  const [insights, setInsights] = useState(initialInsights);
+  const [insights, setInsights] = useState(() => records(initialInsights));
   const [applied, setApplied] = useState(18);
   const [toast, showToast] = useToast();
 

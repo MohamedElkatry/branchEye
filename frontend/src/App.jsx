@@ -3,6 +3,7 @@ import { ColumnSizer, ResizableTh, columnTableWidth, useResizableColumns } from 
 import Icon from "./components/Icon";
 import AlertsView from "./components/AlertsView";
 import BudgetsView from "./components/BudgetsView";
+import BranchesLiveView from "./components/BranchesLiveView";
 import BranchesView from "./components/BranchesView";
 import CompanyView from "./components/CompanyView";
 import PeakHoursView from "./components/PeakHoursView";
@@ -20,20 +21,23 @@ import ForecastView from "./components/ForecastView";
 import FinancialsView from "./components/FinancialsView";
 import Menu from "./components/Menu";
 import PerformanceView from "./components/PerformanceView";
+import ProductsView from "./components/ProductsView";
 import ReportsView from "./components/ReportsView";
 import SalesView from "./components/SalesView";
 import SettingsView from "./components/SettingsView";
 import UsersView from "./components/UsersView";
-import { Icon as KitIcon } from "./components/kit";
+import { Icon as KitIcon, downloadCsv } from "./components/kit";
 import { navIcons } from "./auth/navIcons";
 import { pages, sections } from "./auth/pages";
+import { useBranches } from "./branches";
 import {
-  alerts,
-  branches,
+  alerts as mockAlerts,
+  branches as mockBranches,
   formatNumber,
   formatSigned,
   kpis,
   periods,
+  withShares,
 } from "./dashboardData";
 
 // Open alerts shown in the bell popover (mock until the alerts API exists).
@@ -129,7 +133,11 @@ export default function App({ user, onUserChange, onLogout }) {
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const [selectedNav, setActiveNav] = useState("overview");
   const [period, setPeriod] = useState(periods[0]);
-  const [branch, setBranch] = useState("All branches");
+  const { names, figures, records } = useBranches();
+  const branches = useMemo(() => withShares(figures(mockBranches)), [figures]);
+  const [chosenBranch, setBranch] = useState("All branches");
+  // A branch that was renamed since it was chosen isn't in the list any more.
+  const branch = names.includes(chosenBranch) ? chosenBranch : "All branches";
   const [search, setSearch] = useState("");
   const [alertTab, setAlertTab] = useState("All");
   const [openMenu, setOpenMenu] = useState(null);
@@ -137,7 +145,8 @@ export default function App({ user, onUserChange, onLogout }) {
   const [collapsedPreference, setSidebarCollapsed] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [notesOpen, setNotesOpen] = useState(false);
-  const [bellAlerts, setBellAlerts] = useState(openAlerts);
+  const [alertsRead, setAlertsRead] = useState(false);
+  const bellAlerts = alertsRead ? [] : records(openAlerts);
   const menusRef = useRef(null);
   const notesRef = useRef(null);
   const summaryColumns = useResizableColumns(5);
@@ -169,6 +178,7 @@ export default function App({ user, onUserChange, onLogout }) {
   // Like the Figma sidebar: every page, grouped in its three sections.
   const activeNav = selectedNav;
   const current = pages.find((item) => item.id === activeNav);
+  const canManage = Boolean(user.permissions?.includes("company.manage"));
   const visiblePages = pages.filter((item) => !item.permission || user.permissions?.includes(item.permission));
   const visibleSections = sections.filter((section) => visiblePages.some((item) => item.section === section));
 
@@ -183,17 +193,29 @@ export default function App({ user, onUserChange, onLogout }) {
       const matchesSearch = !query || item.name.toLowerCase().includes(query);
       return matchesBranch && matchesSearch;
     });
-  }, [branch, search]);
+  }, [branches, branch, search]);
 
   const visibleAlerts = useMemo(() => {
-    return alerts.filter((item) => {
+    return records(mockAlerts).filter((item) => {
       const matchesTab = alertTab === "All" || item.tab === alertTab;
       const matchesBranch = branch === "All branches" || item.branch === null || item.branch === branch;
       return matchesTab && matchesBranch;
     });
-  }, [alertTab, branch]);
+  }, [records, alertTab, branch]);
 
   const selectedBranch = branches.find((item) => item.name === branch);
+  const total = (field) => branches.reduce((sum, item) => sum + item[field], 0);
+  const target = branches.reduce((sum, item) => sum + item.sales / (item.budget / 100), 0);
+  const achieved = target ? Math.round((total("sales") / target) * 100) : 0;
+  // Adds up the branches in the table, so the cards match it. The changes since last year stay mock.
+  const networkValues = {
+    "Total Sales": `SAR ${formatNumber(total("sales"))}`,
+    "Total Orders": formatNumber(total("orders")),
+    "Operating Contribution": `${total("contribution") < 0 ? "-" : ""}SAR ${formatNumber(total("contribution"))}`,
+    "Operating Margin %": `${total("sales") ? ((total("contribution") / total("sales")) * 100).toFixed(1) : "0.0"}%`,
+    "Budget Achievement %": `${achieved}%`,
+  };
+  const networkDeltas = target ? { "Budget Achievement %": { delta: `${formatSigned(achieved - 100)}% vs target`, positive: achieved >= 100 } } : {};
   const cards = selectedBranch
     ? [
         {
@@ -227,25 +249,23 @@ export default function App({ user, onUserChange, onLogout }) {
           positive: selectedBranch.budget >= 100,
         },
       ]
-    : kpis;
+    : __DEMO_WITHOUT_API__
+      ? kpis
+      : kpis.map((card) => ({ ...card, value: networkValues[card.label], ...networkDeltas[card.label] }));
 
-  const revenue = selectedBranch
-    ? selectedBranch.sales
-    : branches.reduce((sum, item) => sum + item.sales, 0);
+  const revenue = selectedBranch ? selectedBranch.sales : total("sales");
 
   const pageTitle = settingsOpen ? "Settings" : current ? current.title ?? current.label : "BranchEye";
 
+  function openPerformance(name) {
+    setBranch(name);
+    setActiveNav("performance");
+  }
+
   function downloadOverview() {
-    const metricLines = cards.map((card) => `${card.label},"${card.value}"`);
     const header = ["Branch", "Sales", "Orders", "Budget %", "Contribution", "Margin", "Status"];
-    const branchLines = visibleBranches.map((item) => [item.name, item.sales, item.orders, item.budget, item.contribution, item.margin, item.status].join(","));
-    const blob = new Blob([["Metric,Value", ...metricLines, "", header.join(","), ...branchLines].join("\n")], { type: "text/csv;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "overview-report.csv";
-    link.click();
-    URL.revokeObjectURL(url);
+    const branchLines = visibleBranches.map((item) => [item.name, item.sales, item.orders, item.budget, item.contribution, item.margin, item.status]);
+    downloadCsv("overview-report.csv", [["Metric", "Value"], ...cards.map((card) => [card.label, card.value]), [], header, ...branchLines]);
   }
 
   return (
@@ -412,7 +432,7 @@ export default function App({ user, onUserChange, onLogout }) {
                   View All Alerts
                 </button>
                 {bellAlerts.length > 0 && (
-                  <button type="button" onClick={() => setBellAlerts([])} className="text-[12px] text-muted hover:text-ink">
+                  <button type="button" onClick={() => setAlertsRead(true)} className="text-[12px] text-muted hover:text-ink">
                     Mark all as read
                   </button>
                 )}
@@ -435,7 +455,7 @@ export default function App({ user, onUserChange, onLogout }) {
 
         <main className="min-w-0 flex-1 px-4 pb-6 pt-[23px] md:px-6">
           {settingsOpen ? (
-            <SettingsView />
+            <SettingsView user={user} canManage={canManage} />
           ) : activeNav === "performance" ? (
             <PerformanceView
               period={period}
@@ -476,6 +496,10 @@ export default function App({ user, onUserChange, onLogout }) {
             <UsersView currentUser={user} onCurrentUserChange={onUserChange} openMenu={openMenu} setOpenMenu={setOpenMenu} menusRef={menusRef} />
           ) : activeNav === "company" ? (
             <CompanyView onSaved={(company) => onUserChange({ ...user, companyName: company.name })} />
+          ) : activeNav === "products" ? (
+            <ProductsView openMenu={openMenu} setOpenMenu={setOpenMenu} menusRef={menusRef} />
+          ) : activeNav === "branches" && !__DEMO_WITHOUT_API__ ? (
+            <BranchesLiveView canManage={canManage} openMenu={openMenu} setOpenMenu={setOpenMenu} menusRef={menusRef} onOpenPerformance={openPerformance} />
           ) : activeNav === "alerts" ? (
             <AlertsView />
           ) : activeNav === "reports" ? (
@@ -499,10 +523,7 @@ export default function App({ user, onUserChange, onLogout }) {
                   setBranch={setBranch}
                   menusRef={menusRef}
                   onAskAi={() => setAiOpen(true)}
-                  onOpenPerformance={(name) => {
-                    setBranch(name);
-                    setActiveNav("performance");
-                  }}
+                  onOpenPerformance={openPerformance}
                 />
               );
             })()
@@ -525,7 +546,7 @@ export default function App({ user, onUserChange, onLogout }) {
                   open={openMenu === "branch"}
                   label={branch}
                   onToggle={() => setOpenMenu(openMenu === "branch" ? null : "branch")}
-                  options={["All branches", ...branches.map((item) => item.name)]}
+                  options={["All branches", ...names]}
                   onSelect={(value) => {
                     setBranch(value);
                     setOpenMenu(null);
@@ -589,15 +610,15 @@ export default function App({ user, onUserChange, onLogout }) {
                   <div>
                     <h2 className="text-sm font-medium leading-[1.5]">Sales by Branch of Total Sales %</h2>
                     <p className="text-[12px] leading-[1.5] text-black/50">
-                      Total Revenue: SAR {branch === "All branches" ? "5.24" : (revenue / 1000000).toFixed(2)}M
+                      Total Revenue: SAR {(revenue / 1000000).toFixed(2)}M
                     </p>
                   </div>
-                  <ul className="flex flex-1 flex-col justify-center gap-2">
+                  <ul className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto [&>li:first-child]:mt-auto [&>li:last-child]:mb-auto">
                     {visibleBranches.map((item) => {
-                      const bar = branchBars[item.share] ?? { width: 40, color: "#4280A7" };
+                      const bar = branchBars[item.share] ?? { width: 24 + item.share * 1.7, color: "#4280A7" };
                       return (
                       <li key={item.name} className="flex items-center gap-1">
-                        <span className="w-[83px] text-[12px] font-medium leading-[1.5] text-[#4E505A]">{item.name}</span>
+                        <span title={item.name} className="w-[83px] shrink-0 truncate text-[12px] font-medium leading-[1.5] text-[#4E505A]">{item.name}</span>
                         <span className="flex h-6 min-w-0 flex-1 items-center">
                           <span
                             className="flex h-6 max-w-full items-center rounded-lg px-2 text-[12px] font-normal leading-[1.5] text-white"
@@ -749,10 +770,12 @@ const aiAnswers = {
   "Why did waste increase in Riyadh 01?": ["Overproduction is 41% of waste; Brioche buns were over-prepped by ~48 pcs/night.", "Fresh Romaine expired twice this week (FIFO not followed).", "Suggestion: cut evening bun prep by 15% on Sun–Wed."],
   "Which menu items should we reprice?": ["Truffle Burger (Puzzle): high margin, low volume — promote, keep price.", "Classic Fries (Plowhorse): +SAR 1 keeps it below competitors.", "Chicken Wrap (Dog): review or remove."],
   "Summarize Dammam 01 POS sync issue": ["No POS sales received for 3 hours (offline sync batch pending).", "Gap vs ERP today: −SAR 6,400.", "Reconcile once the Foodics batch lands; Z-report already verified."],
-  "Staffing plan for Thursday peak hour": ["Thursday 9–10 PM is the busiest hour (14.2% of daily orders).", "Add 2 staff in Jeddah 01 and Dammam 01 between 6:30 PM and 11:30 PM.", "Riyadh 01 and Riyadh 02 are already optimal."],
+  "Staffing plan for Thursday peak hour": ["Thursday 9–10 PM is the busiest hour (14.2% of daily orders).", "Add 2 staff in Jeddah 01 and Dammam 01 between 6:30 PM and 11:30 PM.", "The other branches have enough staff."],
 };
 
 function AiDrawer({ onClose }) {
+  const { text: withBranches } = useBranches();
+  const suggestions = aiSuggestions.map((item) => ({ ...item, title: withBranches(item.title) }));
   const [draft, setDraft] = useState("");
   const [messages, setMessages] = useState([]);
 
@@ -767,10 +790,12 @@ function AiDrawer({ onClose }) {
   function send(text) {
     const value = text.trim();
     if (!value) return;
+    const question = aiSuggestions.find((item) => withBranches(item.title) === value)?.title;
+    const answer = aiAnswers[question] ?? ["I'll break that down from this month's branch data.", "Jeddah 01 is still the largest share of sales.", "Riyadh 01 is the branch currently under budget."];
     setMessages((current) => [
       ...current,
       { role: "user", text: value },
-      { role: "assistant", points: aiAnswers[value] ?? ["I'll break that down from this month's branch data.", "Jeddah 01 is still the largest share of sales.", "Riyadh 01 is the branch currently under budget."] },
+      { role: "assistant", points: answer.map(withBranches) },
     ]);
     setDraft("");
   }
@@ -809,7 +834,7 @@ function AiDrawer({ onClose }) {
           ),
         )}
         <div className="flex flex-col gap-2.5">
-          {aiSuggestions
+          {suggestions
             .filter((item) => !messages.some((message) => message.text === item.title))
             .map((item) => (
               <button key={item.title} type="button" onClick={() => send(item.title)} className="rounded-xl bg-[#EEF3F7] px-3.5 py-2.5 text-left hover:bg-[#E3ECF2]">

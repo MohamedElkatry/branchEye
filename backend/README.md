@@ -7,7 +7,7 @@ ASP.NET Core on .NET 10 (LTS) with PostgreSQL 18. This is Phase 1: the solution,
 ## Layout
 
 ```
-src/BranchEye.Api     HTTP host: /api/auth sign-in, /api/users, /api/company, /health, background jobs, Swagger (Development), admin commands
+src/BranchEye.Api     HTTP host: /api/auth sign-in, /api/users, /api/company, /api/settings, /api/branches, /api/products, /health, background jobs, Swagger (Development), admin commands
 src/BranchEye.Core    domain: companies, branches, users, roles, ITenantContext
 src/BranchEye.Data    EF Core DbContext, migrations, tenancy interceptor
 db/roles.sql          the three database roles
@@ -79,7 +79,7 @@ dotnet run --project src/BranchEye.Api -- create-company --name "Demo Group" --s
 dotnet run --project src/BranchEye.Api -- invite-user --company demo --email someone@example.com --name "Someone" --role "Finance"
 ```
 
-`create-company` also creates the company's roles: its Company Admin role and the default roles (Executive, Finance, Operations, Inventory & Supply, Branch Manager). The owner is recorded as the company's contact (add `--owner-phone` to record a phone number) and becomes its first Company Admin. To make someone else the first admin, add `--admin-email` and `--admin-name`, both or neither; the owner then stays a contact only, with no login. Every user has exactly one role: give `invite-user` either `--role "<name>"` or `--admin`. In Development, each command prints an invitation email with a link: `<Auth:AppBaseUrl>/accept-invitation?email=…&token=…`.
+`create-company` also creates the company's default settings (see Settings), its starting sales channels and payment methods (see Branches and products), and its roles: its Company Admin role and the default roles (Executive, Finance, Operations, Inventory & Supply, Branch Manager). The owner is recorded as the company's contact (add `--owner-phone` to record a phone number) and becomes its first Company Admin. To make someone else the first admin, add `--admin-email` and `--admin-name`, both or neither; the owner then stays a contact only, with no login. Every user has exactly one role: give `invite-user` either `--role "<name>"` or `--admin`. In Development, each command prints an invitation email with a link: `<Auth:AppBaseUrl>/accept-invitation?email=…&token=…`.
 
 With the API and the web app (`npm run dev` in `frontend/`) running, open that link, set the password, and sign in.
 
@@ -133,6 +133,50 @@ In `src/BranchEye.Api/Companies/`. Both endpoints need `company.manage`, which o
 - **VAT number:** for a company in Saudi Arabia, 15 digits that start and end with 3.
 - **The owner** is contact details only. Changing them doesn't change who can sign in.
 - A field that can't be saved answers 400 `invalid_request`, with the reason in `message`. Each change adds a `company_update` row to `audit_log` with the old and new values.
+
+## Settings
+
+Targets, alert limits, cost centers and waste reasons, in `src/BranchEye.Api/Settings/`. Every signed-in user can read them, because the pages need them; M7 decides who keeps that. Changing them needs `company.manage`, which only the Admin role has.
+
+| Endpoint | What it does |
+|---|---|
+| `GET /api/settings` | `{ targets: { foodCostPercent, wastePercent, expensesPercent }, alerts: { foodCostPercent, wastePercent, forecastGapPercent, stockCoverDays, reconciliationVariance, syncGapMinutes } }` |
+| `PUT /api/settings` | Replaces all of them, in the same shape. Returns what was saved. |
+| `GET /api/cost-centers`, `GET /api/waste-reasons` | The company's list by name: `{ id, name, isActive }`, including entries that are turned off. |
+| `POST /api/cost-centers`, `POST /api/waste-reasons` | Adds an entry: `{ name }`. Answers 201. |
+| `PUT /api/cost-centers/{id}`, `PUT /api/waste-reasons/{id}` | Replaces `{ name, isActive }`. |
+
+- **Targets** are percentages of net sales. `null` means no target, which is how a new company starts. Monthly sales targets per branch are budgets (M5), not settings.
+- **Alerts** are the limits the alert engine (M6) will check; nothing reads them yet. `null` or a missing value turns that alert off. A new company starts with food cost above 31%, waste above 5%, sales more than 10% from the forecast, stock under 2 days, a POS and ERP difference above 500 a day, and 60 minutes without POS sales.
+- **Values** must be more than 0, and percentages at most 100. They are rounded to two decimals.
+- **Lists:** entries are turned off with `isActive: false`, never deleted, because past records refer to them. Offer only active ones for new records. Names are unique in the list, ignoring case, including entries that are turned off.
+- **Error codes:** `invalid_request` (400), `cost_center_not_found` and `waste_reason_not_found` (404), `name_taken` (409).
+- Each change adds a row to `audit_log`: `settings_update`, `cost_center_create`, `cost_center_update`, `waste_reason_create` or `waste_reason_update`.
+
+## Branches and products
+
+The basic data entered by hand in v1.0, in `src/BranchEye.Api/Branches/`, `Products/` and `Settings/CompanyListEndpoints.cs`. Every signed-in user can read it, except that `GET /api/branches` returns only the branches the user can see; M7 decides who keeps that. Changing it needs `company.manage`, which only the Admin role has.
+
+| Endpoint | What it does |
+|---|---|
+| `GET /api/branches` | The branches the user can see, by name: `{ id, code, name, city, street, phone, opensAt, closesAt, businessDayCutoff, openedOn, comparableFrom, isActive }`. |
+| `POST /api/branches` | Adds a branch: the same fields without `id` and `isActive`. Answers 201. |
+| `PUT /api/branches/{id}` | Replaces every field, `isActive` included. |
+| `GET /api/products` | The company's products by name: `{ id, name, categoryId, price, isActive }`. |
+| `POST /api/products` | Adds a product: `{ name, categoryId, price }`. Answers 201. |
+| `PUT /api/products/{id}` | Replaces `{ name, categoryId, price, isActive }`. |
+| `/api/product-categories`, `/api/sales-channels`, `/api/payment-methods` | Lists that work like `/api/cost-centers` (see Settings). |
+
+- **Removing:** send `isActive: false`. Nothing is deleted, because past sales refer to it. The lists include what is turned off; offer only active entries for new records.
+- **Branch codes** are up to 20 letters, digits, `-` or `_`, saved in upper case and unique in the company. Only `code` and `name` are required.
+- **Hours:** send times as `HH:mm`, both or neither; they come back as `HH:mm:ss`. A closing time earlier than the opening time means after midnight. For a branch open 24 hours, leave both empty.
+- **`businessDayCutoff`** is when a new business day starts: an order before it belongs to the day before. Empty means 05:00. It has to fall while the branch is closed.
+- **`comparableFrom`** is the first day the branch counts in like-for-like comparisons.
+- **Prices** are before VAT, from 0, rounded to two decimals. A product's cost will come from its recipe. Product names are unique in the company, ignoring case, so each size is its own product, such as "Latte (Large)".
+- **Categories:** a product can only be put in an active category. It stays in its category if that is turned off later.
+- **A new company starts with** the channels Dine-in, Takeaway, Delivery and Delivery Apps, and the payment methods Mada, Visa / Mastercard, Cash, Apple Pay and STC Pay. It has no categories.
+- **Error codes:** `invalid_request` (400); `branch_not_found`, `product_not_found`, `product_category_not_found`, `sales_channel_not_found` and `payment_method_not_found` (404); `code_taken` and `name_taken` (409).
+- Each change adds a row to `audit_log`, such as `branch_create` or `product_update`.
 
 ## Email
 

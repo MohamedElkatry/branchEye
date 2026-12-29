@@ -180,6 +180,12 @@ export const lastYearSeries = [
   [37.5, 31100],
 ];
 
+// Each branch's share of the total sales, in whole percent.
+export function withShares(rows) {
+  const total = rows.reduce((sum, row) => sum + row.sales, 0);
+  return rows.map((row) => ({ ...row, share: Math.round((row.sales / total) * 100) }));
+}
+
 export function formatNumber(value) {
   return Math.abs(value).toLocaleString("en-US");
 }

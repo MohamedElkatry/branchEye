@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import App from "../App";
+import { BranchesProvider } from "../branches";
 import * as api from "./api";
 import { AuthLayout } from "./authKit";
 import { BackToLogin, CheckEmailScreen, ForgotPasswordScreen, LoginScreen, MessageScreen, NewPasswordScreen } from "./screens";
@@ -35,7 +36,13 @@ export default function AuthGate() {
       </AuthLayout>
     );
   }
-  if (demoUser) return <App user={demoUser} />;
+  if (demoUser) {
+    return (
+      <BranchesProvider>
+        <App user={demoUser} />
+      </BranchesProvider>
+    );
+  }
   return <Session />;
 }
 
@@ -73,7 +80,13 @@ function Session() {
   }
 
   if (status === "loading") return <div className="min-h-screen" role="status" aria-label="Loading BranchEye" />;
-  if (status === "signed-in" && !user.mustChangePassword) return <App user={user} onUserChange={setUser} onLogout={signOut} />;
+  if (status === "signed-in" && !user.mustChangePassword) {
+    return (
+      <BranchesProvider>
+        <App user={user} onUserChange={setUser} onLogout={signOut} />
+      </BranchesProvider>
+    );
+  }
 
   return (
     <AuthLayout>

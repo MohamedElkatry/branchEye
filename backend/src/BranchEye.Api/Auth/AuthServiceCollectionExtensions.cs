@@ -1,5 +1,4 @@
 using BranchEye.Api.Access;
-using BranchEye.Api.Users;
 using BranchEye.Core.Access;
 using BranchEye.Data;
 using Microsoft.AspNetCore.DataProtection;
@@ -63,7 +62,6 @@ public static class AuthServiceCollectionExtensions
         services.Configure<DataProtectionTokenProviderOptions>(o => o.TokenLifespan = LinkLifetime);
         services.AddScoped<AuthService>();
         services.AddScoped<AccessService>();
-        services.AddScoped<UserService>();
 
         services.AddAuthentication(IdentityConstants.ApplicationScheme)
             .AddCookie(IdentityConstants.ApplicationScheme, options =>

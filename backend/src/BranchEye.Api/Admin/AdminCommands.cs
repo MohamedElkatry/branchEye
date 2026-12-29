@@ -65,7 +65,7 @@ public static class AdminCommands
     }
 
     /// <summary>
-    /// Creates a company with its roles (Admin and the defaults), records its owner contact, and invites
+    /// Creates a company with its roles (Admin and the defaults) and default settings, records its owner contact, and invites
     /// its first Company Admin: the owner, or someone else given with --admin-email and --admin-name.
     /// </summary>
     private static async Task<int> CreateCompanyAsync(IServiceProvider services, string[] args)
@@ -88,7 +88,7 @@ public static class AdminCommands
         if (await db.Companies.AnyAsync(c => c.Slug == slug))
             return Fail($"A company with the slug '{slug}' already exists.");
 
-        // Company, roles and first admin together, or none of them.
+        // Company, roles, settings and first admin together, or none of them.
         await using var transaction = await db.Database.BeginTransactionAsync();
         var company = new Company
         {
@@ -102,6 +102,11 @@ public static class AdminCommands
         var roles = Role.CreateDefaults(company.Id).ToList();
         db.Companies.Add(company);
         db.Roles.AddRange(roles);
+        db.CompanySettings.Add(new CompanySettings { CompanyId = company.Id });
+        db.CostCenters.AddRange(CostCenter.DefaultNames.Select(n => new CostCenter { CompanyId = company.Id, Name = n }));
+        db.WasteReasons.AddRange(WasteReason.DefaultNames.Select(n => new WasteReason { CompanyId = company.Id, Name = n }));
+        db.SalesChannels.AddRange(SalesChannel.DefaultNames.Select(n => new SalesChannel { CompanyId = company.Id, Name = n }));
+        db.PaymentMethods.AddRange(PaymentMethod.DefaultNames.Select(n => new PaymentMethod { CompanyId = company.Id, Name = n }));
         await db.SaveChangesAsync();
         var adminRole = roles.Single(r => r.IsAdmin);
         var (admin, result) = await auth.CreateUserAsync(company.Id, adminRole.Id, adminEmail, adminName, CancellationToken.None);

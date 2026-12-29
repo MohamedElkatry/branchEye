@@ -1,6 +1,8 @@
-import { useState } from "react";
-import { directory } from "./BranchesView";
-import { Button, Card, Field, Filter, KpiCard, LineChart, Modal, Pill, Progress, Ring, Table, UploadBox, downloadCsv, inputClass, td, tr, useToast } from "./kit";
+import { useEffect, useState } from "react";
+import { getList, messageOf } from "../auth/api";
+import { BranchSelect, useBranches } from "../branches";
+import { formatTarget, targetNote, useTargets } from "../targets";
+import { Button, Card, Field, Filter, KpiCard, LineChart, Modal, Pill, Progress, Ring, Table, UploadBox, branchFull, downloadCsv, inputClass, td, tr, useToast } from "./kit";
 
 // Mock waste data until the stock-movement feed is connected.
 const reasons = [
@@ -11,7 +13,7 @@ const reasons = [
   { label: "Other", value: 5, color: "#C9CED6" },
 ];
 
-const byBranch = [
+const mockByBranch = [
   { name: "Riyadh 01", value: 16420 },
   { name: "Jeddah 01", value: 13180 },
   { name: "Riyadh 02", value: 11050 },
@@ -30,17 +32,26 @@ const initialLog = [
 // Rough unit costs for the modal's value estimate.
 const unitCost = { "Brioche Burger Bun": 4, "Fresh Romaine Lettuce": 20, "Wagyu Beef Patty": 120, "Cheddar Cheese": 45, "Heavy Cream 35%": 18 };
 
-const label = (name) => {
-  const item = directory.find((row) => row.name === name);
-  return item ? `${item.name} - ${item.district}` : name;
-};
-const branchOptions = ["All branches", ...directory.map((item) => item.name)];
-const reasonOptions = ["All Reasons", ...reasons.map((item) => item.label)];
+const mockReasons = reasons.map((item) => item.label);
 
-function LogWasteModal({ onClose, onSave }) {
-  const [form, setForm] = useState({ branch: "Riyadh 01", item: "Brioche Burger Bun", qty: "48", unit: "pcs", reason: "Overproduction" });
+// The company's reasons for new entries (Settings, Lists): the mock ones until they load, or if it has none.
+function useReasons() {
+  const [names, setNames] = useState(mockReasons);
+  useEffect(() => {
+    if (__DEMO_WITHOUT_API__) return;
+    getList("waste-reasons").then((list) => {
+      const active = list.filter((item) => item.isActive).map((item) => item.name);
+      if (active.length) setNames(active);
+    }, messageOf);
+  }, []);
+  return names;
+}
+
+function LogWasteModal({ reasonNames, onClose, onSave }) {
+  const { activeNames } = useBranches();
+  const [form, setForm] = useState({ branch: activeNames[0] ?? "", item: "Brioche Burger Bun", qty: "48", unit: "pcs", reason: reasonNames[0] });
   const set = (key) => (event) => setForm((current) => ({ ...current, [key]: event.target.value }));
-  const valid = form.item.trim() && Number(form.qty) > 0;
+  const valid = form.branch && form.item.trim() && Number(form.qty) > 0;
 
   return (
     <Modal
@@ -60,13 +71,7 @@ function LogWasteModal({ onClose, onSave }) {
     >
       <div className="flex flex-col gap-[18px]">
         <Field label="Branch">
-          <select value={form.branch} onChange={set("branch")} className={inputClass}>
-            {directory.map((item) => (
-              <option key={item.name} value={item.name}>
-                {label(item.name)}
-              </option>
-            ))}
-          </select>
+          <BranchSelect value={form.branch} onChange={(branch) => setForm((current) => ({ ...current, branch }))} />
         </Field>
         <Field label="Item">
           <input list="waste-items" value={form.item} onChange={set("item")} placeholder="Search item..." className={inputClass} />
@@ -90,8 +95,8 @@ function LogWasteModal({ onClose, onSave }) {
         </div>
         <Field label="Reason">
           <select value={form.reason} onChange={set("reason")} className={inputClass}>
-            {reasons.map((item) => (
-              <option key={item.label}>{item.label}</option>
+            {reasonNames.map((name) => (
+              <option key={name}>{name}</option>
             ))}
           </select>
         </Field>
@@ -102,8 +107,13 @@ function LogWasteModal({ onClose, onSave }) {
 }
 
 export default function WasteView({ period, periods, branch, setPeriod, setBranch, openMenu, setOpenMenu, menusRef }) {
+  const { names, figures, records } = useBranches();
+  const branchOptions = ["All branches", ...names];
+  const byBranch = figures(mockByBranch);
+  const reasonNames = useReasons();
+  const { wastePercent: target } = useTargets();
   const [reason, setReason] = useState("All Reasons");
-  const [log, setLog] = useState(initialLog);
+  const [log, setLog] = useState(() => records(initialLog));
   const [logging, setLogging] = useState(false);
   const [toast, showToast] = useToast();
 
@@ -111,7 +121,7 @@ export default function WasteView({ period, periods, branch, setPeriod, setBranc
   const maxBranch = Math.max(...byBranch.map((item) => item.value));
 
   function exportCsv() {
-    downloadCsv("waste-log.csv", [["Date & Time", "Branch", "Item", "Quantity", "Value (SAR)", "Reason", "Logged By"], ...rows.map((row) => [row.when, label(row.branch), row.item, row.qty, row.value, row.reason, row.by])]);
+    downloadCsv("waste-log.csv", [["Date & Time", "Branch", "Item", "Quantity", "Value (SAR)", "Reason", "Logged By"], ...rows.map((row) => [row.when, branchFull(row.branch), row.item, row.qty, row.value, row.reason, row.by])]);
     showToast("Waste log exported successfully");
   }
 
@@ -127,7 +137,7 @@ export default function WasteView({ period, periods, branch, setPeriod, setBranc
       <div ref={menusRef} className="flex flex-wrap items-center gap-3">
         <Filter id="period" value={period} options={periods} onChange={setPeriod} openMenu={openMenu} setOpenMenu={setOpenMenu} />
         <Filter id="branch" value={branch} options={branchOptions} onChange={setBranch} openMenu={openMenu} setOpenMenu={setOpenMenu} />
-        <Filter id="reason" value={reason} options={reasonOptions} onChange={setReason} openMenu={openMenu} setOpenMenu={setOpenMenu} />
+        <Filter id="reason" value={reason} options={["All Reasons", ...new Set([...mockReasons, ...reasonNames])]} onChange={setReason} openMenu={openMenu} setOpenMenu={setOpenMenu} />
         <div className="ml-auto flex gap-3">
           <Button variant="primary" icon="plus" onClick={() => setLogging(true)}>
             Log Waste
@@ -139,18 +149,18 @@ export default function WasteView({ period, periods, branch, setPeriod, setBranc
       </div>
 
       <section className="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-4">
-        <KpiCard label="Waste Value" prefix="SAR" value="48,920" icon="file-dollar" note="▼ 8.4% vs previous period" tone="up" />
-        <KpiCard label="Waste % of Sales" value="1.24%" icon="chart-analysis" note="Target: 1.0% · above target" tone="warn" />
+        <KpiCard label="Waste Value" prefix="SAR" value={byBranch.reduce((sum, row) => sum + row.value, 0).toLocaleString("en-US")} icon="file-dollar" note="▼ 8.4% vs previous period" tone="up" />
+        <KpiCard label="Waste % of Sales" value="1.24%" icon="chart-analysis" {...targetNote(1.24, target)} />
         <KpiCard label="Top Reason" value="Overproduction" icon="alert-circle" note="41% of total waste" />
         <KpiCard label="Top Wasted Item" value="Burger Bun" icon="layers-01" note="SAR 6,240 this month" tone="down" />
       </section>
 
       <section className="grid grid-cols-1 gap-6 xl:grid-cols-3">
-        <Card title="Waste Trend" action={<span className="text-[12px] text-muted">vs Target (1.0%)</span>}>
+        <Card title="Waste Trend" action={target && <span className="text-[12px] text-muted">vs Target ({formatTarget(target)})</span>}>
           <LineChart
             lines={[
               { values: trend, color: "#173046" },
-              { values: trend.map(() => 1), color: "#B00020", dashed: true },
+              ...(target ? [{ values: trend.map(() => target), color: "#B00020", dashed: true }] : []),
             ]}
             labels={trendLabels}
             height={190}
@@ -179,7 +189,7 @@ export default function WasteView({ period, periods, branch, setPeriod, setBranc
             {byBranch.map((row) => (
               <li key={row.name} className="flex flex-col gap-1.5">
                 <div className="flex justify-between text-[12px] leading-[1.5]">
-                  <span className="text-ink">{label(row.name)}</span>
+                  <span className="text-ink">{branchFull(row.name)}</span>
                   <span className="text-muted">SAR {row.value.toLocaleString("en-US")}</span>
                 </div>
                 <Progress value={(row.value / maxBranch) * 100} color="#173046" className="w-full" />
@@ -194,7 +204,7 @@ export default function WasteView({ period, periods, branch, setPeriod, setBranc
           {rows.map((row, index) => (
             <tr key={`${row.when}-${row.item}-${index}`} className={tr}>
               <td className={td}>{row.when}</td>
-              <td className={td}>{label(row.branch)}</td>
+              <td className={td}>{branchFull(row.branch)}</td>
               <td className={`${td} font-medium`}>{row.item}</td>
               <td className={td}>{row.qty}</td>
               <td className={`${td} font-medium text-danger`}>SAR {row.value.toLocaleString("en-US")}</td>
@@ -214,7 +224,7 @@ export default function WasteView({ period, periods, branch, setPeriod, setBranc
         </Table>
       </Card>
 
-      {logging && <LogWasteModal onClose={() => setLogging(false)} onSave={save} />}
+      {logging && <LogWasteModal reasonNames={reasonNames} onClose={() => setLogging(false)} onSave={save} />}
       {toast}
     </div>
   );

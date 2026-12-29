@@ -24,4 +24,5 @@ export const pages = [
   { id: "reports", section: sections[2], label: "Reports" },
   { id: "users", section: sections[3], label: "Users", permission: "users.manage", icon: "users" },
   { id: "company", section: sections[3], label: "Company", title: "Company Profile", permission: "company.manage", icon: "store" },
+  { id: "products", section: sections[3], label: "Products", permission: "company.manage", icon: "tag" },
 ];

@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { ColumnSizer, ResizableTh, columnTableWidth, useResizableColumns } from "./columnResize";
-import { branchProfiles, branches, formatNumber, formatSigned, performanceRows } from "../dashboardData";
+import { hoursOf, useBranches } from "../branches";
+import { branchProfiles, formatNumber, formatSigned, performanceRows } from "../dashboardData";
 import Icon from "./Icon";
 import Menu from "./Menu";
+import { downloadCsv } from "./kit";
 
 const growthBars = {
   "Jeddah 01": { label: "+22%", height: 28, up: true },
@@ -74,12 +76,12 @@ function BranchBars({ rows, mode }) {
         />
         <div className="absolute inset-0 flex items-end justify-around">
           {rows.map((item) => {
-            const pair = lflBars[item.name];
-            const heights = budgetBars[item.name] ?? [80, 60];
+            const pair = lflBars[item.mockName];
+            const heights = budgetBars[item.mockName];
             const bars = mode === "lfl"
               ? [
-                  { label: pair?.[0][0], height: pair?.[0][1] ?? 80, color: "#32607D" },
-                  { label: pair?.[1][0], height: pair?.[1][1] ?? 50, color: "#C4D8E4" },
+                  { label: pair[0][0], height: pair[0][1], color: "#32607D" },
+                  { label: pair[1][0], height: pair[1][1], color: "#C4D8E4" },
                 ]
               : [
                   { height: heights[0], color: "#4280A7" },
@@ -104,7 +106,7 @@ function BranchBars({ rows, mode }) {
       </div>
       <div className="absolute inset-x-0 bottom-0 left-14 flex justify-around text-center text-[12px] font-medium leading-[1.5] text-[#4E505A]">
         {rows.map((item) => (
-          <span key={item.name} className="w-[77px]">{item.name}</span>
+          <span key={item.name} title={item.name} className="w-[77px] truncate px-0.5">{item.name}</span>
         ))}
       </div>
     </div>
@@ -125,7 +127,7 @@ function GrowthChart({ rows }) {
           <img src="/figma/grid-lfl.svg" alt="" className="pointer-events-none absolute inset-0 size-full max-w-none" />
           <div className="absolute inset-0 flex items-stretch justify-around">
             {rows.map((item) => {
-              const bar = growthBars[item.name] ?? { label: item.lfl, height: 16, up: item.lflUp };
+              const bar = growthBars[item.mockName];
               return (
                 <div key={item.name} className="flex w-[77px] flex-col">
                   <div className="flex h-1/2 flex-col items-center justify-end">
@@ -152,7 +154,7 @@ function GrowthChart({ rows }) {
       </div>
       <div className="mt-1 flex justify-around pl-14 text-center text-[12px] font-medium leading-[1.5] text-[#4E505A]">
         {rows.map((item) => (
-          <span key={item.name} className="w-[77px]">{item.name}</span>
+          <span key={item.name} title={item.name} className="w-[77px] truncate px-0.5">{item.name}</span>
         ))}
       </div>
     </div>
@@ -172,6 +174,7 @@ export default function PerformanceView({
 }) {
   const [sort, setSort] = useState(null);
   const [lflMode, setLflMode] = useState("sales");
+  const { names, figures } = useBranches();
   const [copied, setCopied] = useState(false);
   const [shareText, setShareText] = useState("");
   const [selectedBranch, setSelectedBranch] = useState(null);
@@ -188,7 +191,7 @@ export default function PerformanceView({
 
   const rows = useMemo(() => {
     const query = search.trim().toLowerCase();
-    const filtered = performanceRows.filter((item) => {
+    const filtered = figures(performanceRows).filter((item) => {
       const matchesBranch = branch === "All branches" || item.name === branch;
       const matchesSearch = !query || item.name.toLowerCase().includes(query);
       return matchesBranch && matchesSearch;
@@ -200,7 +203,7 @@ export default function PerformanceView({
       const right = sort.key === "lflValue" ? lflValue(b.lfl) : b[sort.key];
       return (left - right) * direction;
     });
-  }, [branch, search, sort]);
+  }, [figures, branch, search, sort]);
 
   function toggleSort(key) {
     setSort((current) => {
@@ -267,14 +270,8 @@ export default function PerformanceView({
       `${formatSigned(item.margin)}%`,
       item.lfl,
       item.status,
-    ].join(","));
-    const blob = new Blob([[header.join(","), ...lines].join("\n")], { type: "text/csv;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "branches-summary.csv";
-    link.click();
-    URL.revokeObjectURL(url);
+    ]);
+    downloadCsv("branches-summary.csv", [header, ...lines]);
   }
 
   return (
@@ -294,7 +291,7 @@ export default function PerformanceView({
           open={openMenu === "branch"}
           label={branch}
           onToggle={() => setOpenMenu(openMenu === "branch" ? null : "branch")}
-          options={["All branches", ...branches.map((item) => item.name)]}
+          options={["All branches", ...names]}
           onSelect={(value) => {
             setBranch(value);
             setOpenMenu(null);
@@ -462,11 +459,17 @@ export default function PerformanceView({
 }
 
 function BranchCard({ branch, onClose }) {
-  const known = branchProfiles[branch.name];
-  const profile = known ?? {
-    ...branchProfiles["Jeddah 01"],
-    location: branch.name.replace(/\s+\d+$/, ""),
-  };
+  const { branches } = useBranches();
+  const profile = { ...branchProfiles["Jeddah 01"] };
+  if (__DEMO_WITHOUT_API__) {
+    profile.location = branch.name.replace(/\s+\d+$/, "");
+  } else {
+    // The API has these; the manager and the assessment are still mock.
+    const details = branches.find((item) => item.label === branch.name);
+    profile.hours = `Hours: ${hoursOf(details)}`;
+    profile.phone = details.phone;
+    profile.location = [details.street, details.city].filter(Boolean).join(", ") || "—";
+  }
 
   return (
     <div className="fixed inset-0 z-50 grid place-items-center bg-black/45 p-4" onClick={onClose}>
@@ -501,7 +504,7 @@ function BranchCard({ branch, onClose }) {
           <p className="flex items-center gap-2 text-muted">
             <PhoneIcon />
             <span>
-              Phone: <span className="font-semibold text-ink">{profile.phone}</span>
+              Phone: <span className="font-semibold text-ink">{profile.phone ?? "—"}</span>
             </span>
           </p>
           <p className="flex items-center gap-2 text-muted">
@@ -523,8 +526,9 @@ function BranchCard({ branch, onClose }) {
             View Branch Details
           </button>
           <a
-            href={`tel:${profile.phone.replace(/\s/g, "")}`}
-            className="grid h-[50px] place-items-center rounded-xl border border-primary text-base font-medium text-primary"
+            href={profile.phone ? `tel:${profile.phone.replace(/\s/g, "")}` : undefined}
+            aria-disabled={!profile.phone}
+            className="grid h-[50px] place-items-center rounded-xl border border-primary text-base font-medium text-primary aria-disabled:opacity-50"
           >
             Contact Manager
           </a>
