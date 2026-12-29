@@ -73,6 +73,10 @@ _GROUP = re.compile(
 _CONDITION = re.compile(
     r"\b(?:if|unless|in case|provided|as long as)\b|(?<!\w)[وف]?(?:اذا|لو(?! سمحت)|في حال|بشرط|ان كان(?:ت)?)(?!\w)"
 )
+_OTHERWISE = re.compile(
+    r"\b(?:otherwise|if not)\b|(?<!thing )(?<!what )(?<!who )(?<!one )\belse\b"
+    r"|(?<!\w)(?:والا|(?:[وب]?خلاف|غير) (?:ذلك|كده|كدا|كذا|كذه|هيك)|و?(?:اذا|لو|ان) (?:لا|لم|ما|مو|مش))(?!\w)"
+)
 _CONNECTIVE = re.compile(
     r"\W*(?:(?:and|so|then|also|ok|okay|what about|how about|same)\b"
     r"|(?:طيب|طب|تمام|اوكي|ماذا عن|وش عن|ايش عن|كمان|نفس)(?!\w)|و(?:ال|في|ب|ل|عن|ماذا|كم|كيف|هل|قارن|فرع|فروع|جده|مكه))"
@@ -89,6 +93,10 @@ class Reading:
     left_out: list[str] = field(default_factory=list)  # "all branches except Jeddah"
     group: bool = False  # the city's branches as a group: "my Riyadh branches", «أي فرع بالرياض»
     condition: bool = False
+    otherwise: bool = False  # it says what to do when the condition is not met
+    tested: str | None = None  # the measure the condition is about
+    after: list[str] = field(default_factory=list)  # measures named after its "otherwise"
+    follow: tuple[list[str], list[str]] = field(default_factory=lambda: ([], []))  # topics: if met, otherwise
     end: str | None = None  # the end of a ranking it asks for: a key of _ENDS
     move: str | None = None  # the change it asks about: fall or rise
     leans: bool = False  # it leans on the question before it: "and Jeddah?"
@@ -117,13 +125,27 @@ def read(message: str, cities: list[str]) -> Reading:
     periods = list(dict.fromkeys(periods_named(message)))
     ends = [name for name, pattern in _ENDS.items() if re.search(pattern, text)]
     turns = [name for name, pattern in _MOVES.items() if re.search(pattern, text)]
+    first = _CONDITION.search(text)
+    other = next((m.start() for m in _OTHERWISE.finditer(text) if first and m.start() > first.end()), len(text))
+    start = first.start() if first else len(text)
+    places = sorted(found)
+    tested = next((m for m in places if start < m[0] < other), None)  # "if waste is above"
+    if first and tested is None:
+        tested = next((m for m in reversed(places) if m[0] < start), None)  # "look at waste. If it is above"
+    about = [(at, name) for at, name in sorted(topics) if not tested or at != tested[0]]
+    if_met = list(dict.fromkeys(name for at, name in about if at <= other))
+    if_not = list(dict.fromkeys(name for at, name in about if at > other))
     out = Reading(
-        measures=list(dict.fromkeys(name for _, name in sorted(found))),
+        measures=list(dict.fromkeys(name for _, name in places)),
         bare=plain,
         topics=list(dict.fromkeys(name for _, name in sorted(topics))),
         period=periods[0] if len(periods) == 1 and periods[0] != "?" else None,
         group=bool(_GROUP.search(text)),
-        condition=bool(_CONDITION.search(text)),
+        condition=bool(first),
+        otherwise=other < len(text),
+        after=list(dict.fromkeys(name for at, name in places if at > other)),
+        tested=tested[1] if tested else None,
+        follow=(if_met, if_not),
         end=ends[0] if len(ends) == 1 else None,
         move=turns[0] if len(turns) == 1 else None,
         leans=bool(_CONNECTIVE.match(text)) or len(text.split()) <= 4,
@@ -173,20 +195,23 @@ def settle(
         # a condition nobody set: its first branch is what the model took the question to ask for
         put("workflow", (form.get("condition") or {}).get("then", "unsupported"))
     measures = said.measures
-    if len(measures) == 1:
-        if form.get("workflow") == "conditional" and form.get("condition"):
-            if form["condition"].get("metric") != measures[0]:
-                changed["condition.metric"] = [form["condition"].get("metric"), measures[0]]
-                form["condition"] = {**form["condition"], "metric": measures[0]}
-        else:
-            put("metric", measures[0])
+    if form.get("workflow") == "conditional" and form.get("condition"):
+        metric = str(form["condition"].get("metric"))
+        about = said.tested or (measures[0] if len(measures) == 1 else metric)
+        if about in said.bare and TOPIC_OF[about] == TOPIC_OF.get(metric):
+            about = metric  # "if waste is above 10,000": the word does not say which of the two
+        if about != metric:
+            changed["condition.metric"] = [metric, about]
+            form["condition"] = {**form["condition"], "metric": about}
+    elif len(measures) == 1:
+        put("metric", measures[0])
     if form.get("workflow") in ("kpi", "profit_drivers", "waste", "labour") and form.get("metric") in said.bare:
         put("workflow", TOPIC_OF[form["metric"]])  # the cost, its change and what is behind it, not one percentage
         put("metric", AMOUNT[form["metric"]])
     if form.get("workflow") == "biggest_change_detail" and not form.get("detail"):
-        about = [t for t in said.topics if t in DETAILS and t != TOPIC_OF[form.get("metric") or "operating_profit"]]
-        if about:  # "... then show its waste": of the branch found, not of all of them
-            put("detail", about[0])
+        ranked = TOPIC_OF[form.get("metric") or "operating_profit"]
+        if detail := next((t for t in said.topics if t in DETAILS and t != ranked), None):
+            put("detail", detail)  # "... then show its waste": of the branch found, not of all of them
     if said.period:
         put("period", said.period)
 
