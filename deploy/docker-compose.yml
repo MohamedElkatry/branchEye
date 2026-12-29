@@ -3,6 +3,7 @@
 # Paths are relative to the repo root, because Coolify runs compose with --project-directory = Base Directory.
 # Local run, from the repo root: docker compose --project-directory . -f deploy/docker-compose.yml up --build
 # Coolify's Traefik owns ports 80 and 443: NO "ports:" here. Give a domain in Coolify's UI to "web" only.
+# SERVICE_PASSWORD_* are generated and stored by Coolify; for a local run, set them in an --env-file.
 # The domain must be https: outside Development the sign-in cookie is Secure, so sign-in fails over http.
 services:
   db:
@@ -11,10 +12,10 @@ services:
       dockerfile: db.Dockerfile
     restart: unless-stopped
     environment:
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      OWNER_DB_PASSWORD: ${OWNER_DB_PASSWORD}
-      APP_DB_PASSWORD: ${APP_DB_PASSWORD}
-      ADMIN_DB_PASSWORD: ${ADMIN_DB_PASSWORD}
+      POSTGRES_PASSWORD: ${SERVICE_PASSWORD_POSTGRES}
+      OWNER_DB_PASSWORD: ${SERVICE_PASSWORD_OWNERDB}
+      APP_DB_PASSWORD: ${SERVICE_PASSWORD_APPDB}
+      ADMIN_DB_PASSWORD: ${SERVICE_PASSWORD_ADMINDB}
     volumes:
       - brancheye-pgdata:/var/lib/postgresql
     healthcheck:
@@ -34,7 +35,7 @@ services:
       db: { condition: service_healthy }
     environment:
       # Read by DesignTimeDbContextFactory (BranchEye.Data/BranchEyeDb.cs).
-      BRANCHEYE_MIGRATIONS_CONNECTION: Host=db;Database=brancheye;Username=brancheye_owner;Password=${OWNER_DB_PASSWORD}
+      BRANCHEYE_MIGRATIONS_CONNECTION: Host=db;Database=brancheye;Username=brancheye_owner;Password=${SERVICE_PASSWORD_OWNERDB}
     command: ["bash", "-c", "dotnet tool restore && dotnet ef database update --project src/BranchEye.Data"]
 
   backend:
@@ -46,8 +47,8 @@ services:
       migrate: { condition: service_completed_successfully }
     environment:
       ASPNETCORE_ENVIRONMENT: Production
-      ConnectionStrings__BranchEye: Host=db;Database=brancheye;Username=brancheye_app;Password=${APP_DB_PASSWORD}
-      ConnectionStrings__Admin: Host=db;Database=brancheye;Username=brancheye_admin;Password=${ADMIN_DB_PASSWORD}
+      ConnectionStrings__BranchEye: Host=db;Database=brancheye;Username=brancheye_app;Password=${SERVICE_PASSWORD_APPDB}
+      ConnectionStrings__Admin: Host=db;Database=brancheye;Username=brancheye_admin;Password=${SERVICE_PASSWORD_ADMINDB}
       Auth__AppBaseUrl: ${APP_BASE_URL}
       Email__Smtp__Host: ${SMTP_HOST}
       Email__Smtp__Port: ${SMTP_PORT:-587}
