@@ -20,6 +20,8 @@ snapshot's end, for Saudi branches only. A calendar that cannot be built is a wa
 forecast's calendar features are a separate switch and stay off.
 Consecutive flagged days in the same direction are one event, so one signal: its period is the run of days, observed
 and expected are their totals. Only events ending in the last LOOKBACK_DAYS of the snapshot are reported.
+`data["judged"]`: per branch, the days that could be scored (a calendar day: checked for an outage). A day without an
+expected level or a scale is not among them: nobody looked, which is not "nothing unusual".
 Signals only: the alerts engine (engines/alerts) turns them into published alerts (C-040).
 """
 
@@ -198,6 +200,7 @@ def score_branch(
     centre = prior.rolling(SCALE_DAYS, min_periods=MIN_HISTORY_DAYS).median()
     scale = _rolling_mad(prior, centre)
     z = MAD_TO_SIGMA * (resid - centre) / scale.where(scale > 0)
+    judged = z.notna()  # a calendar day too: it is checked for an outage
     outage = cal_day & (actual < OUTAGE_SHARE * expected).to_numpy()
     z = z.where(~cal_day | outage)
     return pd.DataFrame(
@@ -206,6 +209,7 @@ def score_branch(
             "expected": expected,
             "basis": np.where(forecast.notna(), "forecast", "same_weekday_median"),
             "z": z,
+            "judged": judged,
             "final": d["is_final"].fillna(False).astype(bool),
         }
     )
@@ -232,7 +236,7 @@ def events(scored: pd.DataFrame, since: pd.Timestamp) -> list[pd.DataFrame]:
 
 class AnomalyEngine(Engine):
     name = "anomaly"
-    version = "0.1.1"  # 0.1.1: the served forecast is chosen by training cutoff, not by read order
+    version = "0.1.2"  # 0.1.1: the served forecast is chosen by training cutoff, not by read order; 0.1.2: `judged`
     depends_on = ()  # C-055: no engine reads the metrics output (every engine reads the shared marts), so a failed
     # metrics run must not skip it; `metrics` stays an ordering dependency
     optional_deps = ("metrics", "forecast")
@@ -262,6 +266,7 @@ class AnomalyEngine(Engine):
         # the calendar once per country, not per branch: (calendar days, Ramadan days)
         by_country: dict[str | None, tuple[set[pd.Timestamp], set[pd.Timestamp]]] = {}
         signals: list[Signal] = []
+        judged: dict[str, set[pd.Timestamp]] = {}
         for branch, g in daily.groupby(daily["branch_id"].astype(str)):
             meta = metas.get(branch)
             days = pd.DatetimeIndex(g["business_date"])
@@ -284,13 +289,15 @@ class AnomalyEngine(Engine):
                 warnings.append(
                     f"anomaly: {branch} has under {MIN_DAILY_ORDERS} orders on a median day; no sales signal"
                 )
+                judged[branch] = set()
                 continue
             skip, ramadan = by_country[country]
             calendar = with_holidays(skip, meta.holidays if meta is not None else ())
             scored = score_branch(g, closed, served.get(branch, {}), calendar=calendar, ramadan=ramadan)
+            judged[branch] = set(scored.index[scored["judged"] & scored["final"]])
             for e in events(scored, since):
                 signals.append(self._signal(ctx, branch, e))
-        return EngineOutput(signals=signals, warnings=warnings)
+        return EngineOutput(data={"judged": judged}, signals=signals, warnings=warnings)
 
     def _signal(self, ctx: RunContext, branch: str, e: pd.DataFrame) -> Signal:
         observed, expected = float(e["actual"].sum()), float(e["expected"].sum())

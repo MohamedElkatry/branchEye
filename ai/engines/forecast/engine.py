@@ -547,8 +547,8 @@ class ForecastEngine(Engine):
                 data["promotions"] = promo
         signals: list[Signal] = []
         if live is not None:
-            summary, signals, alerts, read = live
-            data["accuracy"] = summary
+            summary, signals, alerts, read, checked = live
+            data["accuracy"], data["drift_checked"] = summary, checked
             try:  # live accuracy never fails the forecast (C-005 result built here)
                 extra.append((accuracy.RESULT_KIND, self._accuracy_result(ctx, summary, alerts, read, origin, label)))
             except Exception as exc:  # noqa: BLE001
@@ -749,11 +749,11 @@ class ForecastEngine(Engine):
 
     def live_accuracy(
         self, ctx: RunContext, frames: dict[str, pd.DataFrame], metas: dict[str, BranchMeta], warnings: list[str]
-    ) -> tuple[pd.DataFrame, list[Signal], list[dict[str, Any]], int] | None:
+    ) -> tuple[pd.DataFrame, list[Signal], list[dict[str, Any]], int, set[str]] | None:
         """Step 10: score the net_sales forecasts published in the last accuracy.READ_DAYS days (C-006 read, with
         filters); drift alerts become signals, and the summary and alerts are published as their own result
         (C-005). A read failure is a warning, never a failed forecast. Returns (summary, signals, alerts, results
-        read)."""
+        read, branches with enough scored days to judge)."""
         reader = ctx.results_reader
         if reader is None:
             warnings.append("live accuracy switched on but no results reader is available: not scored")
@@ -787,4 +787,5 @@ class ForecastEngine(Engine):
             )
             for a in alerts
         ]
-        return accuracy.summarize(rows) if len(rows) else pd.DataFrame(), signals, alerts, len(past)
+        summary = accuracy.summarize(rows) if len(rows) else pd.DataFrame()
+        return summary, signals, alerts, len(past), accuracy.judged(rows, as_of)

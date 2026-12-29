@@ -30,13 +30,16 @@ countries only, point in time): calendar_context says the period holds an Eid or
 Ramadan days (`ramadan`).
 Ids: sliding-window types keep one id while the condition lasts (no new bell each day); sales events key on their
 first day. A source engine that failed, was skipped or (drift) did not score leaves its types out of
-`types_evaluated`, so .NET keeps their old alerts.
+`types_evaluated`, so .NET keeps their old alerts. A branch its source engine could not judge (under MIN_KPI_DAYS scored
+days in the last KPI_DAYS, no product to compare, too few scored forecast days) is `insufficient_data` / `not_scored` in
+`branch_coverage`, never "no alerts"; a found alert always stands.
 """
 
 from __future__ import annotations
 
 import math
 import os
+from collections.abc import Collection
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -169,7 +172,7 @@ class Calendar:
 
 class AlertsEngine(Engine):
     name = "alerts"
-    version = "0.1.0"
+    version = "0.1.1"  # 0.1.1: a type is evaluated for a branch only when its source engine could judge it there
     depends_on = ()  # C-055: no engine reads the metrics output (every engine reads the shared marts), so a failed
     # metrics run must not skip it; `metrics` stays an ordering dependency
     optional_deps = ("metrics", "anomaly", "product_performance", "forecast")
@@ -181,12 +184,13 @@ class AlertsEngine(Engine):
             return EngineOutput(status="skipped", warnings=["alerts: off (BE_ALERTS=0)"])
         snap = ctx.snapshot
         th, cal = Thresholds(snap.tables.get("alert-thresholds")), Calendar(ctx)
-        checks = self._checks(ctx, th)  # (branch, type) -> None evaluated | NOT_APPLICABLE | the reason it was not
-        found = [*self._sales(ctx, th, cal), *self._products(ctx, th, cal), *self._kpis(ctx, th, cal),
-                 *self._drift(ctx, cal)]  # fmt: skip
+        found = [a for a in (*self._sales(ctx, th, cal), *self._products(ctx, th, cal), *self._kpis(ctx, th, cal),
+                             *self._drift(ctx, cal)) if a is not None]  # fmt: skip
+        # (branch, type) -> None evaluated | NOT_APPLICABLE | the reason it was not
+        checks = self._checks(ctx, th, {(a.branch_id, a.type) for a in found})
         alerts = sorted(
             # an alert is raised only where its type was evaluated for the branch (a stale or short window is not read)
-            (a for a in found if a is not None and checks.get((a.branch_id, a.type)) not in DATA_REASONS),
+            (a for a in found if checks.get((a.branch_id, a.type)) not in DATA_REASONS),
             key=lambda a: (a.severity != "high", a.branch_id, a.type, str(a.period.start), a.product_id or ""),
         )
         evaluated = [k for k, s in TYPES.items() if self._evaluated(ctx, k, s.source)]
@@ -266,9 +270,24 @@ class AlertsEngine(Engine):
             return None, "insufficient_data"
         return d, None
 
-    def _checks(self, ctx: RunContext, th: Thresholds) -> dict[tuple[str, str], str | None]:
+    @staticmethod
+    def _judged(ctx: RunContext, kind: str, branch: str) -> bool:
+        """The type's source engine had enough to judge the branch by (an engine that does not say: taken as yes)."""
+        up = ctx.upstream(TYPES[kind].source)
+        data = up.data if up is not None else {}
+        if kind in SALES_TYPES and "judged" in data:
+            end = pd.Timestamp(ctx.marts.complete_until[branch])
+            recent = [d for d in data["judged"].get(branch, ()) if end - pd.Timedelta(days=KPI_DAYS - 1) <= d <= end]
+            return len(recent) >= MIN_KPI_DAYS
+        key = {"product_decline": "compared", "forecast_drift": "drift_checked"}.get(kind, "")
+        return key not in data or branch in data[key]
+
+    def _checks(
+        self, ctx: RunContext, th: Thresholds, found: Collection[tuple[str, str]] = ()
+    ) -> dict[tuple[str, str], str | None]:
         """For every branch and type: None (evaluated), NOT_APPLICABLE, or why it was not evaluated. Unknown is never
-        "nothing found": a type is evaluated only when its source ran and the branch has enough, recent data."""
+        "nothing found": a type is evaluated only when its source ran and could judge the branch, and the branch has
+        enough, recent data. `found`: the (branch, type) of this run's alerts, which stand."""
         daily = ctx.marts.branch_daily
         by_branch = dict(tuple(daily.groupby(daily["branch_id"].astype(str))))
         out: dict[tuple[str, str], str | None] = {}
@@ -290,10 +309,10 @@ class AlertsEngine(Engine):
                     )
                 elif window is None:
                     out[(branch, kind)] = why  # no recent actuals: nothing was scored for the branch, drift included
-                elif kind == "forecast_drift":
-                    out[(branch, kind)] = None  # live accuracy scored
                 elif kind in SALES_TYPES and (not enough_history or low_volume(history)):
                     out[(branch, kind)] = "insufficient_data"  # MIN_HISTORY_DAYS of history and MIN_DAILY_ORDERS (P2-1)
+                elif (branch, kind) not in found and not self._judged(ctx, kind, branch):
+                    out[(branch, kind)] = "not_scored" if kind == "forecast_drift" else "insufficient_data"
                 elif kind in COST_SHARES and (
                     COST_SHARES[kind][1] not in window or window[COST_SHARES[kind][1]].isna().any()
                 ):

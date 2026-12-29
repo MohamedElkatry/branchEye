@@ -20,6 +20,15 @@ Every AI part tested as a user would, against numbers worked out from the raw ro
   (`network_weights`): a day one branch did not send read as a weak day of the network, and a weekday most branches
   close on was missing. One product per master id; occasions per branch and its own calendar (a branch that opened before
   Eid read as an Eid effect); shares of what was sold; a stray order opens no trading hour.
+- **Alerts 0.1.1, anomaly 0.1.2, product performance 0.1.1, root cause 0.1.1 (C-072).** "Checked" means its engine could
+  judge the branch: under 57 days, around Ramadan, or with nothing to compare, the branch was reported clear and its open
+  alerts were closed. A product decline must be 3 times what chance does: 0.28 false declines per unchanged branch
+  before, 0.00 to 0.01 now (8 products); the price: a fall of 70% in a product selling 0.8 a day is found in 49% of
+  branches instead of 78%, at 1.5 a day 87% instead of 99%, from 3 a day all of them as before. Waste causes per trading
+  day.
+- **Weekly summary 0.1.1, recommendations 0.1.1 (C-072).** The biggest loss is the top alert and the first card (a loss is
+  a negative number and came last); every branch with a critical alert is counted; stock, staffing and labour cards are
+  not buried by menu ideas.
 - **Metrics.** A percentage of zero net sales is unknown (it was infinite, which is not valid JSON); labour cost and
   labour % are unknown until .NET declares `labour_account_codes` (they were 0).
 

@@ -10,8 +10,9 @@ Sources (each optional; an absent one is listed in `sources_missing`, never trea
   peak_hours        a staffing suggestion with staff to add (needs labour hours): impact = staff to add
   inventory         stockout_risk / reorder_now items: impact = the suggested quantity (off until .NET sends stock)
   labour            per branch, the forecast days' understaffed hours (off until .NET sends labour hours)
-Ranking: cards with a money impact first, by impact x confidence; then the others by confidence. Units are never
-mixed in one score. Duplicates (same kind, branch and source_ref) keep the first. At most MAX_ITEMS cards.
+Ranking: cards with a money impact first, by its size (a loss is negative) x confidence; then the others by confidence,
+and at the same confidence what runs out or is short today before a menu idea (KIND_ORDER). Units are never mixed in one
+score. Duplicates (same kind, branch and source_ref) keep the first. At most MAX_ITEMS cards.
 """
 
 from __future__ import annotations
@@ -30,6 +31,7 @@ MAX_ITEMS = 50
 SOURCES = ("alerts", "menu_engineering", "peak_hours", "inventory", "labour")
 SEVERITY_CONFIDENCE = {"high": 0.9, "medium": 0.7, "low": 0.5}
 RULE_CONFIDENCE = 0.6  # menu, staffing, stock and labour rules: a rule, not a measured effect
+KIND_ORDER = ("alert", "stock", "staffing", "labour", "menu")
 CLOSED_STATES = ("resolved",)
 
 
@@ -40,7 +42,7 @@ def enabled() -> bool:
 def _card(kind: str, branch: str | None, source: str, ref: str | None, impact: float | None, unit: str | None,
           confidence: float, key: str, params: dict[str, Any], assumptions: list[str] | None = None) -> Recommendation:  # fmt: skip
     rid = "rec_" + _digest({"kind": kind, "branch": branch, "source": source, "ref": ref})
-    score = (impact or 0.0) * confidence if unit == "money" else 0.0
+    score = abs(impact or 0.0) * confidence if unit == "money" else 0.0
     return Recommendation(
         recommendation_id=rid, rank=1, kind=kind, branch_id=branch, source=source, source_ref=ref,
         impact=_round(impact), impact_unit=unit if impact is not None else None, confidence=confidence,
@@ -51,7 +53,7 @@ def _card(kind: str, branch: str | None, source: str, ref: str | None, impact: f
 
 class RecommendationsEngine(Engine):
     name = "recommendations"
-    version = "0.1.0"
+    version = "0.1.1"  # 0.1.1: the biggest loss first; stock and staffing before menu ideas
     depends_on = ()
     # run after them when they run; none is required. insight_builder only for the order (the plan keeps action cards
     # after insights), it is not a source
@@ -82,7 +84,7 @@ class RecommendationsEngine(Engine):
                 seen.add(k)
                 unique.append(c)
         unique.sort(key=lambda c: (c.impact_unit != "money" or c.impact is None, -c.score, -c.confidence,
-                                   c.recommendation_id))  # fmt: skip
+                                   KIND_ORDER.index(c.kind), c.recommendation_id))  # fmt: skip
         ranked = [c.model_copy(update={"rank": i}) for i, c in enumerate(unique[:MAX_ITEMS], start=1)]
         result = RecommendationsResult(
             run=EngineRun(run_id=ctx.run_id, tenant_id=snap.tenant_id, engine_name=self.name,

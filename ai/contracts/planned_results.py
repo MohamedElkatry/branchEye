@@ -228,7 +228,7 @@ class Recommendation(Contract):
     impact: float | None = None
     impact_unit: str | None = None  # money | count | pct
     confidence: float = Field(ge=0, le=1)
-    score: float  # impact x confidence, the ranking key (0 when the impact is unknown)
+    score: float  # size of the impact (a loss is negative) x confidence, the ranking key; 0 when it is unknown
     title_key: str
     text_key: str
     params: dict[str, Any] = {}

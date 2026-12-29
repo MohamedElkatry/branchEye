@@ -535,7 +535,8 @@ NotEvaluatedReason = Annotated[str, *_open(NOT_EVALUATED_REASONS, "not evaluated
 class TypeNotEvaluated(Contract):
     type: AlertType
     reason: NotEvaluatedReason  # source_not_run: its engine did not complete; not_scored: live accuracy did not run;
-    # insufficient_data / stale_data: too few or too old days for the branch; cost_unknown: a day's cost is unknown
+    # insufficient_data / stale_data: too few or too old days for the branch, or none like them to compare with (the
+    # weeks after Ramadan); cost_unknown: a day's cost is unknown
 
 
 class BranchAlertCoverage(Contract):

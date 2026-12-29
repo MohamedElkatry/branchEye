@@ -46,7 +46,7 @@ SOURCES = {"alerts": "alerts", "root_cause": "root-causes", "action_plans": "act
 
 class WeeklySummaryEngine(Engine):
     name = "weekly_summary"
-    version = "0.1.0"
+    version = "0.1.1"  # 0.1.1: a loss counts by its size; every branch with a critical alert is counted
     depends_on = ("alerts",)
     optional_deps = ("root_cause", "action_plans", "forecast_screen", "menu_engineering")
     requires = ("sales",)
@@ -91,9 +91,9 @@ class WeeklySummaryEngine(Engine):
 
     @staticmethod
     def _top(alerts: list[dict[str, Any]]) -> dict[str, Any] | None:
-        """The most severe alert, then the largest money impact estimate (unknown last), then the id."""
+        """The most severe alert, then the most money, lost or gained (unknown last), then the id."""
         return min(alerts, default=None, key=lambda a: (SEVERITY_ORDER.get(a["severity"], 9),
-                                                        -(a["impact_estimate"] or 0.0), a["alert_id"]))  # fmt: skip
+                                                        -abs(a["impact_estimate"] or 0.0), a["alert_id"]))  # fmt: skip
 
     def _alert_lines(
         self, alerts: list[dict[str, Any]], docs: dict[str, dict[str, Any]], currency: str,
@@ -154,10 +154,11 @@ class WeeklySummaryEngine(Engine):
         status = tenant_alert_status(docs["alerts"], branches)
         lines = self._alert_lines(alerts, docs, str(docs["alerts"].get("currency", "")), status,
                                   not_checked_count(docs["alerts"], None))  # fmt: skip
-        worst = sorted({str(a["branch_id"]) for a in alerts if a["severity"] == "high"})[:MAX_ATTENTION]
+        worst = sorted({str(a["branch_id"]) for a in alerts if a["severity"] == "high"})
         if worst:
             lines.append(SummaryLine(kind="attention_branches", text_key="summary.attention_branches",
-                                     params={"count": len(worst)}, refs=worst, source_kind="alerts"))  # fmt: skip
+                                     params={"count": len(worst)}, refs=worst[:MAX_ATTENTION],
+                                     source_kind="alerts"))  # fmt: skip
         lines += self._forecast_lines(next((s for s in docs.get("forecast-screen", {}).get("scopes", [])
                                             if s["scope"] == "network"), None))  # fmt: skip
         lines += self._menu_lines(next((s for s in docs.get("menu-engineering", {}).get("scopes", [])

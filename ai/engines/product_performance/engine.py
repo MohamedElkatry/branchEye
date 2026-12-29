@@ -8,7 +8,9 @@ Per branch, over its last WINDOW_DAYS complete days (up to the day its data is f
   product that dominates its branch is still compared fairly; a branch selling only that product falls back to the
   DECLINE_PCT rule), for a product that sold at least MIN_PRIOR_QTY units in the earlier window and was on sale for
   the whole of it (a product launched inside it is not compared). A branch-wide fall (Ramadan, summer) is not a
-  product decline. observed = units in the last window; expected = the earlier rate x the last window's trading days.
+  product decline, and neither is luck: the missing units must be at least MIN_SIGMAS times what the count of a product
+  that did not change moves by itself (one that sells 20 in four weeks is 30% lower nearly one time in four).
+  observed = units in the last window; expected = the earlier rate x the last window's trading days.
 - menu class (Kasavana-Smith) in each window: popularity is high when the product's share of units is at least 70%
   of an equal share (0.7 / number of products sold); margin is high when its unit contribution margin (net sales -
   cost, per unit) is at least the unit-weighted average of the products with a known cost. Classes: star (high,
@@ -18,11 +20,13 @@ Per branch, over its last WINDOW_DAYS complete days (up to the day its data is f
   RAMADAN_SHIFT or more in their share of Ramadan days (data/calendar.py through the anomaly engine's calendar_info, Hijri countries, point in time). The
   product mix changes in Ramadan (lunch items fall, iftar items rise), so the decline may be the season, not the
   product: consumers say so (the alerts engine keeps it medium, off the bell, with its own reason text).
+`data["compared"]`: the branches with a product whose full stop would count; in the others nothing could be compared.
 Signals only: the `products` result shape is not in the .NET contract yet, so nothing is published from here.
 """
 
 from __future__ import annotations
 
+import math
 import os
 
 import pandas as pd
@@ -38,6 +42,7 @@ WINDOW_DAYS = 28
 MIN_PRIOR_QTY = 20.0
 DECLINE_PCT = 30.0
 RELATIVE_POINTS = 15.0  # the product must fall this many points more than its branch
+MIN_SIGMAS = 3.0  # by luck alone: one product in 700, so a chain with long menus is not shown a false fall every day
 POPULARITY_FACTOR = 0.7  # Kasavana & Smith (1982)
 RAMADAN_SHIFT = 0.25  # share of Ramadan days between the two windows
 
@@ -45,6 +50,12 @@ RAMADAN_SHIFT = 0.25  # share of Ramadan days between the two windows
 def rate_change(now: float, before: float, days_now: int, days_before: int) -> float | None:
     """% change in units per trading day between two windows; None when nothing sold in the earlier one."""
     return (now / days_now / (before / days_before) - 1) * 100 if before > 0 else None
+
+
+def by_chance(before: float, now: float, days_before: int, days_now: int) -> float:
+    """Units by which `now` misses the earlier rate by luck alone (one standard deviation) when nothing changed.
+    shortcut: units sold one by one (Poisson); a product bought by the dozen moves more, use its daily spread then."""
+    return math.sqrt(max(before + now, 0.0) * days_now / days_before)
 
 
 def menu_classes(frame: pd.DataFrame) -> pd.Series:
@@ -68,7 +79,7 @@ def menu_classes(frame: pd.DataFrame) -> pd.Series:
 
 class ProductPerformanceEngine(Engine):
     name = "product_performance"
-    version = "0.1.0"
+    version = "0.1.1"  # 0.1.1: a fall that chance explains is not a decline; `compared`
     depends_on = ()  # C-055: no engine reads the metrics output (every engine reads the shared marts), so a failed
     # metrics run must not skip it; `metrics` stays an ordering dependency
     optional_deps = ("metrics", "supplier_prices")
@@ -83,6 +94,7 @@ class ProductPerformanceEngine(Engine):
         products = dict(tuple(m.product_daily.groupby(m.product_daily["branch_id"].astype(str))))
         daily = dict(tuple(m.branch_daily.groupby(m.branch_daily["branch_id"].astype(str))))
         signals: list[Signal] = []
+        compared: set[str] = set()
         warnings: list[str] = []
         calendars: dict = {}  # per country
         first, final = (pd.Timestamp(d).date() for d in ctx.snapshot.window)
@@ -120,6 +132,8 @@ class ProductPerformanceEngine(Engine):
                 now_qty = float(windows[last]["qty"].get(product, 0.0))
                 expected = before_qty / trading[prior] * trading[last]
                 change = (now_qty - expected) / expected * 100
+                if expected >= MIN_SIGMAS * by_chance(before_qty, 0.0, trading[prior], trading[last]):
+                    compared.add(branch)
                 cls_now, cls_before = classes[last].get(product), classes[prior].get(product)
                 # no sales at all now: no class can be set from the last window, so the earlier one stands
                 cls_shown = cls_now if now_qty > 0 else cls_before
@@ -129,7 +143,12 @@ class ProductPerformanceEngine(Engine):
                     if change <= -DECLINE_PCT
                     else None
                 )
-                if change <= -DECLINE_PCT and (rest_change is None or change - rest_change <= -RELATIVE_POINTS):
+                chance = by_chance(before_qty, now_qty, trading[prior], trading[last])
+                if (
+                    change <= -DECLINE_PCT
+                    and expected - now_qty >= MIN_SIGMAS * chance
+                    and (rest_change is None or change - rest_change <= -RELATIVE_POINTS)
+                ):
                     signals.append(
                         self._signal(ctx, "product_decline", scope, last, now_qty, expected,
                                      {"pct_change": round(change, 1), "branch_pct_change": round(branch_change, 1),
@@ -149,7 +168,7 @@ class ProductPerformanceEngine(Engine):
                         self._signal(ctx, "product_class_change", scope, last, now_qty, expected,
                                      {"from": cls_before, "to": cls_now, "window_days": WINDOW_DAYS})
                     )  # fmt: skip
-        return EngineOutput(signals=signals, warnings=warnings)
+        return EngineOutput(data={"compared": compared}, signals=signals, warnings=warnings)
 
     @staticmethod
     def _trading_days(daily: pd.DataFrame, w: tuple[pd.Timestamp, pd.Timestamp]) -> int:

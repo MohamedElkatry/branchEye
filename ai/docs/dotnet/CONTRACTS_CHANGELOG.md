@@ -928,6 +928,19 @@ is added, removed or retyped**; what a value means in a corner case changes. .NE
   each branch with itself by its own country's calendar. No share is negative or above 100 after refunds.
 - **peak-hours**: `avg_orders_per_hour` counts hours with at least 2% of the busiest hour's orders (one order at 3 am
   opened an hour); the network has no previous period when a branch sent too few days in it; `staff_needed` as above.
+- **alerts**, `branch_coverage`: a type is in `types_evaluated` only when its engine could judge the branch: sales need 5
+  scored days in the last 7, `product_decline` a product sold long enough to compare, `forecast_drift` 14 scored
+  forecast days. Otherwise `insufficient_data` / `not_scored`, and an open alert stays open (`monitoring_unavailable`)
+  instead of being resolved. **Expect more `partial`**: a Saudi branch without served forecasts has no usual level to compare
+  with in the first two weeks of Ramadan and for two months after Eid; it was reported as "no alerts" then.
+- **alerts**, `product_decline`: the missing units must also be 3 times what luck alone explains, so a product that sells
+  a few units a week is no longer reported for a quiet month.
+- **root-causes**, waste: `now` and `before` are per trading day in both periods.
+- **weekly-summaries**, **strategic-assessments**: `top_alert` is the one with the most money, lost or gained (a loss of
+  9,000 came after 120 of extra cost); `attention_branches.count` counts every branch with a critical alert, `refs`
+  still names five.
+- **recommendations**: `score` = size of the impact x confidence, so the biggest loss is first (it was negative and came
+  last); at the same confidence stock, staffing and labour come before menu ideas.
 
 ## C-030 to C-034: assistant contracts, proposed (23 Dec 2026, branch `feat/assistant-agents`, not merged)
 

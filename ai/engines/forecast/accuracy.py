@@ -161,6 +161,13 @@ def summarize(rows: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(out)
 
 
+def judged(rows: pd.DataFrame, as_of: date) -> set[str]:
+    """The branches with enough scored days for a drift alert; whether another branch drifted is unknown."""
+    end = pd.Timestamp(as_of)
+    n = rows.loc[rows["date"].between(end - pd.Timedelta(days=DRIFT_DAYS - 1), end), "branch_id"].value_counts()
+    return {str(b) for b in n.index[n >= MIN_DRIFT_ROWS]}
+
+
 def drift(rows: pd.DataFrame, as_of: date) -> list[dict[str, Any]]:
     """Drift alerts per branch (see the module doc), each with its i18n key and params."""
     alerts = []
