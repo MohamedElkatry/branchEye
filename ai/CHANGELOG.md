@@ -2,6 +2,16 @@
 
 Changes to `.NET`-facing contracts are recorded separately in `docs/dotnet/CONTRACTS_CHANGELOG.md`.
 
+## Branch `fix/p1-isolation` (30 Dec 2026, from `fix/c055-graphify` c0cc989)
+
+Three P1 findings of the 30 Dec read-only review: tenant/branch isolation and service auth. Report
+`docs/review/P1_FIXES_2026-12-30.md`.
+- **Security, network findings (`agent/tools/shaping.py`, `tool_gateway.py`, `context.py`, `loop.py`):** a tenant-wide
+  insight is shown only when the user is proven to see every branch (H4). Until now it was shown to branch-limited users
+  when .NET did not filter it. `tests/test_result_scope.py` expected the old behaviour. Its expectation is changed with a
+  dated note, and the case is kept. New: `tests/test_assistant_isolation.py` (28 tests). Cherry-picked from
+  `feat/assistant-model-bench` 6fe6cd8 (code identical; this changelog entry moved to its own section).
+
 ## Branch `fix/pre-launch-3` (26 Dec 2026, from `fix/pre-launch-2` de91b2a; local commits, not pushed)
 
 The owner's review of de91b2a: three items, one commit each. Report `docs/review/PRE_LAUNCH_3_REPORT.md`. Tests:

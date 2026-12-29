@@ -56,6 +56,7 @@ class BranchFacts:
 class TenantFacts:
     branches: dict[str, BranchFacts] = field(default_factory=dict)
     snapshot_id: str | None = None
+    tenant_branch_ids: frozenset[str] | None = None  # every branch in the tenant's snapshot; None = not known
 
 
 class FactsSource(Protocol):
@@ -136,7 +137,8 @@ class SnapshotFacts:
             return TenantFacts()
         if owner != tenant_id:
             return TenantFacts()
-        return TenantFacts({b: facts.branches[b] for b in branch_ids if b in facts.branches}, facts.snapshot_id)
+        mine = {b: facts.branches[b] for b in branch_ids if b in facts.branches}
+        return TenantFacts(mine, facts.snapshot_id, frozenset(facts.branches) if facts.branches else None)
 
 
 def safe_page(req: ChatRequest) -> dict[str, str]:

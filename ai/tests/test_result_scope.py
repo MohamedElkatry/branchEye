@@ -129,5 +129,12 @@ def test_insights_keep_the_latest_run_and_only_the_users_branches():
     )
     out = ToolGateway(Mock(), u).execute_detailed(ToolCall(id="i", name="get_insights", arguments={}))
     assert out.result.ok, out.code
-    assert [i["title_key"] for i in out.result.data["insights"]] == ["insight.mine", "insight.tenant_wide"]
-    assert out.scope_dropped == 1 and out.status == "ok"
+    # 29 Dec 2026: the tenant-wide row is no longer kept for this user. It sums branch 8 too, which they may not see
+    # (ENGINES_PRODUCTION_AUDIT H4), and nothing proves they see every branch. Until then it was kept.
+    assert [i["title_key"] for i in out.result.data["insights"]] == ["insight.mine"]
+    assert out.scope_dropped == 2 and out.status == "ok"
+    # the facts may claim the tenant has branch 3 only: the document's branch 8 row still disproves it
+    claimed = ToolGateway(Mock(), u, tenant_branches=frozenset({"3"})).execute_detailed(
+        ToolCall(id="i", name="get_insights", arguments={})
+    )
+    assert [i["title_key"] for i in claimed.result.data["insights"]] == ["insight.mine"]

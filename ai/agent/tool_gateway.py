@@ -134,8 +134,10 @@ class ToolGateway:
         stale_after_hours: float = 48.0,
         local: dict[str, Callable[[dict[str, Any]], Any]] | None = None,
         drafts: DraftPolicy | None = None,
+        tenant_branches: frozenset[str] | None = None,
     ):
         self.client = client
+        self.tenant_branches = tenant_branches  # every branch of the tenant, from trusted facts; None = unknown
         self.user = user
         self.tools = tools  # enabled tool names (agent/tools/availability.py); None = every catalog tool
         self.max_result_bytes = max_result_bytes
@@ -236,6 +238,7 @@ class ToolGateway:
             now=self.now,
             stale_after_hours=self.stale_after_hours,
             max_bytes=self.max_result_bytes,
+            tenant_branches=self.tenant_branches,
         )
         if shaped.dropped:
             log.warning("result of %s held %d rows outside the user's scope (C-034)", spec.name, shaped.dropped)
