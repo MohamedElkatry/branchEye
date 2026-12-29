@@ -1,4 +1,4 @@
-"""The first day of the week: Monday (the default), Sunday or Saturday, per the owner (29 Dec 2026).
+"""The first day of the week: Sunday (the default), Saturday or Monday, per the owner (29 Dec 2026).
 
 The bench planner computes a week's days itself (to check that a result covers the period asked for, and to name
 the dates it may print). .NET resolves `this_week` on its side; the per-tenant setting is a contract request.
@@ -39,9 +39,9 @@ def test_this_and_last_week_follow_the_first_day(
     assert span("last_week", today, start) == (date.fromisoformat(last_first), date.fromisoformat(last_end))
 
 
-def test_monday_is_the_default() -> None:
-    assert hybrid.WEEK_START == "monday"
-    assert span("this_week", "2026-12-29") == span("this_week", "2026-12-29", "monday")
+def test_sunday_is_the_default() -> None:
+    assert hybrid.WEEK_START == "sunday"
+    assert span("this_week", "2026-12-29") == (date(2026, 12, 27), date(2026, 12, 29))
 
 
 def test_the_module_setting_reaches_every_helper(monkeypatch: pytest.MonkeyPatch) -> None:

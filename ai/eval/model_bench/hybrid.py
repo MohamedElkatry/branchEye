@@ -46,10 +46,10 @@ MAX_TOPICS = 3
 # LLM call 2 (`--explain`): on the 195 runs the model's explanation added nothing to the score, took most of the turn's
 # time and gave false causes (docs/review/MODEL_BENCH.md). Off: code writes the whole answer.
 EXPLAIN = False
-# The first day of the week (owner, 29 Dec 2026: Monday, Sunday or Saturday; Monday by default). `--week-start` sets it.
+# The first day of the week (owner, 29 Dec 2026: Saturday, Sunday or Monday; Sunday by default). `--week-start` sets it.
 # .NET resolves `this_week` on its own side: the per-tenant setting is a contract request, not decided here.
 WEEK_STARTS = {"monday": 0, "saturday": 5, "sunday": 6}  # date.weekday() of the first day
-WEEK_START = "monday"
+WEEK_START = "sunday"
 PERIODS = ["today", "this_week", "last_week", "this_month", "last_month"]
 METRICS = ["net_sales", "operating_profit", "operating_margin_pct", "cost_of_sales_pct", "waste_pct", "labour_pct"]
 # Every measure a branch can be ranked or tested by, and the tool whose result carries it for each branch. The KPIs come

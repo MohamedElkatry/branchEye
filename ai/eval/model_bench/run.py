@@ -1085,7 +1085,7 @@ def main() -> None:
     p.add_argument("--arch", default="A", choices=("A", "B"), help="A: the product's agent; B: the hybrid")
     p.add_argument("--explain", action="store_true", help="B: add the model's own words around the figures (call 2)")
     p.add_argument(
-        "--week-start", choices=("monday", "sunday", "saturday"), default="monday", help="B: first day of a week"
+        "--week-start", choices=("sunday", "saturday", "monday"), default="sunday", help="B: first day of a week"
     )
     p.add_argument("--cpu", action="store_true", help="CPU only (no GPU), --threads threads")
     p.add_argument("--threads", type=int, default=4)
