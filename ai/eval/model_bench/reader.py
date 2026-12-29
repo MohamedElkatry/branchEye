@@ -35,6 +35,7 @@ _MEASURES: list[tuple[str, str]] = [
     ("labour_pct", METRICS["labour_pct"]),
 ]
 _BARE = 2  # the last two: the topic's bare word, read as the share when branches are ranked by it
+AMOUNT = {"waste_pct": "waste_cost", "labour_pct": "labour_cost"}  # "how is waste?" asks about the cost and its items
 # What a measure is about, and the topics that are not measures
 TOPIC_OF = {
     "net_sales": "sales", "operating_profit": "profit", "operating_margin_pct": "margin", "cost_of_sales_pct": "food_cost",
@@ -45,6 +46,7 @@ _TOPICS = {
     "supplier_prices": r"\bsuppliers?\b|\bvendors?\b|مورد",
     "inventory": r"\bstock\b|\binventory\b|\brun(?:s|ning)? out\b|\bstock-?outs?\b|مخزون|نواقص",
 }
+DETAILS = ["waste", "labour", "supplier_prices"]  # what can be shown for the branch whose measure moved most
 _CITIES = {  # the English name a branch record carries -> the Arabic one a question uses
     "riyadh": "رياض", "jeddah": "جده", "makkah": "مكه", "mecca": "مكه", "madinah": "مدينه المنوره", "medina": "مدينه المنوره",
     "dammam": "دمام", "khobar": "خبر", "al khobar": "خبر", "dhahran": "ظهران", "jubail": "جبيل", "taif": "طائف", "tabuk": "تبوك",
@@ -52,6 +54,18 @@ _CITIES = {  # the English name a branch record carries -> the Arabic one a ques
     "jazan": "جازان", "al ahsa": "احساء", "hofuf": "هفوف",
 }  # fmt: skip
 _EXCEPT = r"(?:\b(?:except|excluding|besides|other than|apart from|but not|not counting)\b(?: for)?|(?<!\w)(?:(?:ما ?)?عدا|باستثناء|بدون|غير|الا)(?!\w))"
+_ENDS = {  # the end of a ranking; best and worst depend on the measure
+    "high": r"\b(?:highest|(?<!at )most|top|biggest|largest|maximum)\b|(?<!\w)(?:ال)?(?:اعلي|اكثر|اكبر)(?!\w| من)",
+    "low": r"\b(?:lowest|(?<!at )least|smallest|fewest|minimum|bottom)\b|(?<!\w)(?:ال)?(?:اقل|ادني|اصغر)(?!\w| من)",
+    "best": r"\b(?:best|strongest)\b|(?<!\w)(?:ال)?(?:افضل|احسن|اقوي)(?!\w)",
+    "worst": r"\b(?:worst|weakest)\b|(?<!\w)(?:ال)?(?:اسوا|اضعف|اردا)(?!\w)",
+}
+_MOVES = {  # the direction of the change a question is about
+    "fall": r"\b(?:fell|fall(?:s|en|ing)?|drop(?:s|ped|ping)?|declin(?:e|ed|es|ing)|decreas(?:e|ed|es|ing)|down|low(?:er)?|lost|shrank|shrunk)\b"
+    r"|نزل|نازل|انخفض|انخفاض|منخفض|هبط|هبوط|تراجع|(?<!\w)[وف]?(?:قل|قلت|طاح|طاحت|نقص|نقصت)(?!\w)",
+    "rise": r"\b(?:rose|ris(?:e|es|en|ing)|increas(?:e|ed|es|ing)|gr[eo]w(?:s|n|ing|th)?|up|high(?:er)?|jump(?:s|ed)?|improv(?:e|ed|es|ing)|climb(?:s|ed)?)\b"
+    r"|زاد|ازداد|زياده|ارتفع|ارتفاع|مرتفع|(?<!\w)[وف]?(?:طلع|طلعت|صعد|صعدت|عالي|عاليه|غلي|غليت|تحسن|تحسنت)(?!\w)",
+}
 _FILLER = r"(?:\s+(?:in|the|my|our|all|branch(?:es)?|في|فرع|فروع|فرعي|فروعي|مدينه|حق))*\s+"
 _GROUP = re.compile(
     r"\bbranches\b|\bwhich\b|فروع|(?<!\w)(?:اي|وش|ايش|انهي) فرع"
@@ -75,6 +89,8 @@ class Reading:
     left_out: list[str] = field(default_factory=list)  # "all branches except Jeddah"
     group: bool = False  # the city's branches as a group: "my Riyadh branches", «أي فرع بالرياض»
     condition: bool = False
+    end: str | None = None  # the end of a ranking it asks for: a key of _ENDS
+    move: str | None = None  # the change it asks about: fall or rise
     leans: bool = False  # it leans on the question before it: "and Jeddah?"
 
 
@@ -99,6 +115,8 @@ def read(message: str, cities: list[str]) -> Reading:
     topics = [(at, TOPIC_OF[name]) for at, name in found]
     topics += [(m.start(), name) for name, pattern in _TOPICS.items() for m in re.finditer(pattern, text)]
     periods = list(dict.fromkeys(periods_named(message)))
+    ends = [name for name, pattern in _ENDS.items() if re.search(pattern, text)]
+    turns = [name for name, pattern in _MOVES.items() if re.search(pattern, text)]
     out = Reading(
         measures=list(dict.fromkeys(name for _, name in sorted(found))),
         bare=plain,
@@ -106,6 +124,8 @@ def read(message: str, cities: list[str]) -> Reading:
         period=periods[0] if len(periods) == 1 and periods[0] != "?" else None,
         group=bool(_GROUP.search(text)),
         condition=bool(_CONDITION.search(text)),
+        end=ends[0] if len(ends) == 1 else None,
+        move=turns[0] if len(turns) == 1 else None,
         leans=bool(_CONNECTIVE.match(text)) or len(text.split()) <= 4,
     )
     for city in cities:
@@ -117,22 +137,29 @@ def read(message: str, cities: list[str]) -> Reading:
     return out
 
 
+def complete(said: Reading, before: Reading) -> Reading:
+    """A question that leans on the one before it takes from it what it does not say itself."""
+    if not said.leans:
+        return said
+    if not said.measures:
+        said.measures, said.bare = before.measures, before.bare
+    said.period, said.end, said.move = said.period or before.period, said.end or before.end, said.move or before.move
+    return said
+
+
 def earlier(history: list[dict[str, Any]], cities: list[str]) -> Reading:
     """The reading of the user's previous question, itself completed by the ones it leans on."""
     before = Reading()
     for message in (str(m.get("content", "")) for m in history if m.get("role") == "user"):
-        now = read(message, cities)
-        if now.leans:
-            now.measures, now.period = now.measures or before.measures, now.period or before.period
-        before = now
+        before = complete(read(message, cities), before)
     return before
 
 
 def settle(
     intent: dict[str, Any], said: Reading, before: Reading, city_of: dict[str, str]
 ) -> tuple[dict[str, Any], dict[str, Any]]:
-    """The model's form with the words' reading over it, and what that changed: field -> [the model's, the words']. `before`
-    is the reading of the user's previous question, for one that leans on it. `city_of`: the user's branches."""
+    """The model's form with the words' reading over it, and what that changed: field -> [the model's, the words']. `said`
+    is complete()d; `before` is the reading of the user's previous question. `city_of`: the user's branches."""
     form, changed = dict(intent), dict[str, Any]()
 
     def put(name: str, value: Any) -> None:
@@ -145,7 +172,7 @@ def settle(
     if form.get("workflow") == "conditional" and not said.condition and not (said.leans and before.condition):
         # a condition nobody set: its first branch is what the model took the question to ask for
         put("workflow", (form.get("condition") or {}).get("then", "unsupported"))
-    measures = said.measures or (before.measures if said.leans else [])
+    measures = said.measures
     if len(measures) == 1:
         if form.get("workflow") == "conditional" and form.get("condition"):
             if form["condition"].get("metric") != measures[0]:
@@ -153,10 +180,15 @@ def settle(
                 form["condition"] = {**form["condition"], "metric": measures[0]}
         else:
             put("metric", measures[0])
-    if form.get("workflow") == "kpi" and form.get("metric") in said.bare:
+    if form.get("workflow") in ("kpi", "profit_drivers", "waste", "labour") and form.get("metric") in said.bare:
         put("workflow", TOPIC_OF[form["metric"]])  # the cost, its change and what is behind it, not one percentage
-    if period := said.period or (before.period if said.leans else None):
-        put("period", period)
+        put("metric", AMOUNT[form["metric"]])
+    if form.get("workflow") == "biggest_change_detail" and not form.get("detail"):
+        about = [t for t in said.topics if t in DETAILS and t != TOPIC_OF[form.get("metric") or "operating_profit"]]
+        if about:  # "... then show its waste": of the branch found, not of all of them
+            put("detail", about[0])
+    if said.period:
+        put("period", said.period)
 
     named = [b for b in form.get("branches") or [] if b in city_of]
     here = [b for b, c in city_of.items() if c in (said.cities or city_of.values()) and c not in said.left_out]

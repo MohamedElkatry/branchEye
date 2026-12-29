@@ -36,6 +36,22 @@ def test_the_basis_line_is_written_by_code(lang, until, basis):
     assert text.splitlines()[-1] == basis
 
 
+@pytest.mark.parametrize(
+    "period, english, arabic",
+    [
+        ("this_month", "this month", "هذا الشهر"),
+        ("last_week", "last week", "الأسبوع الماضي"),
+        ("2026-12-01..2026-12-07", "2026-12-01..2026-12-07", "2026-12-01..2026-12-07"),
+    ],
+)
+def test_the_basis_line_names_the_period_in_words(period, english, arabic):
+    data = {"currency": "SAR", "branches": [{"branch_id": "3", "period": period, "net_sales": 5000.0}]}
+    ledger, used = build("get_kpis", data, {"net_sales"})
+    for lang, words in (("en", english), ("ar", arabic)):
+        text = compose(Verification(text="ok", used=used), ledger, [], lang=lang)
+        assert f"; {words}; " in text and "_" not in text
+
+
 def test_nothing_used_means_no_basis_line():
     assert "Basis" not in compose(Verification(text="Hello", used=[]), EvidenceLedger(), [], lang="en")
 

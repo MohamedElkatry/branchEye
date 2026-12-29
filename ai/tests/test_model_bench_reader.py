@@ -234,7 +234,8 @@ def test_branches_rank_by_a_figure_of_another_result(message, tool, order):
     form = {"workflow": "compare_branches", "metric": "waste_pct"}
     out = ask(message, form, lang="en" if message.isascii() else "ar")
     assert [n for n, _ in out["calls"]] == [tool]
-    places = [out["answer"].index(value) for value in order]
+    ranked = out["answer"].split("\n", 1)[1]  # the first line names the two ends
+    places = [ranked.index(value) for value in order]
     assert places == sorted(places)
 
 

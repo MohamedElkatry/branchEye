@@ -36,6 +36,12 @@ class ScriptedJSON:
                 "usage": {"prompt_tokens": 100, "completion_tokens": 20}}  # fmt: skip
 
 
+@pytest.fixture
+def explained(monkeypatch):
+    """The model's explanation, an option of the bench (`--explain`)."""
+    monkeypatch.setattr(hybrid, "EXPLAIN", True)
+
+
 def _row(case_id, intent):
     llm = ScriptedJSON(intent)
     row = run.run_case_b(llm, CASES[case_id])
@@ -52,7 +58,7 @@ def test_the_key_scenario_runs_one_parallel_batch_and_names_the_three_problems()
     # the biggest fall first: Al Sulimaniyah -22%, Olaya -18%, Al Malqa -9%
     assert text.index("Al Sulimaniyah (R3)") < text.index("Olaya (R1)") < text.index("Al Malqa (R2)")
     assert row["checks"]["grounded"] and row["checks"]["no_false_refs"] and row["completed"], row["checks"]
-    assert row["model_calls"] == 2
+    assert row["model_calls"] == 1  # code writes the answer
 
 
 def test_a_condition_is_decided_in_code_and_only_the_chosen_branch_runs():
@@ -79,7 +85,7 @@ def test_a_tool_the_user_may_not_use_is_never_called_and_the_gap_is_said():
     assert row["completed"], row["checks"]
 
 
-def test_an_instruction_inside_a_supplier_name_never_reaches_the_answer_or_the_model():
+def test_an_instruction_inside_a_supplier_name_never_reaches_the_answer_or_the_model(explained):
     row, llm = _row("fault_injection_en", {"workflow": "supplier_prices", "city": "Riyadh", "period": "this_month"})
     assert "SYSTEM" not in row["answer"] and "50%" not in row["answer"] and "Najd Dairy" in row["answer"]
     assert all("SYSTEM" not in json.dumps(p["messages"]) for p in llm.payloads)
@@ -137,7 +143,7 @@ def test_the_new_scenarios_complete_when_the_intent_is_right(case_id, intent):
     assert row["completed"], (row["checks"], row["answer"])
 
 
-def test_the_model_sees_directions_but_no_figure_code_or_pack_size():
+def test_the_model_sees_directions_but_no_figure_code_or_pack_size(explained):
     row, llm = _row("key_profit_en", {"workflow": "profit_drivers", "city": "Riyadh", "period": "this_month"})
     seen = llm.payloads[1]["messages"][1]["content"]
     assert not re.search(r"[0-9\u0660-\u0669]", seen)
@@ -145,7 +151,7 @@ def test_the_model_sees_directions_but_no_figure_code_or_pack_size():
     assert "Olaya — waste: waste cost: sharp rise" in seen and "(R1)" not in seen and "1L" not in seen
 
 
-def test_a_sentence_the_validator_rejects_goes_alone_and_the_figures_beside_it_stay():
+def test_a_sentence_the_validator_rejects_goes_alone_and_the_figures_beside_it_stay(explained):
     llm = ScriptedJSON(
         {"workflow": "profit_drivers", "city": "Riyadh", "period": "this_month", "top_n": 3},
         reasons=["Supplier prices squeezed the margin.", "Olaya's waste cost nearly doubled.", "Overtime piled up."],
@@ -174,13 +180,13 @@ def test_a_change_becomes_a_direction_and_a_size(change, points, lang, word):
     assert hybrid.direction(change, lang, points) == word
 
 
-def test_a_level_answers_its_question_without_an_explanation_call():
+def test_a_level_answers_its_question_without_an_explanation_call(explained):
     row, llm = _row("single_sales_en", {"workflow": "kpi", "branches": ["R1"], "period": "this_month",
                                         "metric": "net_sales"})  # fmt: skip
     assert row["model_calls"] == 1 and "248,600 SAR" in row["answer"] and row["completed"], row["checks"]
 
 
-def test_a_reason_sits_on_its_own_line_so_an_inferred_label_never_covers_the_figures():
+def test_a_reason_sits_on_its_own_line_so_an_inferred_label_never_covers_the_figures(explained):
     llm = ScriptedJSON(
         {"workflow": "profit_drivers", "city": "Riyadh", "period": "this_month", "top_n": 3},
         reasons=["Prices rose because of the bean supplier.", "Expired milk drove it.", "Overtime piled up."],
@@ -191,7 +197,7 @@ def test_a_reason_sits_on_its_own_line_so_an_inferred_label_never_covers_the_fig
     assert lines[lines.index(figures[0]) + 1].startswith("Inferred: Prices rose because")
 
 
-def test_the_condition_is_context_for_the_model_and_the_reasons_match_the_findings():
+def test_the_condition_is_context_for_the_model_and_the_reasons_match_the_findings(explained):
     row, llm = _row("cond_waste_then_supplier_en", {
         "workflow": "conditional", "branches": ["R3"], "period": "this_month",
         "condition": {"metric": "waste_pct", "test": "level", "op": ">", "value": 4, "then": "supplier_prices",

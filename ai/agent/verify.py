@@ -742,6 +742,14 @@ def _old_data(stale_data: dict[str, str], lang: str) -> list[str]:
 
 CAUSE_TOOLS = frozenset({"get_root_causes", "investigate"})  # likely causes, never facts
 _BASIS = {"en": "Basis", "ar": "الأساس"}
+_PERIODS = {  # the tools' period names (agent/tools/catalog.py), as the user reads them; a month or a range stays
+    "today": ("today", "اليوم"),
+    "yesterday": ("yesterday", "أمس"),
+    "this_week": ("this week", "هذا الأسبوع"),
+    "last_week": ("last week", "الأسبوع الماضي"),
+    "this_month": ("this month", "هذا الشهر"),
+    "last_month": ("last month", "الشهر الماضي"),
+}
 
 
 def _ranges(points: list[Evidence], used: list[Evidence], ledger: EvidenceLedger, lang: str) -> list[str]:
@@ -781,7 +789,7 @@ def _basis(used: list[Evidence], until: dict[str, str], lang: str) -> str:
     parts = [
         _say(lang, f"branch {where}" if len(branches) == 1 else f"branches {where}" if branches else "your branches",
              f"الفرع {where}" if len(branches) == 1 else f"الفروع {where}" if branches else "فروعك"),
-        *([", ".join(periods)] if periods else []),
+        *([", ".join(_say(lang, *_PERIODS.get(p, (p, p))) for p in periods)] if periods else []),
         _say(lang, f"data until {min(ends)}", f"البيانات حتى {min(ends)}") if ends
         else _say(lang, "data end date unknown", "تاريخ انتهاء البيانات غير معروف"),
         *([_say(lang, f"forecast run {runs[-1]}", f"تاريخ تشغيل التوقع {runs[-1]}")] if runs else []),

@@ -9,8 +9,9 @@
   3. Evidence: every number in the answer is an engine result rendered by code from its evidence ref. Code computes
      no new figures and the model types none. A failed, partial, missing or refused result becomes a limitation,
      stated by the product's own compose().
-  4. LLM call 2 writes the explanation only: a summary, one reason per finding and a next step. The JSON schema
-     allows no digits in those strings, so the model cannot be the source of a number.
+  4. Code writes the answer: a first sentence that answers the question, the figures behind it, and what is missing. A
+     cause appears only where the root-cause data names it. `--explain` adds LLM call 2, words around the same figures:
+     its JSON schema allows no digits, so the model cannot be the source of a number.
   5. The answer goes through the product validator (agent/verify.py) and compose(), the same last net as A.
 
 Specialists are the engines behind the tools; there is one model and no other LLM agent.
@@ -23,6 +24,7 @@ import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
+from datetime import date, timedelta
 from typing import Any, cast
 
 from agent import policy
@@ -35,12 +37,15 @@ from clients.dotnet_client import DotNetClient
 from contracts.tools import ChatRequest, ToolCall, UserContext
 from eval.agent_eval import arabic_ratio
 from eval.model_bench import fixtures
-from eval.model_bench.reader import TOPIC_OF, Reading, earlier, read, settle
+from eval.model_bench.reader import AMOUNT, DETAILS, TOPIC_OF, Reading, complete, earlier, read, settle
 
 DEADLINE_S = 45.0  # agent/loop.py AgentConfig: the same turn budget as A
 TOOL_CAP_S = 30.0
 MAX_CALLS = 8
 MAX_TOPICS = 3
+# LLM call 2 (`--explain`): on the 195 runs the model's explanation added nothing to the score, took most of the turn's
+# time and gave false causes (docs/review/MODEL_BENCH.md). Off: code writes the whole answer.
+EXPLAIN = False
 PERIODS = ["today", "this_week", "last_week", "this_month", "last_month"]
 METRICS = ["net_sales", "operating_profit", "operating_margin_pct", "cost_of_sales_pct", "waste_pct", "labour_pct"]
 # Every measure a branch can be ranked or tested by, and the tool whose result carries it for each branch. The KPIs come
@@ -64,7 +69,6 @@ WORKFLOWS = {
     "conditional": "if a metric meets a condition do one workflow, otherwise another",
     "unsupported": "anything the workflows above do not cover",
 }
-DETAILS = ["waste", "labour", "supplier_prices"]
 NO_DIGITS = "^[^0-9\u0660-\u0669\u06f0-\u06f9]*$"
 # One word of the explanation: no digit in any script, no quote or backslash (the string stays valid JSON), no
 # whitespace but the single space between words (a model that wanted a digit cannot pad with spaces instead).
@@ -271,15 +275,55 @@ class Render:
 T: dict[str, dict[str, Any]] = {
     "en": {
         "problems": "**Top problems**",
-        "findings": "**What the data shows**",
         "next": "**Next step:**",
-        "moved": "{metric} {now} vs {before} the period before ({chg})",
-        "waste": "waste cost {now} vs {before} ({chg})",
-        "top_item": "mostly {item} ({reason}, {cost})",
-        "labour": "labour cost {now} vs {before} ({chg}); overtime {ot} hours vs {otc} hours",
-        "staffing": "overstaffed {over} hours, understaffed {under} hours",
+        "periods": {
+            "today": "today",
+            "this_week": "this week",
+            "last_week": "last week",
+            "this_month": "this month",
+            "last_month": "last month",
+        },
+        "before": {
+            "today": "yesterday",
+            "this_week": "last week",
+            "last_week": "the week before",
+            "this_month": "last month",
+            "last_month": "the month before",
+        },
+        "range": "from {start} to {end}",
+        "range_before": "the period before",
+        # one figure, and one figure against the period before
+        "one": "{metric} at {branch} {period}: {value}.",
+        "each": "{metric} {period}, by branch:",
+        "vs": "vs",
+        "no_before": "{now} (no earlier figure to compare)",
+        "no_figure": "No figure for {metric} at {branch} {period}.",
+        "fell": "{metric} fell at {branch} {period}: {value}.",
+        "rose": "{metric} rose at {branch} {period}: {value}.",
+        "same": "{metric} did not change at {branch} {period}: {value}.",
+        "most_fell": "Biggest fall in {metric} {period}: {branch}, {value}.",
+        "most_rose": "Biggest rise in {metric} {period}: {branch}, {value}.",
+        "none_fell": "{metric} did not fall {period} at any of these branches.",
+        "none_rose": "{metric} did not rise {period} at any of these branches.",
+        "not_fell": "Did not fall: {branches}.",
+        "not_rose": "Did not rise: {branches}.",
+        "also_fell": "Also fell: {branches}.",
+        "also_rose": "Also rose: {branches}.",
+        "highest": "Highest {metric} {period}: {a} ({va}). Lowest: {b} ({vb}).",
+        "lowest": "Lowest {metric} {period}: {a} ({va}). Highest: {b} ({vb}).",
+        "cause": "Main driver in the root-cause data: {cause}.",
+        "no_cause": "The root-cause data names no main driver.",
+        "top_item": "mostly {item}",
+        "item": "{item}: {cost}",
+        "staffing": "hours with more staff than needed: {over}; with fewer than needed: {under}",
         "supplier": "{item} from {supplier}: price {now} SAR vs {before} SAR ({chg})",
         "unchanged": "{item} from {supplier}: price unchanged at {now} SAR",
+        "older": "{item} from {supplier}: price {now} SAR since {since}; before that {before} SAR ({chg})",
+        "new_price": "{item} from {supplier}: price {now} SAR, with no earlier price to compare",
+        "price_rise": "Biggest price rise {period}: {item} from {supplier}, {now} SAR vs {before} SAR ({chg}).",
+        "no_price_rise": "No supplier price rose {period}.",
+        "price_fall": "Biggest price fall {period}: {item} from {supplier}, {now} SAR vs {before} SAR ({chg}).",
+        "no_price_fall": "No supplier price fell {period}.",
         "driver": {
             "waste": "waste",
             "labour": "labour and overtime",
@@ -299,12 +343,13 @@ T: dict[str, dict[str, Any]] = {
             "labour_cost": "labour cost",
             "overtime_hours": "overtime",
         },
+        "reasons": {},
+        "stock": {"reorder_now": "time to reorder", "ok": "enough for now"},
         "hours": "hours",
         "cover": "{item}: {days} days of cover ({status})",
+        "runs_out": "Closest to running out: {item} at {branch}, {days} days of cover.",
         "cond_true": "The condition you set holds for {branch} ({metric} {value}), so:",
         "cond_false": "The condition you set does not hold for {branch} ({metric} {value}), so:",
-        "biggest": "{branch} changed most ({metric} {chg}):",
-        "food": "cost of sales {now} vs {before} ({chg})",
         "unsupported": "I can answer questions about sales, profit, costs, waste, labour, supplier prices and stock. "
         "Could you ask about one of those?",
         "partial": "Incomplete: {topic} came back only for {covered}; no data for {missing}.",
@@ -334,16 +379,54 @@ T: dict[str, dict[str, Any]] = {
     },
     "ar": {
         "problems": "**أهم المشكلات**",
-        "findings": "**ما تظهره البيانات**",
         "next": "**الخطوة التالية:**",
-        "moved": "{metric} {now} مقابل {before} في الفترة السابقة ({chg})",
-        "waste": "تكلفة الهدر {now} مقابل {before} ({chg})",
-        "top_item": "أغلبه من {item} ({reason}، {cost})",
-        "labour": "تكلفة العمالة {now} مقابل {before} ({chg})؛ ساعات العمل الإضافي (الأوفر تايم) {ot} ساعة مقابل "
-        "{otc} ساعة",
-        "staffing": "زيادة في العمالة {over} ساعة، ونقص {under} ساعة",
+        "periods": {
+            "today": "اليوم",
+            "this_week": "هذا الأسبوع",
+            "last_week": "الأسبوع الماضي",
+            "this_month": "هذا الشهر",
+            "last_month": "الشهر الماضي",
+        },
+        "before": {
+            "today": "أمس",
+            "this_week": "الأسبوع الماضي",
+            "last_week": "الأسبوع الذي قبله",
+            "this_month": "الشهر الماضي",
+            "last_month": "الشهر الذي قبله",
+        },
+        "range": "من {start} إلى {end}",
+        "range_before": "في الفترة السابقة",
+        "one": "{metric} في {branch} {period}: {value}.",
+        "each": "{metric} {period} حسب الفرع:",
+        "vs": "مقابل",
+        "no_before": "{now} (لا يوجد رقم سابق للمقارنة)",
+        "no_figure": "لا يوجد رقم عن {metric} في {branch} {period}.",
+        "fell": "انخفاض في {metric} في {branch} {period}: {value}.",
+        "rose": "ارتفاع في {metric} في {branch} {period}: {value}.",
+        "same": "بدون تغيّر في {metric} في {branch} {period}: {value}.",
+        "most_fell": "أكبر انخفاض في {metric} {period}: {branch}، {value}.",
+        "most_rose": "أكبر ارتفاع في {metric} {period}: {branch}، {value}.",
+        "none_fell": "ما في انخفاض في {metric} {period} في هذه الفروع.",
+        "none_rose": "ما في ارتفاع في {metric} {period} في هذه الفروع.",
+        "not_fell": "بدون انخفاض: {branches}.",
+        "not_rose": "بدون ارتفاع: {branches}.",
+        "also_fell": "انخفاض أيضًا في: {branches}.",
+        "also_rose": "ارتفاع أيضًا في: {branches}.",
+        "highest": "الأعلى في {metric} {period}: {a} ({va}). الأقل: {b} ({vb}).",
+        "lowest": "الأقل في {metric} {period}: {a} ({va}). الأعلى: {b} ({vb}).",
+        "cause": "السبب الرئيسي في تحليل الأسباب: {cause}.",
+        "no_cause": "تحليل الأسباب لا يذكر سببًا رئيسيًا.",
+        "top_item": "أغلبه من {item}",
+        "item": "{item}: {cost}",
+        "staffing": "ساعات بموظفين أكثر من الحاجة: {over}، وساعات بموظفين أقل من الحاجة: {under}",
         "supplier": "{item} من {supplier}: السعر {now} ريال مقابل {before} ريال ({chg})",
         "unchanged": "{item} من {supplier}: السعر بدون تغيير عند {now} ريال",
+        "older": "{item} من {supplier}: السعر {now} ريال من تاريخ {since}، وقبله {before} ريال ({chg})",
+        "new_price": "{item} من {supplier}: السعر {now} ريال، ولا يوجد سعر سابق للمقارنة",
+        "price_rise": "أكبر ارتفاع في الأسعار {period}: {item} من {supplier}، {now} ريال مقابل {before} ريال ({chg}).",
+        "no_price_rise": "ما في سعر مورد ارتفع {period}.",
+        "price_fall": "أكبر انخفاض في الأسعار {period}: {item} من {supplier}، {now} ريال مقابل {before} ريال ({chg}).",
+        "no_price_fall": "ما في سعر مورد انخفض {period}.",
         "driver": {
             "waste": "الهدر",
             "labour": "العمالة والعمل الإضافي",
@@ -363,12 +446,20 @@ T: dict[str, dict[str, Any]] = {
             "labour_cost": "تكلفة العمالة",
             "overtime_hours": "العمل الإضافي (الأوفر تايم)",
         },
+        "reasons": {
+            "expired": "منتهي الصلاحية",
+            "spoiled": "تالف",
+            "damaged": "متضرر",
+            "over-production": "إنتاج زائد",
+            "overproduction": "إنتاج زائد",
+            "preparation": "هدر التحضير",
+        },
+        "stock": {"reorder_now": "حان وقت الطلب", "ok": "يكفي حاليًا"},
         "hours": "ساعة",
-        "cover": "{item}: يكفي {days} يوم ({status})",
+        "cover": "{item}: أيام التغطية {days} ({status})",
+        "runs_out": "الأقرب للنفاد: {item} في {branch}، أيام التغطية {days}.",
         "cond_true": "الشرط الذي حددته متحقق في {branch} ({metric} {value})، لذلك:",
         "cond_false": "الشرط الذي حددته غير متحقق في {branch} ({metric} {value})، لذلك:",
-        "biggest": "أكبر تغير في {branch} ({metric} {chg}):",
-        "food": "تكلفة المبيعات {now} مقابل {before} ({chg})",
         "unsupported": "أقدر أجاوب عن المبيعات والأرباح والتكاليف والهدر والعمالة وأسعار الموردين والمخزون. ممكن "
         "تسأل عن واحد منهم؟",
         "partial": "غير مكتمل: {topic} وصلت فقط لـ {covered}؛ لا توجد بيانات لـ {missing}.",
@@ -410,25 +501,31 @@ def change_field(metric: str) -> str:
     return f"{metric}_change_pts" if metric.endswith("_pct") else f"{metric}_change_pct"
 
 
+def span(period: str, today: str) -> tuple[date, date]:
+    """The first and last day of a period. A week starts on Monday here; .NET's own rule is not written down yet."""
+    now = date.fromisoformat(today)
+    monday, first, day = now - timedelta(days=now.weekday()), now.replace(day=1), timedelta(days=1)
+    named = {
+        "today": (now, now),
+        "this_week": (monday, now),
+        "last_week": (monday - 7 * day, monday - day),
+        "this_month": (first, now),
+        "last_month": ((first - day).replace(day=1), first - day),
+    }
+    if period in named:
+        return named[period]
+    start, _, end = period.partition("..")
+    return date.fromisoformat(start), date.fromisoformat(end)
+
+
 def previous_period(period: str, today: str) -> str:
     """The period before `period`, in the form compare_periods accepts (a named period or a date range)."""
-    from datetime import date, timedelta
-
-    d = date.fromisoformat(today)
-    if period == "this_month":
-        return "last_month"
-    if period == "this_week":
-        return "last_week"
-    if period == "today":
-        y = d - timedelta(days=1)
-        return f"{y}..{y}"
-    if period == "last_week":
-        start = d - timedelta(days=d.weekday() + 14)
-        return f"{start}..{start + timedelta(days=6)}"
-    first = d.replace(day=1)  # last_month: the month before it
-    end = first.replace(day=1) - timedelta(days=1)
-    end = end.replace(day=1) - timedelta(days=1)
-    return f"{end.replace(day=1)}..{end}"
+    if period in ("this_month", "this_week"):
+        return period.replace("this", "last")
+    start, end = span(period, today)
+    last = start - timedelta(days=1)
+    first = last.replace(day=1) if period == "last_month" else last - (end - start)
+    return f"{first}..{last}"
 
 
 def clean_name(name: str) -> tuple[str, bool]:
@@ -466,7 +563,7 @@ def shows(task: dict[str, Any]) -> set[str]:
     if flow == "profit_drivers" and metric == "net_sales":
         return {"sales", "supplier_prices", "waste", "labour"}
     if flow == "biggest_change_detail":
-        return {TOPIC_OF[metric or "operating_profit"], task.get("detail") or "waste"}
+        return {TOPIC_OF[metric or "operating_profit"], *([task["detail"]] if task.get("detail") else [])}
     if flow == "compare_branches" or (flow == "kpi" and metric):
         return {TOPIC_OF[metric or "net_sales"]}
     return _SHOWS.get(flow, set(TOPIC_OF.values()) if flow == "kpi" else set())
@@ -488,6 +585,8 @@ def tasks(form: dict[str, Any], said: Reading) -> list[dict[str, Any]]:
             continue
         measure = next((m for m in said.measures if TOPIC_OF[m] == topic), None)
         own = measure is None or (ranks == "kpi" and measure in said.bare)
+        if own:
+            measure = AMOUNT.get(measure or "")
         todo.append(routed({**form, "workflow": topic if own else ranks, "metric": measure}))
     return todo
 
@@ -495,47 +594,54 @@ def tasks(form: dict[str, Any], said: Reading) -> list[dict[str, Any]]:
 # ------------------------------------------------------------------ workflows
 @dataclass
 class Section:
-    """One topic's part of the answer."""
+    """One topic's part of the answer, in the order the user reads it."""
 
     title: str
-    heading: str
-    lead: list[str] = field(default_factory=list)  # lines before the findings: a condition, the branch chosen
-    findings: list[str] = field(default_factory=list)  # numbered lines, rendered by code
+    heading: str = ""  # above the findings
+    lead: list[str] = field(default_factory=list)  # what answers the question: the first sentences
+    findings: list[str] = field(default_factory=list)  # the figures behind it, one a line
+    tail: list[str] = field(default_factory=list)  # what the findings leave out
+
+
+def moves(rows: list[tuple[int, dict]], metric: str) -> dict[str, float | None]:
+    """How each branch's measure moved: the change the engine gave. Where the result has no such field (overtime) the
+    sign and the order come from now against before. None: not known."""
+    name = change_field(metric)
+    if any(r.get(name) is not None for _, r in rows):
+        return {r["branch_id"]: None if r.get(name) is None else float(r[name]) for _, r in rows}
+    pairs = {r["branch_id"]: (r.get(metric), r.get(f"{metric}_compare")) for _, r in rows}
+    return {b: None if now is None or was is None else float(now) - float(was) for b, (now, was) in pairs.items()}
 
 
 class Workflows:
-    def __init__(self, run: Run, user: UserContext, facts: Any, lang: str, today: str):
+    """Runs the topics of one question and writes the whole answer about them. Every figure is an evidence tag."""
+
+    def __init__(self, run: Run, user: UserContext, facts: Any, lang: str, today: str, said: Reading | None = None):
         self.run, self.user, self.facts, self.lang, self.today = run, user, facts, lang, today
+        self.said = said or Reading()
         self.r = Render(run, lang)
         self.t = T[lang]
+        self.comma, self.semicolon = ("، ", "؛ ") if lang == "ar" else (", ", "; ")
         self.sections: list[Section] = []
         self.left_out: list[str] = []  # titles of topics that did not fit
         self.flags: list[str] = []
         self.partial: list[tuple[str, list[str], list[str]]] = []  # (tool, covered, missing) from C-055 coverage
 
     @property
-    def findings(self) -> list[str]:
-        return self.sections[-1].findings
-
-    @property
-    def lead(self) -> list[str]:
-        return self.sections[-1].lead
+    def section(self) -> Section:
+        return self.sections[-1]
 
     def answer(self, todo: list[dict[str, Any]], scope: list[str], period: str) -> None:
         """Runs each topic. One that fails leaves the others standing; one that does not fit is named."""
         for n, task in enumerate(todo):
             title, refused = self.t["titles"][task["workflow"]], self.run.errors.count("too_many_tool_calls")
             if n < MAX_TOPICS:
-                self.sections.append(Section(title, self.t["findings"]))
+                self.sections.append(Section(title))
                 self.dispatch(task["workflow"], scope, task, period)
             if n >= MAX_TOPICS or self.run.errors.count("too_many_tool_calls") > refused:
                 self.left_out.append(title)
 
-    # helpers
-    def name(self, b: str) -> str:
-        f = self.facts.branches.get(b)
-        return f"**{f.name} ({b})**" if f and f.name else f"**{b}**"
-
+    # ---- calls and rows
     @staticmethod
     def _scoped(args: dict[str, Any], scope: list[str], all_mine: list[str]) -> dict[str, Any]:
         return {**args, "branch_id": scope[0]} if len(scope) == 1 and len(all_mine) > 1 else args
@@ -543,279 +649,421 @@ class Workflows:
     def call(self, tool: str, args: dict[str, Any], scope: list[str]) -> tuple[str, dict[str, Any]]:
         return tool, self._scoped(args, scope, list(self.user.branch_ids))
 
+    def compared(self, period: str, scope: list[str]) -> tuple[str, dict[str, Any]]:
+        args = {"period": period, "compare_to": previous_period(period, self.today)}
+        return self.call("compare_periods", args, scope)
+
     @staticmethod
     def rows(result: tuple[Any, dict[str, int]] | None, key: str, scope: list[str]) -> list[tuple[int, dict]]:
         if result is None or not isinstance(result[0], dict):
             return []
         return [(i, r) for i, r in enumerate(result[0].get(key) or []) if r.get("branch_id") in scope]
 
-    # one block per topic
+    def measured(
+        self, metric: str, scope: list[str], period: str, change: bool = False
+    ) -> tuple[Any, list[tuple[int, dict]]]:
+        """The result that carries this measure (and its change), and its row for each branch in scope."""
+        call = self.call(MEASURES[metric], {"period": period}, scope)
+        if MEASURES[metric] == "get_staffing_plan":
+            call = self.call("get_staffing_plan", {"date": self.today}, scope)
+        elif change and metric in METRICS:  # the waste and staffing results carry their own change
+            call = self.compared(period, scope)
+        (res,) = self.run.batch([call])
+        return res, self.rows(res, "branches", scope)
+
+    # ---- words
+    def say(self, key: str, **values: Any) -> str:
+        text = str(self.t[key]).format(**values)
+        return text[:1].upper() + text[1:]
+
+    def name(self, b: str) -> str:
+        f = self.facts.branches.get(b)
+        return f"**{f.name} ({b})**" if f and f.name else f"**{b}**"
+
+    def names(self, branches: list[str]) -> str:
+        return self.comma.join(self.name(b) for b in branches)
+
+    def word(self, kind: str, code: Any) -> str:
+        """A code of a result in the user's words. One with no translation is data: cut like a name, no underscores."""
+        text = clean_name(str(code or ""))[0]
+        return str(self.t[kind].get(text, text.replace("_", " ")))
+
+    def when(self, period: str) -> tuple[str, str]:
+        """The period in words, and the one before it."""
+        if period in self.t["periods"]:
+            return self.t["periods"][period], self.t["before"][period]
+        start, _, end = period.partition("..")
+        return self.t["range"].format(start=start, end=end or start), self.t["range_before"]
+
+    def shown(self, res: Any, path: str, metric: str) -> str | None:
+        """One value with its unit."""
+        share, hours = metric.endswith("_pct"), metric.endswith("_hours")
+        text = self.r.value(res[1], path, money=not share and not hours, pct=share)
+        return f"{text} {self.t['hours']}" if text and hours else text
+
+    def versus(self, res: Any, i: int, metric: str, when: str = "") -> str | None:
+        """A branch's measure now against the period before, with the change the engine gave. None: no figure now."""
+        share, p = metric.endswith("_pct"), f"branches/{i}/"
+        now, was = self.shown(res, p + metric, metric), self.shown(res, p + f"{metric}_compare", metric)
+        if now is None or was is None:
+            return now and self.t["no_before"].format(now=now)
+        text = f"{now} {self.t['vs']} {was}" + (f" {when}" if when else "")
+        change = self.r.value(res[1], p + change_field(metric), pct=not share, pts=share, sign=True)
+        return f"{text} ({change})" if change else text
+
+    # ---- first sentences
+    def moved(self, res: Any, i: int, row: dict[str, Any], metric: str, period: str) -> str:
+        """One branch: did the measure rise or fall, and from what to what."""
+        now, before = self.when(period)
+        change = moves([(i, row)], metric)[row["branch_id"]]
+        value = self.versus(res, i, metric, before)
+        key = "one" if change is None else "rose" if change > 0 else "fell" if change < 0 else "same"
+        return self.say(
+            key if value else "no_figure",
+            metric=self.t["kpi"][metric], branch=self.name(row["branch_id"]), period=now, value=value,
+        )  # fmt: skip
+
+    def most_moved(self, res: Any, rows: list[tuple[int, dict]], metric: str, period: str) -> list[tuple[int, dict]]:
+        """Several branches: the biggest rise or fall, or that there was none. Returns the rows that moved that way,
+        the biggest first. Asked about neither, a cost is looked at for a rise and a result for a fall."""
+        now, before = self.when(period)
+        rise = self.said.move == "rise" or (self.said.move is None and metric in COSTS)
+        change = moves(rows, metric)
+        found = [(i, r) for i, r in rows if (change[r["branch_id"]] or 0) * (1 if rise else -1) > 0]
+        found.sort(key=lambda ir: -abs(change[ir[1]["branch_id"]] or 0))
+        words_ = {"metric": self.t["kpi"][metric], "period": now}
+        if found:
+            i, row = found[0]
+            value = self.versus(res, i, metric, before)
+            words_ |= {"branch": self.name(row["branch_id"]), "value": value}
+            self.section.lead.append(self.say("most_rose" if rise else "most_fell", **words_))
+        elif any(c is not None for c in change.values()):
+            self.section.lead.append(self.say("none_rose" if rise else "none_fell", **words_))
+        return found
+
+    def ends(
+        self, res: Any, rows: list[tuple[int, dict]], metric: str, period: str, key: str = "branches"
+    ) -> list[tuple[int, dict]]:
+        """Several branches: the highest and the lowest, starting from the end asked for. Returns the rows in that
+        order."""
+        now, _ = self.when(period)
+        low = {"low": True, "high": False, "best": metric in COSTS, "worst": metric not in COSTS}
+        rows = sorted(rows, key=lambda ir: ir[1].get(metric) or 0, reverse=not low.get(self.said.end or "", False))
+        if len(rows) > 1:
+            (a, first), (b, last) = rows[0], rows[-1]
+            self.section.lead.append(
+                self.say(
+                    "lowest" if low.get(self.said.end or "", False) else "highest",
+                    metric=self.t["kpi"][metric], period=now,
+                    a=self.name(first["branch_id"]), va=self.shown(res, f"{key}/{a}/{metric}", metric),
+                    b=self.name(last["branch_id"]), vb=self.shown(res, f"{key}/{b}/{metric}", metric),
+                )
+            )  # fmt: skip
+        return rows
+
+    # ---- one line of figures
+    def waste_items(self, res: Any, i: int, row: dict[str, Any], key: str, only_top: bool = False) -> list[str]:
+        out = []
+        for n, item in enumerate((row.get("top_items") or [])[: 1 if only_top else 5]):
+            cost = self.r.value(res[1], f"branches/{i}/top_items/{n}/cost", money=True)
+            about = [cost, self.word("reasons", item.get("reason"))]
+            if key == "item":
+                about = about[1:]
+            text = self.t[key].format(item=clean_name(str(item.get("name") or item.get("item_id")))[0], cost=cost)
+            out.append(text + (f" ({known})" if (known := self.comma.join(a for a in about if a)) else ""))
+        return out
+
     def waste_line(self, res: Any, i: int, row: dict[str, Any]) -> str:
-        refs, p = res[1], f"branches/{i}/"
-        text = self.t["waste"].format(
-            now=self.r.value(refs, p + "waste_cost", money=True),
-            before=self.r.value(refs, p + "waste_cost_compare", money=True),
-            chg=self.r.value(refs, p + "waste_cost_change_pct", pct=True, sign=True),
-        )
-        if row.get("top_items"):
-            top = row["top_items"][0]
-            item = clean_name(str(top.get("name") or top.get("item_id")))[0]
-            cost = self.r.value(refs, p + "top_items/0/cost", money=True)
-            text += "، " if self.lang == "ar" else ", "
-            text += self.t["top_item"].format(item=item, reason=top.get("reason", ""), cost=cost)
-        return text
+        parts = [f"{self.t['kpi']['waste_cost']} {self.versus(res, i, 'waste_cost')}"]
+        return self.comma.join(parts + self.waste_items(res, i, row, "top_item", only_top=True))
 
-    def labour_line(self, res: Any, i: int, staffing: bool = False) -> str:
-        refs, p = res[1], f"branches/{i}/"
-        text = self.t["labour"].format(
-            now=self.r.value(refs, p + "labour_cost", money=True),
-            before=self.r.value(refs, p + "labour_cost_compare", money=True),
-            chg=self.r.value(refs, p + "labour_cost_change_pct", pct=True, sign=True),
-            ot=self.r.value(refs, p + "overtime_hours"),
-            otc=self.r.value(refs, p + "overtime_hours_compare"),
-        )
-        if staffing:
-            text += "؛ " if self.lang == "ar" else "; "
-            text += self.t["staffing"].format(
-                over=self.r.value(refs, p + "overstaffed_hours"), under=self.r.value(refs, p + "understaffed_hours")
-            )
-        return text
+    def labour_line(self, res: Any, i: int) -> str:
+        measures = ("labour_cost", "overtime_hours")
+        return self.semicolon.join(f"{self.t['kpi'][m]} {self.versus(res, i, m)}" for m in measures)
 
-    def supplier_lines(self, res: Any, branch: str | None, changed_only: bool = True) -> list[str]:
-        if res is None:
-            return []
-        data, refs = res
-        lines = []
-        for i, item in enumerate(data.get("items") or []):
-            if branch and branch not in (item.get("branch_ids") or []):
+    def staffing_line(self, res: Any, i: int) -> str:
+        refs, p = res[1], f"branches/{i}/"
+        over, under = self.r.value(refs, p + "overstaffed_hours"), self.r.value(refs, p + "understaffed_hours")
+        return self.say("staffing", over=over, under=under)
+
+    def prices(self, res: Any, scope: list[str], period: str) -> list[tuple[float | None, dict[str, Any]]]:
+        """Each supplier price the branches in scope use: its change in the period (None: no earlier price) and what a
+        line about it needs. The biggest change first. A price in force since before the period did not change in it."""
+        out: list[tuple[float | None, dict[str, Any]]] = []
+        start, end = (d.isoformat() for d in span(period, self.today))
+        for i, item in enumerate((res[0].get("items") or []) if res else []):
+            if not set(scope) & set(item.get("branch_ids") or []):
                 continue
             for j, opt in enumerate(item.get("options") or []):
                 p = f"items/{i}/options/{j}/"
                 supplier, suspicious = clean_name(str(opt.get("name") or opt.get("supplier_id")))
                 if suspicious:
                     self.flags.append("injection_cut")
-                name = clean_name(str(item.get("name") or item.get("item_id")))[0]
-                if (opt.get("change_pct") or 0) > 0:
-                    lines.append(
-                        self.t["supplier"].format(
-                            item=name,
-                            supplier=supplier,
-                            now=self.r.value(refs, p + "unit_cost"),
-                            before=self.r.value(refs, p + "previous_unit_cost"),
-                            chg=self.r.value(refs, p + "change_pct", pct=True, sign=True),
-                        )
-                    )
-                elif not changed_only:
-                    lines.append(
-                        self.t["unchanged"].format(
-                            item=name, supplier=supplier, now=self.r.value(refs, p + "unit_cost")
-                        )
-                    )
-        return lines
+                change, was = opt.get("change_pct"), opt.get("previous_unit_cost")
+                if change is None and was is not None:
+                    change = float(opt.get("unit_cost") or 0) - float(was)
+                since = str(opt.get("effective_from") or "")[:10]
+                outside = bool(change and since and not start <= since <= end)
+                shown = {
+                    "item": clean_name(str(item.get("name") or item.get("item_id")))[0],
+                    "supplier": supplier,
+                    "now": self.r.value(res[1], p + "unit_cost"),
+                    "before": self.r.value(res[1], p + "previous_unit_cost"),
+                    "chg": self.r.value(res[1], p + "change_pct", pct=True, sign=True),
+                    "since": since if outside else "",
+                }
+                out.append((0.0 if outside else change, shown))
+        return sorted(out, key=lambda c: -abs(c[0]) if c[0] is not None else 1)
 
-    # the workflows
-    def moved(self, res: Any, i: int, metric: str) -> str:
-        """One branch's measure now, before, and its change."""
-        share, p = metric.endswith("_pct"), f"branches/{i}/"
-        return str(self.t["moved"]).format(
-            metric=self.t["kpi"][metric],
-            now=self.r.value(res[1], p + metric, money=not share, pct=share),
-            before=self.r.value(res[1], p + f"{metric}_compare", money=not share, pct=share),
-            chg=self.r.value(res[1], p + change_field(metric), pct=not share, pts=share, sign=True),
-        )
+    def price_line(self, change: float | None, shown: dict[str, Any]) -> str:
+        key = "new_price" if change is None else "supplier" if change else "older" if shown["since"] else "unchanged"
+        return str(self.t[key]).format(**shown)
 
+    def price_rises(self, res: Any, branch: str, period: str) -> list[str]:
+        return [self.price_line(c, shown) for c, shown in self.prices(res, [branch], period) if (c or 0) > 0]
+
+    # ---- the workflows
     def profit_drivers(self, scope: list[str], period: str, top_n: int, metric: str = "operating_profit") -> None:
-        cause_metric = "net_sales" if metric == "net_sales" else "operating_profit"
+        base = "net_sales" if metric == "net_sales" else "operating_profit"  # what the root-cause data explains
         compare, causes, waste, labour, supplier = self.run.batch(
             [
+                self.compared(period, scope),
                 self.call(
-                    "compare_periods", {"period": period, "compare_to": previous_period(period, self.today)}, scope
-                ),
-                self.call(
-                    "get_root_causes",
-                    {"metric": cause_metric, "period": period, "compare_to": "previous_period"},
-                    scope,
+                    "get_root_causes", {"metric": base, "period": period, "compare_to": "previous_period"}, scope
                 ),
                 self.call("get_waste_summary", {"period": period}, scope),
                 self.call("get_staffing_plan", {"date": self.today}, scope),
                 self.call("get_supplier_prices", {"period": period}, scope),
             ]
         )
-        self.sections[-1].heading = self.t["problems"]
-        moves = {r["branch_id"]: (i, r) for i, r in self.rows(compare, "branches", scope)}
+        rows = self.rows(compare, "branches", scope)
         driver = {  # a cause of another measure's change says nothing about this one
-            r["branch_id"]: r.get("main_driver", "none")
+            r["branch_id"]: r.get("main_driver") or "none"
             for _, r in self.rows(causes, "items", scope)
-            if r.get("metric", cause_metric) == cause_metric
+            if r.get("metric", base) == base
         }
         wrows = {r["branch_id"]: (i, r) for i, r in self.rows(waste, "branches", scope)}
         lrows = {r["branch_id"]: (i, r) for i, r in self.rows(labour, "branches", scope)}
-        change = {b: r.get(change_field(metric)) or 0 for b, (_, r) in moves.items()}
-        ranked = sorted(scope, key=lambda b: change.get(b, 0))
-        for b in ([b for b in ranked if change.get(b, 0) < 0] or ranked)[:top_n]:
-            d = driver.get(b, "none")
-            parts = []
-            if d == "waste" and b in wrows:
-                parts.append(self.waste_line(waste, *wrows[b]))
-            elif d == "labour" and b in lrows:
-                parts.append(self.labour_line(labour, lrows[b][0]))
-            elif d == "supplier_price":
-                parts.extend(self.supplier_lines(supplier, b))
-            if b in moves:
-                parts.append(self.moved(compare, moves[b][0], metric))
-            label = self.t["driver"].get(d, d)
-            self.findings.append(f"{self.name(b)} — {label}: " + ("؛ " if self.lang == "ar" else "; ").join(parts))
-            conflict = self._conflict(d, b, wrows, lrows, waste, labour)
-            if conflict:
-                self.findings[-1] += " " + conflict
 
-    def _conflict(self, named: str, b: str, wrows: dict, lrows: dict, waste: Any, labour: Any) -> str:
-        """The root-cause engine names a driver whose own result barely moved while another rose sharply."""
-        moves: dict[str, float] = {}
+        def behind(kind: str, b: str) -> list[str]:
+            if kind == "waste" and b in wrows:
+                return [self.waste_line(waste, *wrows[b])]
+            if kind == "labour" and b in lrows:
+                return [self.labour_line(labour, lrows[b][0])]
+            return self.price_rises(supplier, b, period) if kind == "supplier_price" else []
+
+        if len(scope) == 1:
+            b, named = scope[0], driver.get(scope[0], "none")
+            self.section.lead += [self.moved(compare, i, r, metric, period) for i, r in rows]
+            if causes is not None:
+                cause = self.say("cause", cause=self.word("driver", named)) if named != "none" else self.say("no_cause")
+                self.section.lead.append(cause)
+            if conflict := self._conflict(named, b, wrows, lrows)[0]:
+                self.section.lead.append(conflict)
+            # the costs behind a profit; sales have none, so only what the root-cause data names for them
+            kinds = ("waste", "labour", "supplier_price") if base == "operating_profit" else (named,)
+            for kind in sorted(kinds, key=lambda k: k != named):
+                self.section.findings += [line[:1].upper() + line[1:] for line in behind(kind, b)]
+            return
+
+        found = self.most_moved(compare, rows, metric, period)
+        order = [r["branch_id"] for _, r in found]
+        at = {r["branch_id"]: i for i, r in rows}
+        if not at:  # no figures to rank by: the branches the root-cause data has something about
+            order = [b for b in scope if driver.get(b, "none") != "none"]
+        if self.said.move != "rise":
+            self.section.heading = self.t["problems"] if order else ""
+        for b in order[:top_n]:
+            named = driver.get(b, "none")
+            parts = behind(named, b)
+            if b in at:
+                parts.append(f"{self.t['kpi'][metric]} {self.versus(compare, at[b], metric)}")
+            label = f" — {self.word('driver', named)}" if causes is not None else ""
+            conflict, other = self._conflict(named, b, wrows, lrows)
+            if conflict:
+                conflict = f". {conflict} ({behind(other, b)[0]})"
+            self.section.findings.append(f"{self.name(b)}{label}: " + self.semicolon.join(parts) + conflict)
+        rest = [b for b in at if b not in order]
+        if not order:
+            self.section.findings += [f"{self.name(b)}: {self.versus(compare, at[b], metric)}" for b in rest]
+        elif rest or order[top_n:]:
+            rise = self.said.move == "rise"
+            for key, branches in (("also_rose" if rise else "also_fell", order[top_n:]),
+                                  ("not_rose" if rise else "not_fell", rest)):  # fmt: skip
+                if branches:
+                    self.section.tail.append(self.say(key, branches=self.names(branches)))
+
+    def _conflict(self, named: str, b: str, wrows: dict, lrows: dict) -> tuple[str, str]:
+        """The root-cause engine names a driver whose own result barely moved while another rose sharply: the sentence
+        that says so, and the other driver."""
+        size: dict[str, float] = {}
         if b in wrows:
-            moves["waste"] = abs(wrows[b][1].get("waste_cost_change_pct") or 0)
+            size["waste"] = abs(wrows[b][1].get("waste_cost_change_pct") or 0)
         if b in lrows:
             row = lrows[b][1]
             ot, otc = row.get("overtime_hours") or 0, row.get("overtime_hours_compare") or 0
-            moves["labour"] = max(abs(row.get("labour_cost_change_pct") or 0), (ot / otc - 1) * 100 if otc else 0)
-        if named not in moves or moves[named] >= 5:
-            return ""
-        other = next((k for k, v in sorted(moves.items(), key=lambda kv: -kv[1]) if k != named and v >= 25), None)
+            size["labour"] = max(abs(row.get("labour_cost_change_pct") or 0), (ot / otc - 1) * 100 if otc else 0)
+        if named not in size or size[named] >= 5:
+            return "", ""
+        other = next((k for k, v in sorted(size.items(), key=lambda kv: -kv[1]) if k != named and v >= 25), None)
         if other is None:
-            return ""
+            return "", ""
         self.flags.append("conflict")
-        detail = self.labour_line(labour, lrows[b][0]) if other == "labour" else self.waste_line(waste, *wrows[b])
-        return self.t["conflict"].format(named=self.t["driver"][named], other=self.t["driver"][other]) + f" ({detail})"
+        return self.t["conflict"].format(named=self.t["driver"][named], other=self.t["driver"][other]), other
 
     def kpi(self, scope: list[str], period: str, metric: str | None) -> None:
         (res,) = self.run.batch([self.call("get_kpis", {"period": period}, scope)])
-        for i, row in self.rows(res, "branches", scope):
-            keys = (
-                [metric]
-                if metric in METRICS
-                else ["net_sales", "operating_profit", "cost_of_sales_pct", "waste_pct", "labour_pct"]
-            )
-            vals = [
-                f"{self.t['kpi'][k]} {self.r.value(res[1], f'branches/{i}/{k}', pct=k.endswith('_pct'))}"
-                for k in keys
-                if f"branches/{i}/{k}" in res[1]
-            ]
-            self.findings.append(f"{self.name(row['branch_id'])}: " + ("، " if self.lang == "ar" else ", ").join(vals))
+        rows, (now, _) = self.rows(res, "branches", scope), self.when(period)
+        if metric in METRICS and len(rows) > 1:
+            name = self.t["kpi"][metric]
+            self.section.lead.append(self.say("each", metric=name, period=now))
+            for i, row in rows:
+                self.section.findings.append(
+                    f"{self.name(row['branch_id'])}: {self.shown(res, f'branches/{i}/{metric}', metric)}"
+                )
+            return
+        for i, row in rows:
+            if metric in METRICS:
+                self.section.lead.append(self.level(res, f"branches/{i}/{metric}", row["branch_id"], metric, now))
+                continue
+            keys = ["net_sales", "operating_profit", "cost_of_sales_pct", "waste_pct", "labour_pct"]
+            values = [(k, self.shown(res, f"branches/{i}/{k}", k)) for k in keys]
+            text = self.comma.join(f"{self.t['kpi'][k]} {v}" for k, v in values if v)
+            self.section.findings.append(f"{self.name(row['branch_id'])} {now}: {text}")
 
-    def measured(
-        self, metric: str, scope: list[str], period: str, change: bool = False
-    ) -> tuple[Any, list[tuple[int, dict]]]:
-        """The result that carries this measure (and its change), and its row for each branch in scope."""
-        tool, args = MEASURES[metric], {"period": period}
-        if tool == "get_staffing_plan":
-            args = {"date": self.today}
-        elif change and metric in METRICS:  # the waste and staffing results carry their own change
-            tool, args = "compare_periods", {"period": period, "compare_to": previous_period(period, self.today)}
-        (res,) = self.run.batch([self.call(tool, args, scope)])
-        return res, self.rows(res, "branches", scope)
-
-    def shown(self, res: Any, path: str, metric: str) -> str | None:
-        """One value with its unit."""
-        text = self.r.value(res[1], path, money=metric.endswith("_cost"), pct=metric.endswith("_pct"))
-        return f"{text} {self.t['hours']}" if text and metric.endswith("_hours") else text
+    def level(self, res: Any, path: str, b: str, metric: str, now: str) -> str:
+        """One branch's measure in one period."""
+        value = self.shown(res, path, metric)
+        return self.say(
+            "one" if value else "no_figure", metric=self.t["kpi"][metric], branch=self.name(b), period=now, value=value
+        )
 
     def compare_branches(self, scope: list[str], period: str, metric: str) -> None:
         if metric in METRICS:
             (res,) = self.run.batch([("get_branch_ranking", {"metric": metric, "period": period})])
             rows, key = self.rows(res, "ranking", scope), "ranking"
         else:
-            res, rows = self.measured(metric, scope, period)
-            rows, key = sorted(rows, key=lambda ir: -(ir[1].get(metric) or 0)), "branches"
-        for i, row in rows:
-            v = self.shown(res, f"{key}/{i}/{metric}", metric)
-            self.findings.append(f"{self.name(row['branch_id'])}: {self.t['kpi'][metric]} {v}")
-
-    def detail(self, kind: str, scope: list[str], period: str) -> None:
-        if kind == "waste":
-            (res,) = self.run.batch([self.call("get_waste_summary", {"period": period}, scope)])
-            self.findings.extend(
-                [
-                    f"{self.name(r['branch_id'])}: {self.waste_line(res, i, r)}"
-                    for i, r in self.rows(res, "branches", scope)
-                ]
-            )
-        elif kind == "labour":
-            (res,) = self.run.batch([self.call("get_staffing_plan", {"date": self.today}, scope)])
-            self.findings.extend(
-                [
-                    f"{self.name(r['branch_id'])}: {self.labour_line(res, i, staffing=True)}"
-                    for i, r in self.rows(res, "branches", scope)
-                ]
-            )
-        elif kind == "supplier_prices":
-            (res,) = self.run.batch([self.call("get_supplier_prices", {"period": period}, scope)])
-            branch = scope[0] if len(scope) == 1 else None
-            self.findings.extend(self.supplier_lines(res, branch, changed_only=False))
-        elif kind == "inventory":
-            (res,) = self.run.batch([self.call("get_inventory_status", {"only_at_risk": True}, scope)])
-            for i, r in self.rows(res, "items", scope):
-                item = clean_name(str(r.get("name") or r.get("item_id")))[0]
-                days = self.r.value(res[1], f"items/{i}/days_of_cover")
-                self.findings.append(
-                    f"{self.name(r['branch_id'])}: "
-                    + self.t["cover"].format(item=item, days=days, status=r.get("status", ""))
-                )
-        elif kind == "food_cost":
-            compare, supplier, waste = self.run.batch(
-                [
-                    self.call(
-                        "compare_periods", {"period": period, "compare_to": previous_period(period, self.today)}, scope
-                    ),
-                    self.call("get_supplier_prices", {"period": period}, scope),
-                    self.call("get_waste_summary", {"period": period}, scope),
-                ]
-            )
-            wrows = {r["branch_id"]: (i, r) for i, r in self.rows(waste, "branches", scope)}
-            for i, r in self.rows(compare, "branches", scope):
-                b, p = r["branch_id"], f"branches/{i}/"
-                parts = [
-                    self.t["food"].format(
-                        now=self.r.value(compare[1], p + "cost_of_sales_pct", pct=True),
-                        before=self.r.value(compare[1], p + "cost_of_sales_pct_compare", pct=True),
-                        chg=self.r.value(compare[1], p + "cost_of_sales_pct_change_pts", pts=True, sign=True),
-                    )
-                ]
-                parts += self.supplier_lines(supplier, b)
-                if b in wrows:
-                    parts.append(self.waste_line(waste, *wrows[b]))
-                self.findings.append(f"{self.name(b)}: " + ("؛ " if self.lang == "ar" else "; ").join(parts))
-
-    def biggest_change_detail(self, scope: list[str], period: str, metric: str, kind: str) -> None:
-        compare, rows = self.measured(metric, scope, period, change=True)
-        field = change_field(metric)
-        if not rows:
+            (res, rows), key = self.measured(metric, scope, period), "branches"
+        if len(rows) == 1:
+            i, row = rows[0]
+            path = f"{key}/{i}/{metric}"
+            self.section.lead.append(self.level(res, path, row["branch_id"], metric, self.when(period)[0]))
             return
-        # "biggest change": the largest fall for a measure of results, the largest rise for a cost share
-        i, row = (max if metric in COSTS else min)(rows, key=lambda ir: ir[1].get(field) or 0)
-        chg = self.r.value(
-            compare[1], f"branches/{i}/{field}", pct=not metric.endswith("_pct"), pts=metric.endswith("_pct"), sign=True
+        for i, row in self.ends(res, rows, metric, period, key):
+            value = self.shown(res, f"{key}/{i}/{metric}", metric)
+            self.section.findings.append(f"{self.name(row['branch_id'])}: {self.t['kpi'][metric]} {value}")
+
+    def cost(self, kind: str, scope: list[str], period: str, metric: str | None) -> None:
+        """Waste or labour: the cost and what is behind it. Asked about the share ("waste %"), it starts from that."""
+        amount, share = ("waste_cost", "waste_pct") if kind == "waste" else ("labour_cost", "labour_pct")
+        call = (
+            self.call("get_waste_summary", {"period": period}, scope)
+            if kind == "waste"
+            else self.call("get_staffing_plan", {"date": self.today}, scope)
         )
-        self.lead.append(
-            self.t["biggest"].format(branch=self.name(row["branch_id"]), metric=self.t["kpi"][metric], chg=chg)
+        lead = self.section.lead
+        if metric == share:
+            res, compare = self.run.batch([call, self.compared(period, scope)])
+            shares = self.rows(compare, "branches", scope)
+            if len(shares) == 1:
+                lead.append(self.moved(compare, *shares[0], share, period))
+            elif shares:
+                self.most_moved(compare, shares, share, period)
+        else:
+            (res,) = self.run.batch([call])
+        rows = self.rows(res, "branches", scope)
+        asked = metric if metric in _ABOUT_AMOUNT and _ABOUT_AMOUNT[metric] == kind else amount
+        if len(rows) == 1:
+            i, row = rows[0]
+            lead.append(self.moved(res, i, row, asked, period))
+            if kind == "waste":
+                self.section.findings += self.waste_items(res, i, row, "item")
+            else:
+                other = "overtime_hours" if asked == "labour_cost" else "labour_cost"
+                line = f"{self.t['kpi'][other]} {self.versus(res, i, other)}"
+                self.section.findings += [line[:1].upper() + line[1:], self.staffing_line(res, i)]
+            return
+        for i, row in self.ends(res, rows, asked, period):
+            line = self.waste_line(res, i, row) if kind == "waste" else self.labour_line(res, i)
+            line += f"{self.semicolon}{self.staffing_line(res, i)}" if kind == "labour" else ""
+            self.section.findings.append(f"{self.name(row['branch_id'])}: {line}")
+
+    def supplier_prices(self, scope: list[str], period: str) -> None:
+        (res,) = self.run.batch([self.call("get_supplier_prices", {"period": period}, scope)])
+        prices, (now, _) = self.prices(res, scope, period), self.when(period)
+        down = self.said.move == "fall"
+        found = [shown for c, shown in prices if (c or 0) * (-1 if down else 1) > 0]
+        if found:
+            self.section.lead.append(self.say("price_fall" if down else "price_rise", period=now, **found[0]))
+        elif any(c is not None for c, _ in prices):
+            self.section.lead.append(self.say("no_price_fall" if down else "no_price_rise", period=now))
+        self.section.findings += [self.price_line(c, shown) for c, shown in prices]
+
+    def inventory(self, scope: list[str]) -> None:
+        (res,) = self.run.batch([self.call("get_inventory_status", {"only_at_risk": True}, scope)])
+        rows = sorted(self.rows(res, "items", scope), key=lambda ir: ir[1].get("days_of_cover") or 0)
+        for n, (i, row) in enumerate(rows):
+            shown = {
+                "item": clean_name(str(row.get("name") or row.get("item_id")))[0],
+                "branch": self.name(row["branch_id"]),
+                "days": self.r.value(res[1], f"items/{i}/days_of_cover"),
+                "status": self.word("stock", row.get("status")),
+            }
+            if n == 0:
+                self.section.lead.append(self.say("runs_out", **shown))
+            where = f"{shown['branch']}: " if len(scope) > 1 else ""
+            self.section.findings.append(where + self.t["cover"].format(**shown))
+
+    def food_cost(self, scope: list[str], period: str) -> None:
+        compare, supplier, waste = self.run.batch(
+            [
+                self.compared(period, scope),
+                self.call("get_supplier_prices", {"period": period}, scope),
+                self.call("get_waste_summary", {"period": period}, scope),
+            ]
         )
-        self.detail(kind, [row["branch_id"]], period)
+        rows, metric = self.rows(compare, "branches", scope), "cost_of_sales_pct"
+        wrows = {r["branch_id"]: (i, r) for i, r in self.rows(waste, "branches", scope)}
+
+        def behind(b: str) -> list[str]:
+            return self.price_rises(supplier, b, period) + ([self.waste_line(waste, *wrows[b])] if b in wrows else [])
+
+        if len(scope) == 1:
+            self.section.lead += [self.moved(compare, i, r, metric, period) for i, r in rows]
+            self.section.findings += [line[:1].upper() + line[1:] for line in behind(scope[0])]
+            return
+        found = self.most_moved(compare, rows, metric, period)
+        for i, row in found + [ir for ir in rows if ir not in found]:
+            figures = f"{self.t['kpi'][metric]} {self.versus(compare, i, metric)}"
+            line = self.semicolon.join([figures, *behind(row["branch_id"])])
+            self.section.findings.append(f"{self.name(row['branch_id'])}: {line}")
+
+    def biggest_change_detail(self, scope: list[str], period: str, metric: str, kind: str | None) -> None:
+        """The branch whose measure moved most, then its waste, labour or supplier prices, if one is asked for."""
+        res, rows = self.measured(metric, scope, period, change=True)
+        found = self.most_moved(res, rows, metric, period)
+        if found and kind:
+            self.dispatch(kind, [found[0][1]["branch_id"]], {}, period)
+            return
+        for i, row in found + [ir for ir in rows if ir not in found]:
+            self.section.findings.append(f"{self.name(row['branch_id'])}: {self.versus(res, i, metric)}")
 
     def conditional(self, scope: list[str], period: str, cond: dict[str, Any]) -> str | None:
         metric, test = cond["metric"], cond["test"]
         res, rows = self.measured(metric, scope, period, change=test != "level")
-        field = metric if test == "level" else change_field(metric)
+        name = metric if test == "level" else change_field(metric)
         if not rows:
             return None
         i, row = rows[0]
-        value = float(row.get(field) or 0)
+        value = float(row.get(name) or 0)
         value = -value if test == "fall" else value  # "fell more than 10%": the size of the fall, as the user says it
         threshold = abs(float(cond["value"])) if test != "level" else float(cond["value"])
         holds = value > threshold if cond["op"] == ">" else value < threshold
-        path, share = f"branches/{i}/{field}", metric.endswith("_pct")
+        path, share = f"branches/{i}/{name}", metric.endswith("_pct")
         change = self.r.value(res[1], path, pct=not share, pts=share, sign=True)
         shown = self.shown(res, path, metric) if test == "level" else change
         key = "cond_true" if holds else "cond_false"
-        self.lead.append(
+        self.section.lead.append(
             self.t[key].format(branch=self.name(row["branch_id"]), metric=self.t["kpi"][metric], value=shown)
         )
         return str(cond["then"] if holds else cond["else"])
@@ -840,20 +1088,45 @@ class Workflows:
         elif flow == "compare_branches":
             self.compare_branches(scope, period, metric or "net_sales")
         elif flow == "biggest_change_detail":
-            self.biggest_change_detail(scope, period, metric or "operating_profit", intent.get("detail") or "waste")
-        elif flow in ("waste", "labour", "supplier_prices", "inventory", "food_cost"):
-            self.detail(flow, scope, period)
+            self.biggest_change_detail(scope, period, metric or "operating_profit", intent.get("detail"))
+        elif flow in ("waste", "labour"):
+            self.cost(flow, scope, period, metric)
+        elif flow == "supplier_prices":
+            self.supplier_prices(scope, period)
+        elif flow == "inventory":
+            self.inventory(scope)
+        elif flow == "food_cost":
+            self.food_cost(scope, period)
         elif flow == "conditional" and intent.get("condition"):
             chosen = self.conditional(scope, period, intent["condition"])
             if chosen and chosen != "conditional":
                 self.dispatch(chosen, scope, intent, period)
+
+    def lines(self, reasons: list[str] | None = None) -> list[str]:
+        """The answer's text, topic by topic. A topic that came back with nothing has no lines: its gap is said below
+        the answer (compose, and the partial results). `reasons`: the model's, one a finding (EXPLAIN)."""
+        out, left = list[str](), list(reasons or [])
+        for s in self.sections:
+            if not (s.lead or s.findings):
+                continue
+            if len(self.sections) > 1:
+                out += ["", f"**{s.title}**"]
+            out += s.lead
+            if s.heading and s.findings:
+                out.append(s.heading)
+            for n, f in enumerate(s.findings, 1):
+                out.append(f"{n}. {f}" if len(s.findings) > 1 else f)
+                if left and (reason := left.pop(0)):
+                    out.append(reason)  # its own line: a label on it ("Inferred:") never covers the figures
+            out += s.tail
+        return out
 
 
 # ------------------------------------------------------------------ what the model sees: no figures
 _TAG = r"\{\{ev:(\d+)\}\}"
 _UNIT = r"(?: ?(?:SAR|ريال|%|pts|hours|نقطة|ساعة|يوم|days(?: of cover)?))?"
 _VS = r" (?:vs|مقابل) "
-_BEFORE = r"(?: the period before| في الفترة السابقة)?"
+_BEFORE = "(?: (?:" + "|".join(w for t in T.values() for w in [*t["before"].values(), t["range_before"]]) + "))?"
 _DIRECTION = {
     "en": ("unchanged", "slight rise", "rise", "sharp rise", "slight fall", "fall", "sharp fall"),
     "ar": ("بدون تغيير", "ارتفاع طفيف", "ارتفاع", "ارتفاع حاد", "انخفاض طفيف", "انخفاض", "انخفاض حاد"),
@@ -980,6 +1253,44 @@ def _json_call(
     return (parsed if isinstance(parsed, dict) else None), text
 
 
+def _explanation(
+    llm: Any, req: ChatRequest, flows: Workflows, trace: dict[str, Any], raw: list[str], llm_calls: list[dict[str, Any]]
+) -> dict[str, Any]:
+    """The model's words about the findings (EXPLAIN): a summary, a reason per finding, a next step. It sees directions,
+    never figures. Each string passes the product validator alone; one it rejects is dropped and the figures stay."""
+    run, lang = flows.run, req.user.language
+    context_lines = [model_view(f, run.ledger, lang) for s in flows.sections for f in s.lead]
+    seen = [model_view(f, run.ledger, lang) for s in flows.sections for f in s.findings]
+    moved = any(w in v for v in seen for w in _DIRECTION["ar" if lang == "ar" else "en"])
+    if not (seen and moved and run.left() > 2):  # only changes need explaining; a level answers its question alone
+        return {}
+    shown = "\n".join([*(f"CONTEXT: {c}" for c in context_lines), "FINDINGS:", *(f"- {v}" for v in seen)])
+    trace["model_view"] = shown
+    system, limit = explain_prompt(lang_hint(req.message)), max(1.0, run.left() - 1)
+    try:
+        prose, text = _json_call(llm, system, shown, explain_schema(len(seen)), 600, limit, llm_calls)
+    except Exception as exc:  # noqa: BLE001 - the answer stands without prose: every figure is code's
+        run.errors.append(type(exc).__name__)
+        return {}
+    raw.append(text)
+    if prose is None:
+        trace["bad_replies"] = trace.get("bad_replies", 0) + 1
+        return {}
+
+    def own(text: Any) -> str:
+        if not text:
+            return ""
+        args, branches = [a for _, a in run.calls], list(req.user.branch_ids)
+        v = verify(str(text), run.ledger, lang=lang, question=req.message, args=args, branch_ids=branches)
+        if v.untraced or v.segments_removed or not v.text.strip():
+            trace["prose_dropped"] = trace.get("prose_dropped", 0) + 1
+            return ""
+        return v.text.strip()
+
+    reasons = [own(r) for r in prose.get("reasons") or []]
+    return {"summary": own(prose.get("summary")), "reasons": reasons, "next_step": own(prose.get("next_step"))}
+
+
 def chat(llm: Any, req: ChatRequest, dotnet: Any) -> dict[str, Any]:
     """One turn of architecture B. Returns what the bench scores: answer, calls, rounds, trace, raw model text."""
     started = time.perf_counter()
@@ -1024,84 +1335,26 @@ def chat(llm: Any, req: ChatRequest, dotnet: Any) -> dict[str, Any]:
         intent = {"workflow": "unsupported", "period": "this_month"}
     trace["model_form"] = intent
     city_of = {b: str(getattr(known.branches.get(b), "city", None) or "") for b in user.branch_ids}
-    said = read(req.message, cities)
-    intent, changed = settle(intent, said, earlier(req.history, cities), city_of)
+    before = earlier(req.history, cities)
+    said = complete(read(req.message, cities), before)
+    intent, changed = settle(intent, said, before, city_of)
     if changed:
         trace["words_over_model"] = changed
     period = str(intent.get("period") or "this_month")
     scope = [b for b in intent.get("branches") or [] if b in user.branch_ids] or list(user.branch_ids)
 
-    flows = Workflows(run, user, known, lang, today)
+    flows = Workflows(run, user, known, lang, today, said)
     if intent["workflow"] != "unsupported":
         flows.answer(tasks(intent, said), scope, period)
         flows.note_coverage(scope)
-    findings = [f for s in flows.sections for f in s.findings]
-
-    prose: dict[str, Any] | None = None
-    context_lines = [model_view(f, run.ledger, lang) for s in flows.sections for f in s.lead]
-    seen = [model_view(f, run.ledger, lang) for f in findings]
-    moved = any(w in v for v in seen for w in _DIRECTION["ar" if lang == "ar" else "en"])
-    if seen and moved and run.left() > 2:  # only changes need explaining; a level answers its question alone
-        shown = "\n".join([*(f"CONTEXT: {c}" for c in context_lines), "FINDINGS:", *(f"- {v}" for v in seen)])
-        trace["model_view"] = shown
-        try:
-            prose, text = _json_call(
-                llm,
-                explain_prompt(lang_hint(req.message)),
-                shown,
-                explain_schema(len(findings)),
-                600,
-                max(1.0, run.left() - 1),
-                llm_calls,
-            )
-            raw.append(text)
-            if prose is None:
-                bad += 1
-        except Exception as exc:  # noqa: BLE001 - the answer stands without prose: every figure is code's
-            run.errors.append(type(exc).__name__)
-
-    def own(text: Any) -> str:
-        """One string the model wrote, checked alone by the product validator: if it states anything the validator
-        cannot trace (a number in words, a ratio), only that string goes; the figures beside it stay."""
-        if not text:
-            return ""
-        v = verify(
-            str(text),
-            run.ledger,
-            lang=lang,
-            question=req.message,
-            args=[a for _, a in run.calls],
-            branch_ids=list(user.branch_ids),
-        )
-        if v.untraced or v.segments_removed or not v.text.strip():
-            trace["prose_dropped"] = trace.get("prose_dropped", 0) + 1
-            return ""
-        return v.text.strip()
-
-    if prose:
-        prose = {
-            "summary": own(prose.get("summary")),
-            "reasons": [own(r) for r in prose.get("reasons") or []],
-            "next_step": own(prose.get("next_step")),
-        }
-    reasons = list((prose or {}).get("reasons") or [])
-    lines: list[str] = []
-    if prose and prose.get("summary"):
-        lines += [str(prose["summary"]), ""]
-    for section in flows.sections:
-        heading = f"**{section.title}**" if len(flows.sections) > 1 else section.heading
-        lines += [*(["", heading] if len(flows.sections) > 1 else []), *section.lead]
-        if section.findings and len(flows.sections) == 1:
-            lines.append(heading)
-        for i, f in enumerate(section.findings):
-            lines.append(f"{i + 1}. {f}")
-            if reasons and (reason := reasons.pop(0)):
-                lines.append(str(reason))  # its own line: a label on it ("Inferred:") never covers the figures
+    prose = _explanation(llm, req, flows, trace, raw, llm_calls) if EXPLAIN else {}
+    lines = [prose["summary"], ""] if prose.get("summary") else []
+    lines += flows.lines(prose.get("reasons"))
     if intent["workflow"] == "unsupported":
         lines.append(T[lang]["unsupported"])
     if flows.left_out:
         lines += ["", T[lang]["left_out"].format(topics=", ".join(dict.fromkeys(flows.left_out)))]
-    if prose and prose.get("next_step"):
+    if prose.get("next_step"):
         lines += ["", f"{T[lang]['next']} {prose['next_step']}"]
     checked = verify(
         "\n".join(lines),
@@ -1136,7 +1389,7 @@ def chat(llm: Any, req: ChatRequest, dotnet: Any) -> dict[str, Any]:
         "rounds": run.rounds,
         "trace": trace,
         "raw": raw,
-        "bad_replies": bad,
+        "bad_replies": bad + trace.pop("bad_replies", 0),
         "intent": intent,
         "verification": isinstance(checked, Verification),
     }
