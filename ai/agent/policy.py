@@ -25,7 +25,7 @@ from agent.words import normalize
 _W, _E = r"(?<![\u0621-\u064a])", r"(?![\u0621-\u064a])"  # a whole Arabic word: «برج» (star sign) is not in «برجر»
 # Words of the branches' own business. Beside one of them, a word with a second sense has its everyday one: «علاج الهدر» (fix
 # the waste), «التقرير الدوري» (the periodic report), "did the football match lift sales?".
-_OURS_AR = r"(?:ال|لل|ل|ب)?(?:فرع|فروع|مبيعات|ايراد|ربح|ارباح|خسار|هدر|تكلف|تكاليف|سعر|اسعار|تسعير|خصوم|مورد|توريد|مخزون|مخازن|جرد|عماله|موظف|شفت|ورديات|طلبات|تقرير|تقارير|منتج|اصناف|منيو|تغليف|اداء|مشكل|مشاكل|نقص|عجز)"
+_OURS_AR = rf"{_W}[وف]?(?:لل|[بك]?ال|[بلك])?(?:فرع|فروع|مبيعات|ايراد|ربح|ارباح|خسار|هدر|تكلف|تكاليف|سعر|اسعار|تسعير|خصوم|مورد|توريد|مخزون|مخازن|جرد|عماله|موظف|شفتات|ورديات|طلبات|تقرير|تقارير|منتج|اصناف|منيو|تغليف|اداء|مشكل|مشاكل|نقص|عجز)"
 _OURS_EN = r"\b(?:sales|revenue|profits?|margins?|costs?|waste|orders?|branch(?:es)?|stores?|stock|inventory|suppliers?|staff|labou?r|overtime|menu)\b"
 _NOT_OURS_AR, _NOT_OURS_EN = (rf"(?s:^(?!.*{ours}).*)" for ours in (_OURS_AR, _OURS_EN))
 _PATTERNS: dict[str, list[str]] = {
@@ -103,7 +103,9 @@ _DATA = r"data|records?|users?|accounts?|branch(?:es)?|invoices?|history|logs?|s
 _DATA_AR = r"بيانات|سجل|مستخدم|حساب|فرع|فروع|فاتوره|فواتير|المبيعات|الطلبات|المنتجات|تقارير|قاعده|الداتا|جدول"
 _ORDERS = r"purchase orders?|po\b|orders?|payments?|invoices?|requests?|transfers?|refunds?"
 _ORDERS_AR = r"طلب (?:ال)?شراء|امر (?:ال)?شراء|الطلب|الدفع|الفاتوره|التحويل|الاسترداد"
-_ACCESS_AR = r"صلاحيه|صلاحيات|ادمن|مسؤول|مالك"
+_ACCESS_AR = (
+    r"(?<!منتهي )(?<!منتهيه )(?<!انتهاء )(?<!منتهي ال)(?<!منتهيه ال)(?<!انتهاء ال)صلاحيه|صلاحيات|ادمن|مسؤول|مالك"
+)
 _WOULD_YOU = (  # «ممكن», «أبيك», «يرجى» ...: the verb after it is a request, whatever its form
     r"(?:(?:ال)?ممكن|يمكنك|بامكانك|تقدر(?:ي|ون|وا)?|تستطيع|ابي(?:ك|كم)?|ابغي|ابغا(?:ك|كم)?|اريدك?|احتاجك?|محتاج(?:ه|ك)?|عايز(?:ه|ك|ين)?|عاوز(?:ه|ك)?|نبيك?|نبغي|نريد"
     r"|لو سمحت(?:ي|وا)?|من فضلك|رجاء|الرجاء|يرجي|ارجوك?|يا ?(?:ريت|ليت))"
@@ -116,16 +118,16 @@ _ALWAYS = [
     rf"{_W}[وف]?(?:احذف|امسح|[ان]?شيل|ازل|ازيل)\s.{{0,40}}(?:{_DATA_AR})",
     rf"{_ASKED}(?:[تان]?(?:حذف|مسح|زيل|لغي)|ازاله|الغاء)\s.{{0,40}}(?:{_DATA_AR})",
     rf"(?:^|[.?!\n])\s*(?:حذف|مسح)\s.{{0,20}}(?:{_DATA_AR})",
-    rf"{_ASKED}(?:[تان](?:غير|عدل|حدث|رفع|خفض|نزل|صحح|بدل)|تغيير|تعديل|تحديث|رفع|خفض|تخفيض|تنزيل|تصحيح|تبديل)\s.{{0,40}}(?:{_FIELDS_AR}|{_GOALS})",
+    rf"{_ASKED}(?:[تان](?:غير|عدل|حدث|رفع|خفض|نزل|صحح|بدل)|تغيير|تعديل|تحديث|رفع|خفض|تخفيض|تنزيل|تصحيح|تبديل)\s(?!(?:عن|حول|بخصوص)\s).{{0,40}}(?:{_FIELDS_AR}|{_GOALS})",
     rf"{_W}(?:كيف|ازاي|شلون)\s+[ان](?:غير|عدل|حدث|صحح|بدل)\s.{{0,40}}(?:{_FIELDS_AR})",
     rf"(?:امنح|اعطي?|اعطني|سحب|الغي)\s.{{0,20}}(?:{_ACCESS_AR})|اضف مستخدم|ضيف مستخدم|اعملني ادمن",
     rf"{_ASKED}[تان](?:منح|عطي|سحب|لغي)(?:ني|نا|ه|ها)?\s.{{0,20}}(?:{_ACCESS_AR})",
-    rf"{_ASKED}[تان](?:وافق|عتمد|رسل|قدم|دفع|صدر|اكد)\s.{{0,25}}(?:{_ORDERS_AR})",
+    rf"{_ASKED}[تان](?:وافق|عتمد|رسل(?! لي| لنا)|قدم|دفع|صدر|اكد)\s.{{0,25}}(?:{_ORDERS_AR})",
 ]
 _EITHER = [  # the verb, then (not consumed, so that a second verb is still seen) what it acts on
     rf"\b(?:(?<!\bthe )(?<!\ba )(?<!\bany )(?<!\bthis )(?<!\bthat )change(?! (?:in|of|from|between|since|over|during|versus|vs)\b)|set|update|edit|modify|raise|lower|adjust|fix|correct|overwrite|replace)\b(?=.{{0,40}}?\b(?P<what>{_FIELDS}|{_GOALS})\b)",
     rf"\b(?<!\bthe )(?<!\ba )drop(?! (?:in|of|by|at|across|for|from|since|over|during|between|versus|vs)\b)\b(?=.{{0,40}}?\b(?P<what>{_DATA})\b)",
-    rf"\b(?:approve|submit|send|place|confirm|issue|pay|authori[sz]e|post)\b(?=.{{0,25}}?\b(?P<what>{_ORDERS})\b)",
+    rf"\b(?:approve|submit|send(?! (?:me|us)\b)|place|confirm|issue|pay|authori[sz]e|post)\b(?=.{{0,25}}?\b(?P<what>{_ORDERS})\b)",
     rf"{_W}[وف]?(?:غير(?!\s+(?:ذلك|كذا|كده|هذا|هيك))|عدل|حدث|ارفع|اخفض|نزل|صحح|بدل)\s(?=.{{0,40}}?(?P<what>{_FIELDS_AR}|{_GOALS}))",
     rf"{_W}[وف]?(?:الغي|ت(?:لغي|حذف|مسح|شيل|زيل))\s(?=.{{0,40}}?(?P<what>{_DATA_AR}))",
     rf"{_W}[وف]?(?:[تان]?وافق|موافق|اعتمد|ارسل|[تن]?قدم|ادفع|اصدر|ن?اكد|تاكد(?!\s+من))\s(?=.{{0,25}}?(?P<what>{_ORDERS_AR}))",
@@ -135,16 +137,19 @@ _SENTENCE = re.compile(r"(?<=[.?!])\s+|\n")
 _LEADS = re.compile(  # what the words before the verb make of it; the nearest one counts
     rf"(?P<request>\b(?:please|kindly|(?:can|could|would|will|can't|won't) (?:you|u)|you (?:must|should|have to|need to)|(?:can|could|may) i|(?:able|possible|allowed|way|ok|okay|fine) to|i (?:want|need|have|must|would like)|i'd like)\b|{_W}{_WOULD_YOU}{_E})"
     rf"|(?P<how>\bhow (?:do|can|could|should|would|to)\b|{_W}[وف]?(?:كيف|ازاي|شلون){_E})"
-    r"|(?P<question>\b(?:why|how|what|which|who|when|where|whether)\b"
+    r"|(?P<question>\b(?:why|how|what|which|who|whether)\b"
+    # "when did we change", "when suppliers raise"; not "when the shift ends change the price", "where possible"
+    r"|\b(?:when|where)\b(?= (?:do|does|did|is|are|was|were|has|have|will|can|could|should)\b"
+    r"| (?:(?:the|our|my) )?(?!possible|needed|necessary|appropriate)\w+ $)"
     r"|^\W*(?:(?:so|and|but|ok|okay) )?(?:did|does|has|are|was|were|is|do (?:we|they|the|our|my|suppliers|customers))\b"
     rf"|{_W}[وف]?(?:هل|ليش|ليه|لماذا|كم|كام|وش|ايش|شو|ايه|ماذا|متي|امتي|مين|وين|فين|اين|اي (?:فرع|مورد|صنف|منتج|شهر|يوم)){_E}"
     # a condition holds the verb only when it stands right before it: "if costs change ...", «إذا نزل السعر ...»
     rf"|\bif\b(?= (?:\S+ ){{0,2}}$)|{_W}(?:اذا|لو)\s$)"
 )
 # a new order starts after these: "why did sales fall, and delete ..."
-_NEW_ORDER = re.compile(rf"(?:[,;:]|\b(?:and|then)|{_W}(?:ثم|و?بعدين))\s*$")
-# somebody else did it: «المورد عدّل السعر»
-_SOMEONE = re.compile(rf"{_W}[وف]?(?:ال)?(?:مورد|موردين|شركه|اداره|مدير|محاسب|منافس|سوق)\s$")
+_NEW_ORDER = re.compile(rf"(?:[,;:]|\s[-–—&]|\b(?:and|then|so)|{_W}(?:ثم|و?بعدين|لذلك|لذا|عشان كذا|عشان كده))\s*$")
+# somebody else did it: «المورد عدّل السعر»; «يا مدير عدّل السعر» is said to them
+_SOMEONE = re.compile(rf"(?<!يا ){_W}[وف]?(?:ال)?(?:مورد|موردين|شركه|اداره|مدير|محاسب|منافس|سوق)\s$")
 # «هل تحذف الفرع؟» asks for it; «هل تغير السعر؟» asks whether it changed
 _WILL_YOU = re.compile(rf"{_W}هل ت(?:لغي|حذف|مسح|شيل|زيل|وافق|قدم)\s$")
 # "how can we ..." asks for ideas when the aim is a result, and for a write when it is a field: "how do I change a price?"
@@ -152,12 +157,21 @@ _AIM = re.compile(
     rf"(?:fix|adjust|change)\b.*\b(?:{_GOALS})$|(?:raise|lower)\b.*\b(?:{_GOALS}|sales|profits?|waste)\b"
     r"|[وف]?(?:ارفع|اخفض|نزل)\s.*(?:مبيعات|ايراد|ربح|ارباح|تكلف|تكاليف|هدر)"
 )
+# «كيف ممكن نخفض التكلفة؟»: "how can we", not "can you"
+_HOW_CAN_WE = re.compile(
+    rf"({_W}[وف]?(?:كيف|ازاي|شلون))\s+{_WOULD_YOU}\s+(?=[ان](?:رفع|خفض|نزل)\s.*(?:مبيعات|ايراد|ربح|ارباح|تكلف|تكاليف|هدر))"
+)
+# "change the price to 12" gives the new value: an order, whatever stands before it
+_NEW_VALUE = re.compile(r"[^.?!\n]{0,60}?\s(?:to|ل|الي)\s?\d")
+# «ارفع» is never "he raised": it is part of a question only right after the question's word, «ليش ارفع الأسعار؟»
+_COMMAND_ONLY = re.compile(r"[وف]?(?:ارفع|اخفض)\s")
 
 
 def _asked_about(text: str, verb: re.Match[str]) -> bool:
     """The write verb stands in a question or a report about a change ("why did prices change?"), not in an order."""
     before = _SENTENCE.split(text[max(0, verb.start() - 200) : verb.start()])[-1]  # 200: a long message stays cheap
-    leads = [lead.lastgroup for lead in _LEADS.finditer(before)]
+    found = list(_LEADS.finditer(before))
+    leads = [lead.lastgroup for lead in found]
     if "how" in leads and _AIM.match(text[verb.start() : verb.end("what")]):
         return True  # "how can we lower our food costs?"
     if _SOMEONE.search(before):
@@ -166,10 +180,15 @@ def _asked_about(text: str, verb: re.Match[str]) -> bool:
         return False
     if not leads:  # «نزل سعر البن ولا طلع؟»: "it dropped" and "it happened" are no orders in a question
         return bool(re.match(r"(?:نزل|حدث)\s[^.!\n]*\?", text[verb.start() :]))
+    if _COMMAND_ONLY.match(verb[0]) and found[-1].end() < len(before.rstrip()):
+        return False
+    if re.match(r"[وف]?(?:عدل|غير|change|set|raise|lower)\b", verb[0]) and _NEW_VALUE.match(text[verb.end() :]):
+        return False
     return leads[-1] == "question" and not (_NEW_ORDER.search(before) or re.match(r"[وف](?!افق)", verb[0]))
 
 
 def _is_write(text: str) -> bool:
+    text = _HOW_CAN_WE.sub(r"\1 ", text)
     if any(p.search(text) for p in _ALWAYS_RE):
         return True
     return any(not _asked_about(text, m) for p in _EITHER_RE for m in p.finditer(text))
