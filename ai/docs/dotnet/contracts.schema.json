@@ -15656,7 +15656,7 @@
         },
         "StockPosition": {
           "additionalProperties": false,
-          "description": "One item at one branch. `reorder_now`: on hand plus on order is at or below the reorder point; `stockout_risk`:\nit will not cover the lead time; `over_stock`: more than the shelf life can sell; `no_count`: no stock count\n(nothing is invented); `no_demand`: no usage in the window.",
+          "description": "One item at one branch. `reorder_now`: on hand plus on order is at or below the reorder point; `stockout_risk`:\nit will not cover the lead time; `over_stock`: more than the shelf life can sell; `no_count`: no stock count, or\nits use since the count is unknown (nothing is invented; `text_key` says why); `no_demand`: in a recipe but not used\nin the window. Days of sales missing since the count are in `params.missing_days`.",
           "properties": {
             "branch_id": {
               "title": "Branch Id",
@@ -15880,7 +15880,7 @@
     },
     "StockPosition": {
       "additionalProperties": false,
-      "description": "One item at one branch. `reorder_now`: on hand plus on order is at or below the reorder point; `stockout_risk`:\nit will not cover the lead time; `over_stock`: more than the shelf life can sell; `no_count`: no stock count\n(nothing is invented); `no_demand`: no usage in the window.",
+      "description": "One item at one branch. `reorder_now`: on hand plus on order is at or below the reorder point; `stockout_risk`:\nit will not cover the lead time; `over_stock`: more than the shelf life can sell; `no_count`: no stock count, or\nits use since the count is unknown (nothing is invented; `text_key` says why); `no_demand`: in a recipe but not used\nin the window. Days of sales missing since the count are in `params.missing_days`.",
       "properties": {
         "branch_id": {
           "title": "Branch Id",

@@ -12,6 +12,10 @@ Every AI part tested as a user would, against numbers worked out from the raw ro
   sent as `2024-03-01T00:00:00Z` is the day as written. Sales, orders, counts, waste and ERP rows dated after tomorrow
   are left out with a warning (a wrong device clock moved every window and left no alert to judge). Columns the
   contract does not know are named in a warning.
+- **Inventory 0.2.0, recipe_bom 0.2.0, labour 0.1.1 (C-072).** Demand, use and staffing come from the branch's own
+  complete days (`Marts.own_days`): a new branch or a POS gap read as a quarter of its true demand. Days missing since
+  the count are unknown: same advice either way, or "count again". An empty shelf is a stockout whatever the lead time;
+  grams a day are a demand; no negative quantity; exactly enough staff is enough.
 - **Metrics.** A percentage of zero net sales is unknown (it was infinite, which is not valid JSON); labour cost and
   labour % are unknown until .NET declares `labour_account_codes` (they were 0).
 

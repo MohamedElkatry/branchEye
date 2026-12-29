@@ -6,14 +6,18 @@ person confirms in .NET).
 
 Per branch and item with a stock count or an open order:
   daily demand    the recipe_bom engine's forecast use when it ran (`demand_basis: forecast`), else the average use per day
-                  implied by sales x recipe over the last WINDOW_DAYS (`recent_usage`)
+                  implied by sales x recipe on the branch's own trading days in the last WINDOW_DAYS (`recent_usage`)
   safety stock    Z x the standard deviation of daily use x sqrt(lead time): about 95% of lead times covered
   reorder point   daily demand x lead time + safety stock
   suggested qty   max(0, daily demand x (lead time + REVIEW_DAYS) + safety stock - (on hand + on order)), capped so the
                   stock does not outlive the item's shelf life
-  status          no_count (never counted: nothing invented), no_demand, stockout_risk (on hand will not last the lead
-                  time and nothing is on order), reorder_now (position at or below the reorder point), over_stock (more
-                  on hand than the shelf life lets it sell), else ok
+  status          no_count (never counted, or the use is unknown: nothing invented), no_demand (in a recipe, not used in
+                  the window), stockout_risk (nothing on hand, or not enough to last the lead time, and nothing on order),
+                  reorder_now (position at or below the reorder point), over_stock (more on hand than the shelf life lets
+                  it sell), else ok
+Unknown use, the `text_key` says why: `no_sales` (the branch sent no complete day in the window), `no_recipe` (no recipe of
+what the branch sells uses the item), `count_again` (days of sales are missing since the count, `params.missing_days`: they
+used between nothing and the usual, and the two ends give different statuses; the same status: published).
 A supplier without a lead time: DEFAULT_LEAD_DAYS is used and `params.lead_time_assumed` says so.
 Signals: `stockout_risk` (high) and `over_ordering` (medium) per branch and item, for the Insight Builder.
 """
@@ -46,7 +50,7 @@ def enabled() -> bool:
 
 class InventoryEngine(Engine):
     name = "inventory"
-    version = "0.1.0"
+    version = "0.2.0"  # demand per own trading day; days missing since the count are unknown, not unused
     depends_on = ()  # recent usage is enough; the forecast reaches it through recipe_bom when that ran
     optional_deps = ("recipe_bom",)
     requires = ("inventory", "bom")
@@ -60,14 +64,22 @@ class InventoryEngine(Engine):
         if stock.empty:
             return EngineOutput(status="skipped", warnings=["inventory: no stock counts and no open orders"])
         demand = self._demand(ctx)
+        sent = set(ctx.marts.own_days(WINDOW_DAYS)["branch_id"])
+        cooks = {b for b, _ in demand}  # branches with a recipe for something they sold
+        bom = snap.tables.get("bom")
+        in_recipe = set() if bom is None or bom.empty else set(bom["item_id"].astype(str))
         info = item_info(ctx).set_index("item_id")
         period = Period(start=snap.window[0], end=snap.window[1])
         items: list[StockPosition] = []
         signals: list[Signal] = []
         for row in stock.itertuples(index=False):
             b, item = str(row.branch_id), str(row.item_id)
-            d = demand.get((b, item), (None, None, "recent_usage"))
-            pos = self._position(b, item, row.on_hand, float(row.on_order), d, info)
+            d = demand.get((b, item), (0.0 if b in cooks and item in in_recipe else None, None, "recent_usage"))
+            pos = self._position(b, item, row.on_hand, float(row.on_order), int(row.missing_days), d, info)
+            if d[0] is None and pos.on_hand is not None:  # used since the count, nobody knows how much
+                left = pos.on_hand if row.count_date >= pd.Timestamp(snap.window[1]) else None
+                why = "no_recipe" if b in sent else "no_sales"
+                pos = pos.model_copy(update={"on_hand": left, "text_key": f"inventory.{why}"})
             items.append(pos)
             if pos.status in ("stockout_risk", "over_stock"):
                 kind = "stockout_risk" if pos.status == "stockout_risk" else "over_ordering"
@@ -98,12 +110,12 @@ class InventoryEngine(Engine):
         if usage is not None and not usage.empty:
             u = usage.assign(branch_id=usage["branch_id"].astype(str), item_id=usage["item_id"].astype(str),
                              business_date=pd.to_datetime(usage["business_date"]))  # fmt: skip
-            days = sorted(ctx.marts.branch_daily["business_date"].unique())[-WINDOW_DAYS:]
-            u = u[u["business_date"].isin(pd.DatetimeIndex(days))]
-            n = max(len(days), 1)
-            for (b, item), g in u.groupby(KEY):
-                series = g.set_index("business_date")["usage_qty"].reindex(pd.DatetimeIndex(days), fill_value=0.0)
-                out[(str(b), str(item))] = (float(g["usage_qty"].sum()) / n, float(series.std(ddof=0)), "recent_usage")
+            own = {
+                b: pd.DatetimeIndex(g["business_date"]) for b, g in ctx.marts.own_days(WINDOW_DAYS).groupby("branch_id")
+            }
+            for (b, item), g in u[u["branch_id"].isin(own)].groupby(KEY):
+                series = g.set_index("business_date")["usage_qty"].reindex(own[b], fill_value=0.0)
+                out[(str(b), str(item))] = (float(series.mean()), float(series.std(ddof=0)), "recent_usage")
         rb = ctx.upstream("recipe_bom")
         frame = rb.data.get("item_demand") if rb is not None else None
         if frame is not None and not frame.empty:
@@ -114,7 +126,7 @@ class InventoryEngine(Engine):
 
     @staticmethod
     def _position(
-        b: str, item: str, on_hand: float, on_order: float, d: tuple[float | None, float | None, str],
+        b: str, item: str, on_hand: float, on_order: float, missing: int, d: tuple[float | None, float | None, str],
         info: pd.DataFrame,
     ) -> StockPosition:  # fmt: skip
         per_day, sd, basis = d
@@ -132,7 +144,10 @@ class InventoryEngine(Engine):
         if on_hand is None or pd.isna(on_hand):
             return StockPosition(**base, status="no_count", daily_demand=_round(per_day, 3),
                                  text_key="inventory.no_count", params={"item": item})  # fmt: skip
-        if not per_day or per_day <= 0:
+        if per_day is None:  # the caller knows why
+            return StockPosition(**base, status="no_count", on_hand=_round(on_hand, 3), text_key="inventory.no_sales",
+                                 params={"item": item})  # fmt: skip
+        if per_day <= 0:
             return StockPosition(**base, status="no_demand", on_hand=_round(on_hand, 3), text_key="inventory.no_demand",
                                  params={"item": item, "on_hand": _round(on_hand, 1)})  # fmt: skip
         safety = Z * (sd or 0.0) * math.sqrt(lead)
@@ -140,22 +155,29 @@ class InventoryEngine(Engine):
         target = per_day * (lead + REVIEW_DAYS) + safety
         if shelf is not None:
             target = min(target, per_day * shelf)
+
+        def judge(on_hand: float) -> str:
+            if shelf is not None and on_hand > per_day * shelf:
+                return "over_stock"
+            if on_order <= 0 and (on_hand <= 0 or on_hand < per_day * lead):
+                return "stockout_risk"
+            return "reorder_now" if on_hand + on_order <= reorder else "ok"
+
+        status = judge(on_hand)
+        if status != judge(max(0.0, on_hand - missing * per_day)):
+            return StockPosition(**base, status="no_count", daily_demand=_round(per_day, 3),
+                                 text_key="inventory.count_again",
+                                 params={"item": item, "missing_days": missing})  # fmt: skip
         suggested = max(0.0, target - (on_hand + on_order))
         cover = on_hand / per_day
-        if shelf is not None and on_hand > per_day * shelf:
-            status = "over_stock"
-        elif cover < lead and on_order <= 0:
-            status = "stockout_risk"
-        elif on_hand + on_order <= reorder:
-            status = "reorder_now"
-        else:
-            status = "ok"
-        published = (_round(suggested, 1) or 0.0) if status in ("reorder_now", "stockout_risk") else 0.0
+        dp = 1 if suggested >= 1 else 3  # grams of a spice are not "0.0 kg"
+        published = (_round(suggested, dp) or 0.0) if status in ("reorder_now", "stockout_risk") else 0.0
         return StockPosition(
             **base, status=status, on_hand=_round(on_hand, 3), daily_demand=_round(per_day, 3),
             days_of_cover=_round(cover, 1), safety_stock=_round(safety, 3), reorder_point=_round(reorder, 3),
             suggested_qty=published,
             text_key=f"inventory.{status}",
             params={"item": item, "days": _round(cover, 1), "qty": published, "lead_time_days": lead,
-                    **({"lead_time_assumed": True} if assumed else {})},
+                    **({"lead_time_assumed": True} if assumed else {}),
+                    **({"missing_days": missing} if missing else {})},
         )  # fmt: skip

@@ -314,9 +314,10 @@ for a tenant, .NET must store its result kind (table above) and send the data be
 | recipe_bom | `sales-lines`, the forecast | `bom`, `items`, `item-prices` (or `items.base_unit_cost`), `stock-counts` (for the waste risk); capability `bom` |
 | labour | `sales-lines`, the forecast (the `orders` target when published) | `labour-hours` (`business_date`, `hour`, `staff_on_shift`, `labour_hours`) for at least 14 of the last 56 final days per branch; capability `labour_hours` |
 
-Rules the engines keep: a branch-item never counted is `no_count` (stock unknown, never zero); a supplier without a
-lead time gets 2 days and the item says `lead_time_assumed`; fewer than 14 labour days is `no_labour_data`. Nothing is
-ordered or rostered by the AI: every quantity is a suggestion a person confirms in .NET.
+Rules the engines keep: a branch-item never counted is `no_count` (stock unknown, never zero), and so is one whose sales
+are missing for too many days since the count; a supplier without a lead time gets 2 days and the item says
+`lead_time_assumed`; fewer than 14 labour days is `no_labour_data`. Nothing is ordered or rostered by the AI: every
+quantity is a suggestion a person confirms in .NET.
 
 Every document carries a **run envelope** (`EngineRun` in `DATA_CONTRACTS.md`):
 `run_id, tenant_id, engine_name, engine_version, input_snapshot_id, status, warnings, created_at`.

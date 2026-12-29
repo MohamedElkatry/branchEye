@@ -704,6 +704,20 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "{item}: no stock count yet, so the stock on hand is unknown.",
         "ar": "{item}: لا يوجد جرد بعد، لذلك المخزون المتوفر غير معروف.",
     },
+    "inventory.count_again": {
+        "en": "{item}: sales have not arrived for {missing_days} of the days since the last count, so the stock on "
+        "hand is not certain. Count it again.",
+        "ar": "{item}: عدد الأيام التي لم تصل مبيعاتها منذ آخر جرد هو {missing_days}، لذلك المخزون المتوفر غير مؤكد. "
+        "أعد الجرد.",
+    },
+    "inventory.no_sales": {
+        "en": "{item}: no sales have arrived from this branch in the last four weeks, so its use is unknown.",
+        "ar": "{item}: لم تصل مبيعات هذا الفرع في الأسابيع الأربعة الأخيرة، لذلك استخدامه غير معروف.",
+    },
+    "inventory.no_recipe": {
+        "en": "{item}: no recipe of this branch's products uses it, so its use cannot be worked out from sales.",
+        "ar": "{item}: لا تستخدمه أي وصفة من وصفات منتجات هذا الفرع، لذلك لا يمكن حساب استخدامه من المبيعات.",
+    },
     "recipe_bom.ok": {
         "en": "{item}: about {qty} expected over the next {days} days.",
         "ar": "{item}: يُتوقع استخدام نحو {qty} خلال الأيام الـ{days} القادمة.",

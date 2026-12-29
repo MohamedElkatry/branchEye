@@ -419,6 +419,14 @@ class Marts:
         d["net_sales_roll28_prev"] = g.transform(lambda x: x.shift(1).rolling(28, min_periods=20).mean())
         return d
 
+    def own_days(self, window: int) -> pd.DataFrame:
+        """branch_id (str), business_date, net_sales: each branch's complete trading days among the tenant's last
+        `window` complete dates. A day a branch did not send, or sent only in part, is not in it: unknown, never 0."""
+        d = self.branch_daily
+        known = d["is_final"].astype(bool) & ~d["is_missing_day"].astype(bool)
+        d = d.loc[known, ["branch_id", "business_date", "net_sales"]].astype({"branch_id": str})
+        return d[d["business_date"].isin(sorted(d["business_date"].unique())[-window:])]
+
     @cached_property
     def branch_hourly(self) -> pd.DataFrame:
         key = ["business_date", "branch_id", "hour"]

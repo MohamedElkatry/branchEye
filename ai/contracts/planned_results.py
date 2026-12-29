@@ -88,8 +88,9 @@ StockStatus = Annotated[str, *_open(STOCK_STATUSES, "stock status")]
 
 class StockPosition(Contract):
     """One item at one branch. `reorder_now`: on hand plus on order is at or below the reorder point; `stockout_risk`:
-    it will not cover the lead time; `over_stock`: more than the shelf life can sell; `no_count`: no stock count
-    (nothing is invented); `no_demand`: no usage in the window."""
+    it will not cover the lead time; `over_stock`: more than the shelf life can sell; `no_count`: no stock count, or
+    its use since the count is unknown (nothing is invented; `text_key` says why); `no_demand`: in a recipe but not used
+    in the window. Days of sales missing since the count are in `params.missing_days`."""
 
     branch_id: str
     item_id: str

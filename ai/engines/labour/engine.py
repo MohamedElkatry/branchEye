@@ -3,8 +3,8 @@ POST /ai/results/labour. A suggestion, never a roster (shift scheduling needs em
 
     BE_LABOUR   "1": on. Default "0": skipped (the labour-hours table is optional and not sent by .NET yet).
 
-Per branch with labour hours on at least MIN_LABOUR_DAYS of the last WINDOW_DAYS final days (else `no_labour_data`,
-nothing invented; the same rule as peak hours, C-061):
+Per branch with labour hours on at least MIN_LABOUR_DAYS of its own trading days in the last WINDOW_DAYS final days (else
+`no_labour_data`, nothing invented; the same rule as peak hours, C-061):
   productivity     the 75th percentile of orders per labour hour over the window (the branch's own good hours)
   expected orders  the orders forecast (C-002) for each of the next HORIZON_DAYS days; without it, the net-sales
                    forecast / the branch's average order value over the window (`orders_basis: sales_over_aov`)
@@ -42,7 +42,7 @@ def enabled() -> bool:
 
 class LabourEngine(Engine):
     name = "labour"
-    version = "0.1.0"
+    version = "0.1.1"  # only the branch's own complete days; exactly enough staff is enough
     depends_on = ("forecast",)
     optional_deps = ()
     requires = ("labour_hours",)
@@ -55,11 +55,8 @@ class LabourEngine(Engine):
         fc = ctx.upstream("forecast")
         sales_fc, orders_fc = self._forecasts(fc)
         h = ctx.marts.branch_hourly.assign(branch_id=lambda d: d["branch_id"].astype(str))
-        daily = ctx.marts.branch_daily
-        final = daily[daily["is_final"].astype(bool) & ~daily["is_missing_day"].astype(bool)]
-        window = pd.DatetimeIndex(sorted(final["business_date"].unique())[-WINDOW_DAYS:])
-        h = h[h["business_date"].isin(window)]
-        branches = sorted({str(b) for b in final["branch_id"]})
+        h = h.merge(ctx.marts.own_days(WINDOW_DAYS)[["branch_id", "business_date"]])
+        branches = sorted(ctx.marts.complete_until)
         out = [self._branch(b, h[h["branch_id"] == b], sales_fc, orders_fc) for b in branches]
         result = LabourResult(
             run=EngineRun(run_id=ctx.run_id, tenant_id=snap.tenant_id, engine_name=self.name,
@@ -112,7 +109,7 @@ class LabourEngine(Engine):
             if dow in share.index.get_level_values("dow"):
                 for hour, s in share.loc[dow].items():
                     exp = float(orders) * float(s)
-                    need = math.ceil(exp / target) if exp > 0 else 0
+                    need = math.ceil(exp / target - 1e-9) if exp > 0 else 0  # 15.000000000000002 people are 15
                     typ = staff.get((dow, hour))
                     gap = None if typ is None or pd.isna(typ) else float(typ) - need
                     hours.append(StaffHour(hour=int(hour), expected_orders=_round(exp, 1) or 0.0, staff_needed=need,

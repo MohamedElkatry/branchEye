@@ -3,13 +3,15 @@ the branch's own recipes, and a waste risk for short shelf-life items, published
 
     BE_RECIPE_BOM   "1": on. Default "0": skipped (.NET does not send the BOM, items, stock counts or purchases yet).
 
-Item demand (`basis: sales_intensity`): over the last WINDOW_DAYS final days, each item's use implied by sales x recipe
-(data/marts.py theoretical usage) per unit of the branch's net sales, times the net sales the forecast expects. The
+Item demand (`basis: sales_intensity`): over the branch's own trading days in the last WINDOW_DAYS final days, each item's
+use implied by sales x recipe (data/marts.py theoretical usage) per unit of the branch's net sales, times the net sales
+the forecast expects. An item with more returned than sold in the window: left out, nothing can be read from it. The
 forecast publishes net sales per branch-day, not per product, so the product mix of the window is carried forward:
 an estimate, said so in `basis`. Products sold with no BOM line are not exploded; their share of sales is published
 (`products_without_recipe_pct`) so the reader knows how much is not covered.
 Waste risk: an item with a shelf life whose stock on hand (engines/inventory/stock.py) is more than the forecast use
-over that shelf life: the excess is `waste_risk_qty`. No count, no shelf life: nothing is said about waste.
+over that shelf life: the excess is `waste_risk_qty`. No count, no shelf life: nothing is said about waste. Days of
+sales missing since the count are taken as days of usual use, so no risk is said about stock that may be gone.
 The inventory engine reads `data["item_demand"]`. Cost = expected quantity x the item's price in force on the last
 day (item prices, else the item's base unit cost); unknown stays null.
 """
@@ -52,7 +54,7 @@ def forecast_sales(ctx: RunContext) -> pd.DataFrame | None:
 
 class RecipeBomEngine(Engine):
     name = "recipe_bom"
-    version = "0.1.0"
+    version = "0.2.0"  # use and sales from the same days of the branch; exact per_day for the inventory engine
     depends_on = ("forecast",)
     optional_deps = ()
     requires = ("bom",)
@@ -68,22 +70,20 @@ class RecipeBomEngine(Engine):
             return EngineOutput(status="skipped", warnings=["recipe_bom: no recipe usage (no BOM lines matched sales)"])
         if fc is None or fc.empty:
             return EngineOutput(status="skipped", warnings=["recipe_bom: no net-sales forecast this run"])
-        daily = m.branch_daily
-        final = daily[daily["is_final"].astype(bool) & ~daily["is_missing_day"].astype(bool)].assign(
-            branch_id=lambda d: d["branch_id"].astype(str)
-        )
-        window = sorted(final["business_date"].unique())[-WINDOW_DAYS:]
-        keep = pd.DatetimeIndex(window)
-        sales = final[final["business_date"].isin(keep)].groupby("branch_id")["net_sales"].sum()
-        days = final[final["business_date"].isin(keep)].groupby("branch_id")["business_date"].nunique()
-        u = usage.assign(branch_id=usage["branch_id"].astype(str), item_id=usage["item_id"].astype(str))
-        u = u[pd.to_datetime(u["business_date"]).isin(keep)].groupby(KEY, as_index=False)["usage_qty"].sum()
+        own = m.own_days(WINDOW_DAYS)
+        sales = own.groupby("branch_id")["net_sales"].sum()
+        days = own.groupby("branch_id").size()
+        u = usage.assign(branch_id=usage["branch_id"].astype(str), item_id=usage["item_id"].astype(str),
+                         business_date=pd.to_datetime(usage["business_date"]))  # fmt: skip
+        u = u.merge(own[["branch_id", "business_date"]]).groupby(KEY, as_index=False)["usage_qty"].sum()
+        u = u[u["usage_qty"] >= 0]
         horizon = fc.groupby("branch_id").agg(expected_sales=("point", "sum"), horizon_days=("date", "nunique"))
         u = u[u["branch_id"].isin(horizon.index) & u["branch_id"].isin(sales[sales > 0].index)]
         info = item_info(ctx).set_index("item_id")
         price = self._prices(ctx, info)
         stock = positions(ctx).set_index(KEY)
         items: list[ItemDemand] = []
+        exact: list[float] = []
         for row in u.itertuples(index=False):
             b, item = str(row.branch_id), str(row.item_id)
             intensity = row.usage_qty / float(sales[b])
@@ -94,12 +94,14 @@ class RecipeBomEngine(Engine):
             unit = info["unit"].get(item) if item in info.index else None
             shelf_raw = info["shelf_life_days"].get(item) if item in info.index else None
             shelf = None if shelf_raw is None or pd.isna(shelf_raw) else int(shelf_raw)
-            on_hand = stock["on_hand"].get((b, item)) if (b, item) in stock.index else None
+            at = stock.loc[(b, item)] if (b, item) in stock.index else None
+            on_hand = None if at is None else at["on_hand"] - at["missing_days"] * per_day  # the least there can be
             status, risk = "ok", None
             if shelf is None:
                 status = "no_shelf_life"
             elif on_hand is not None and pd.notna(on_hand) and on_hand > per_day * shelf:
                 status, risk = "waste_risk", on_hand - per_day * shelf
+            exact.append(per_day)
             items.append(ItemDemand(
                 branch_id=b, item_id=item, unit=None if unit is None or pd.isna(unit) else str(unit),
                 horizon_days=h, expected_qty=_round(expected, 3) or 0.0, per_day=_round(per_day, 3) or 0.0,
@@ -110,14 +112,14 @@ class RecipeBomEngine(Engine):
                 params={"item": item, "qty": _round(expected, 1), "days": h,
                         **({"waste_qty": _round(risk, 1), "shelf_life_days": shelf} if risk is not None else {})},
             ))  # fmt: skip
-        frame = pd.DataFrame([i.model_dump() for i in items])
+        frame = pd.DataFrame([i.model_dump() for i in items]).assign(per_day=exact)  # not rounded: 0.4 g is a use
         result = RecipeBomResult(
             run=EngineRun(run_id=ctx.run_id, tenant_id=snap.tenant_id, engine_name=self.name,
                           engine_version=self.version, input_snapshot_id=snap.snapshot_id,
                           period=Period(start=snap.window[0], end=snap.window[1])),
             horizon_days=HORIZON_DAYS,
             items=items,
-            products_without_recipe_pct=self._uncovered(ctx, keep),
+            products_without_recipe_pct=self._uncovered(ctx, own),
             data_origin=snap.capabilities.data_origin or "unknown",
         )  # fmt: skip
         return EngineOutput(data={"item_demand": frame}, result=result.model_dump(mode="json"))
@@ -133,9 +135,9 @@ class RecipeBomEngine(Engine):
         return out
 
     @staticmethod
-    def _uncovered(ctx: RunContext, keep: pd.DatetimeIndex) -> float | None:
-        s = ctx.marts.sales
-        s = s[s["business_date"].isin(keep)]
+    def _uncovered(ctx: RunContext, own: pd.DataFrame) -> float | None:
+        s = ctx.marts.sales[["branch_id", "business_date", "product_id", "net_amount"]].astype({"branch_id": str})
+        s = s.merge(own[["branch_id", "business_date"]])
         total = float(s["net_amount"].sum())
         if total <= 0:
             return None

@@ -904,6 +904,24 @@ product cost (a `product-costs` dataset with `effective_from`) so the AI can cos
 
 **.NET:** store each kind like the others (C-022 keys, C-055 order) before the flag is turned on for a tenant.
 
+## C-072 (proposed): the same fields, right values (29 Dec 2026, branch `test/ai-full-check`, not merged)
+
+Found by checking every result against numbers worked out from the raw rows (`docs/plans/AI_FULL_CHECK.md`). **No field
+is added, removed or retyped**; what a value means in a corner case changes. .NET has nothing to build, only to know:
+
+- **metrics**: `labour_cost` and `labour_pct` are null until `labour_account_codes` is declared (they were 0);
+  a percentage of zero net sales is null (it was `Infinity`, which is not JSON).
+- **inventory**: daily demand is per day the branch really traded (a new branch or a POS gap no longer lowers it).
+  Days whose sales did not arrive since the last count are in `params.missing_days`; when they could change the status
+  the row is `no_count` with `text_key` `inventory.count_again` and no `on_hand`. So is a branch that sent no sales in
+  the window (`inventory.no_sales`) and an item no recipe uses (`inventory.no_recipe`): `no_demand` now always means "in a
+  recipe and not used". An empty shelf with nothing on order is always
+  `stockout_risk`. `suggested_qty` under 1 has 3 decimals.
+- **item-demand**: use and sales come from the same days of the branch; an ingredient with more returned than sold in
+  the window is left out (it was a negative quantity); `waste_risk` counts missing days as days of usual use.
+- **labour**: the hourly shape reads only the branch's complete days; `staff_needed` no longer asks for one person too
+  many when the division is exact.
+
 ## C-030 to C-034: assistant contracts, proposed (23 Dec 2026, branch `feat/assistant-agents`, not merged)
 
 **Proposed, pending .NET agreement. None is built and none is agreed.** Each one is reviewed with the .NET developer

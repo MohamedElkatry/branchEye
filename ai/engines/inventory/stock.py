@@ -4,6 +4,8 @@ on_hand  = the last stock count's counted quantity, plus deliveries after that c
            (sales x recipe) and the recorded waste after it, up to the snapshot's last day. Never below zero. No count
            for a branch-item: unknown (NaN), never zero.
 on_order = purchase lines ordered on or before the last day and delivered after it (the PO is still open).
+missing_days = days after the count whose sales did not arrive, or only in part. What was used on them is unknown, so
+           on_hand is the most there can be; the least is on_hand - missing_days x the usual use per day.
 
 Tables (all from .NET, C-068): stock-counts, purchases, waste, bom (with sales-lines), items, suppliers.
 """
@@ -15,10 +17,27 @@ import pandas as pd
 from engines.base import RunContext
 
 KEY = ["branch_id", "item_id"]
+DAY_OFF_DAYS = 56  # a weekday without one trading day in 8 weeks is a day off,
+MIN_KNOWN_DAYS = 14  # said only of a branch with two weeks of data in them
+
+
+def _gap_days(ctx: RunContext) -> pd.DataFrame:
+    """branch_id, business_date: days since a branch's first sale without complete sales, its weekly day off aside."""
+    d = ctx.marts.branch_daily
+    d = pd.DataFrame({
+        "branch_id": d["branch_id"].astype(str), "business_date": d["business_date"],
+        "dow": d["business_date"].dt.day_of_week,
+        "known": d["is_final"].astype(bool) & ~d["is_missing_day"].astype(bool),
+    })  # fmt: skip
+    recent = d[d["business_date"] > d["business_date"].max() - pd.Timedelta(days=DAY_OFF_DAYS)]
+    known = recent.pivot_table(index="branch_id", columns="dow", values="known", aggfunc="sum")
+    off = known.eq(0).mul(known.sum(axis=1) >= MIN_KNOWN_DAYS, axis=0).stack()
+    is_off = pd.MultiIndex.from_frame(d[["branch_id", "dow"]]).isin(off[off].index)
+    return d.loc[~d["known"] & ~is_off, ["branch_id", "business_date"]]
 
 
 def positions(ctx: RunContext) -> pd.DataFrame:
-    """branch_id, item_id, count_date, on_hand (NaN when never counted), on_order."""
+    """branch_id, item_id, count_date, on_hand (NaN when never counted), on_order, missing_days."""
     snap, m = ctx.snapshot, ctx.marts
     as_of = pd.Timestamp(snap.window[1])
     counts = snap.tables.get("stock-counts")
@@ -57,6 +76,8 @@ def positions(ctx: RunContext) -> pd.DataFrame:
     wasted = since(waste, "waste_date", "qty")
     on_hand = out["counted_qty"].to_numpy(dtype=float) + received.to_numpy() - used.to_numpy() - wasted.to_numpy()
     out["on_hand"] = pd.Series(on_hand).clip(lower=0.0).to_numpy()  # NaN (never counted) stays NaN
+    gaps = _gap_days(ctx).merge(last[KEY], on="branch_id").assign(n=1)
+    out["missing_days"] = since(gaps, "business_date", "n").astype(int).to_numpy()
     return out.drop(columns=["counted_qty"]).sort_values(KEY).reset_index(drop=True)
 
 
