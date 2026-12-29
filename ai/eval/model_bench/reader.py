@@ -31,9 +31,20 @@ _MEASURES: list[tuple[str, str]] = [
     ("operating_margin_pct", r"\b(?:profit |operating )?margins?\b|هامش(?: (?:ال)?(?:ربح|ارباح))?"),
     ("operating_profit", METRICS["operating_profit"]),
     ("net_sales", METRICS["net_sales"] + r"|(?:ال)?ايراد(?:ات)?"),
-    ("waste_pct", METRICS["waste_pct"]),
+    ("waste_pct", r"\bwast(?:e|ed|age|ing)\b|هدر"),
     ("labour_pct", METRICS["labour_pct"]),
 ]
+_BARE = 2  # the last two: the topic's bare word, read as the share when branches are ranked by it
+# What a measure is about, and the topics that are not measures
+TOPIC_OF = {
+    "net_sales": "sales", "operating_profit": "profit", "operating_margin_pct": "margin", "cost_of_sales_pct": "food_cost",
+    "waste_pct": "waste", "waste_cost": "waste", "labour_pct": "labour", "labour_cost": "labour", "overtime_hours": "labour",
+}  # fmt: skip
+_TOPICS = {
+    "labour": r"\bstaff(?:ing)?\b|\bshifts?\b|موظف|ورديات|شفتات",
+    "supplier_prices": r"\bsuppliers?\b|\bvendors?\b|مورد",
+    "inventory": r"\bstock\b|\binventory\b|\brun(?:s|ning)? out\b|\bstock-?outs?\b|مخزون|نواقص",
+}
 _CITIES = {  # the English name a branch record carries -> the Arabic one a question uses
     "riyadh": "رياض", "jeddah": "جده", "makkah": "مكه", "mecca": "مكه", "madinah": "مدينه المنوره", "medina": "مدينه المنوره",
     "dammam": "دمام", "khobar": "خبر", "al khobar": "خبر", "dhahran": "ظهران", "jubail": "جبيل", "taif": "طائف", "tabuk": "تبوك",
@@ -57,6 +68,8 @@ _CONNECTIVE = re.compile(
 @dataclass
 class Reading:
     measures: list[str] = field(default_factory=list)  # as in hybrid.MEASURES, in the order of the question
+    bare: set[str] = field(default_factory=set)  # measures named by their topic alone: "waste", not "waste %"
+    topics: list[str] = field(default_factory=list)  # values of TOPIC_OF and keys of _TOPICS, in the same order
     period: str | None = None  # the one period named, in the tools' format
     cities: list[str] = field(default_factory=list)
     left_out: list[str] = field(default_factory=list)  # "all branches except Jeddah"
@@ -76,14 +89,20 @@ def read(message: str, cities: list[str]) -> Reading:
     """What the words of one message state."""
     text = normalize(message)
     found: list[tuple[int, str]] = []
-    rest = text
-    for name, pattern in _MEASURES:
+    rest, plain = text, set[str]()
+    for n, (name, pattern) in enumerate(_MEASURES):
         for m in re.finditer(pattern, rest):
+            if n >= len(_MEASURES) - _BARE and name not in {found_name for _, found_name in found}:
+                plain.add(name)
             found.append((m.start(), name))
             rest = rest[: m.start()] + "\x00" * (m.end() - m.start()) + rest[m.end() :]
+    topics = [(at, TOPIC_OF[name]) for at, name in found]
+    topics += [(m.start(), name) for name, pattern in _TOPICS.items() for m in re.finditer(pattern, text)]
     periods = list(dict.fromkeys(periods_named(message)))
     out = Reading(
         measures=list(dict.fromkeys(name for _, name in sorted(found))),
+        bare=plain,
+        topics=list(dict.fromkeys(name for _, name in sorted(topics))),
         period=periods[0] if len(periods) == 1 and periods[0] != "?" else None,
         group=bool(_GROUP.search(text)),
         condition=bool(_CONDITION.search(text)),
@@ -121,6 +140,8 @@ def settle(
             changed[name] = [form.get(name), value]
             form[name] = value
 
+    if form.get("workflow") == "conditional" and not form.get("condition"):
+        put("workflow", "unsupported")
     if form.get("workflow") == "conditional" and not said.condition and not (said.leans and before.condition):
         # a condition nobody set: its first branch is what the model took the question to ask for
         put("workflow", (form.get("condition") or {}).get("then", "unsupported"))
@@ -132,6 +153,8 @@ def settle(
                 form["condition"] = {**form["condition"], "metric": measures[0]}
         else:
             put("metric", measures[0])
+    if form.get("workflow") == "kpi" and form.get("metric") in said.bare:
+        put("workflow", TOPIC_OF[form["metric"]])  # the cost, its change and what is behind it, not one percentage
     if period := said.period or (before.period if said.leans else None):
         put("period", period)
 

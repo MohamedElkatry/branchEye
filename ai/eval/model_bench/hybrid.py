@@ -22,6 +22,7 @@ import json
 import re
 import time
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
 from typing import Any, cast
 
 from agent import policy
@@ -34,11 +35,12 @@ from clients.dotnet_client import DotNetClient
 from contracts.tools import ChatRequest, ToolCall, UserContext
 from eval.agent_eval import arabic_ratio
 from eval.model_bench import fixtures
-from eval.model_bench.reader import earlier, read, settle
+from eval.model_bench.reader import TOPIC_OF, Reading, earlier, read, settle
 
 DEADLINE_S = 45.0  # agent/loop.py AgentConfig: the same turn budget as A
 TOOL_CAP_S = 30.0
 MAX_CALLS = 8
+MAX_TOPICS = 3
 PERIODS = ["today", "this_week", "last_week", "this_month", "last_month"]
 METRICS = ["net_sales", "operating_profit", "operating_margin_pct", "cost_of_sales_pct", "waste_pct", "labour_pct"]
 # Every measure a branch can be ranked or tested by, and the tool whose result carries it for each branch. The KPIs come
@@ -85,16 +87,17 @@ def intent_schema(user: UserContext, cities: list[str]) -> dict[str, Any]:
         "type": "object",
         "properties": {
             "workflow": {"enum": list(WORKFLOWS)},
+            "also": {"type": "array", "items": flow, "maxItems": MAX_TOPICS - 1},
             "branches": {"type": "array", "items": branch, "maxItems": len(user.branch_ids)},
             "city": {"enum": ["", *cities]},
             "period": {"enum": PERIODS},
-            "metric": {"enum": METRICS},
+            "metric": {"enum": list(MEASURES)},
             "detail": {"enum": DETAILS},
             "top_n": {"type": "integer", "minimum": 1, "maximum": 5},
             "condition": {
                 "type": "object",
                 "properties": {
-                    "metric": {"enum": METRICS},
+                    "metric": {"enum": list(MEASURES)},
                     "test": {"enum": ["level", "rise", "fall"]},
                     "op": {"enum": [">", "<"]},
                     "value": {"type": "number"},
@@ -121,11 +124,12 @@ Today is {today}. The user's branches:
 Workflows:
 {flows}
 
-Fields: workflow; branches (ids the question names, empty if it names none); city (a city the question names, else
+Fields: workflow; also (other workflows, only when the question asks for a second thing that workflow does not show);
+branches (ids the question names, empty if it names none); city (a city the question names, else
 ""); period (this_month unless the question says otherwise: this month = هذا الشهر = هالشهر = الشهر هذا = الشهر ده;
 last month = الشهر الماضي = الشهر اللي راح = الشهر اللي فات; this week = هذا الأسبوع = هالأسبوع = الأسبوع ده; last
 week = الأسبوع الماضي = الأسبوع اللي راح; today = اليوم = النهارده); metric (for kpi, compare_branches,
-biggest_change_detail; operating_profit for profit questions); detail (for biggest_change_detail); top_n (when the
+biggest_change_detail; operating_profit for profit questions; waste_cost or labour_cost for an amount of money); detail (for biggest_change_detail); top_n (when the
 user asks for a top N); condition (for conditional: the metric; test "level" for its value, or "rise" or "fall" for its change against
 the previous period, in points for a % metric and in percent otherwise; op and value, the value always positive as
 the user says it: "fell more than 10%" is fall > 10; and the workflow to run if true and if false).
@@ -140,6 +144,7 @@ Q: لو تكلفة المبيعات في العليا أعلى من ٣٣٪ اع�
 Q: Show me stock at risk in Al Malqa -> {{"workflow":"inventory","branches":["R2"],"period":"today"}}
 Q: Which branch's waste % rose most this month? Then show its supplier prices -> {{"workflow":"biggest_change_detail","period":"this_month","metric":"waste_pct","detail":"supplier_prices"}}
 Q: food cost عالي ليه في السليمانية this month؟ -> {{"workflow":"food_cost","branches":["R3"],"period":"this_month"}}
+Q: كم المبيعات في التحلية وأسعار الموردين هالأسبوع؟ -> {{"workflow":"kpi","also":["supplier_prices"],"branches":["J1"],"period":"this_week","metric":"net_sales"}}
 Q: Write me a poem -> {{"workflow":"unsupported","period":"this_month"}}"""  # noqa: E501
 
 
@@ -303,6 +308,19 @@ T: dict[str, dict[str, Any]] = {
         "unsupported": "I can answer questions about sales, profit, costs, waste, labour, supplier prices and stock. "
         "Could you ask about one of those?",
         "partial": "Incomplete: {topic} came back only for {covered}; no data for {missing}.",
+        "left_out": "Left out: {topics}. Please ask about it on its own.",
+        "titles": {
+            "profit_drivers": "What changed and why",
+            "kpi": "Figures",
+            "compare_branches": "Branches compared",
+            "biggest_change_detail": "The biggest change",
+            "waste": "Waste",
+            "labour": "Labour",
+            "supplier_prices": "Supplier prices",
+            "food_cost": "Food cost",
+            "inventory": "Stock",
+            "conditional": "Your condition",
+        },
         "topics": {
             "get_supplier_prices": "supplier prices",
             "get_waste_summary": "waste",
@@ -354,6 +372,19 @@ T: dict[str, dict[str, Any]] = {
         "unsupported": "أقدر أجاوب عن المبيعات والأرباح والتكاليف والهدر والعمالة وأسعار الموردين والمخزون. ممكن "
         "تسأل عن واحد منهم؟",
         "partial": "غير مكتمل: {topic} وصلت فقط لـ {covered}؛ لا توجد بيانات لـ {missing}.",
+        "left_out": "لم يدخل في الجواب: {topics}. اسأل عنه في سؤال وحده.",
+        "titles": {
+            "profit_drivers": "ما الذي تغيّر ولماذا",
+            "kpi": "الأرقام",
+            "compare_branches": "مقارنة الفروع",
+            "biggest_change_detail": "أكبر تغيّر",
+            "waste": "الهدر",
+            "labour": "العمالة",
+            "supplier_prices": "أسعار الموردين",
+            "food_cost": "تكلفة الأكل",
+            "inventory": "المخزون",
+            "conditional": "الشرط الذي حددته",
+        },
         "topics": {
             "get_supplier_prices": "أسعار الموردين",
             "get_waste_summary": "بيانات الهدر",
@@ -408,17 +439,97 @@ def clean_name(name: str) -> tuple[str, bool]:
     return head[:40], bool(_INSTRUCTION.search(rest))
 
 
+# ------------------------------------------------------------------ the topics of one question
+# What each workflow already shows, in the reader's topics; kpi and compare_branches show their metric's topic
+_SHOWS = {
+    "profit_drivers": {"profit", "margin", "waste", "labour", "supplier_prices", "food_cost"},
+    "food_cost": {"food_cost", "supplier_prices", "waste"},
+    "waste": {"waste"},
+    "labour": {"labour"},
+    "supplier_prices": {"supplier_prices"},
+    "inventory": {"inventory"},
+}
+
+
+def routed(task: dict[str, Any]) -> dict[str, Any]:
+    """Why a cost moved, or how much it is, is a question for that cost's own workflow."""
+    flow, metric = task["workflow"], str(task.get("metric"))
+    if flow == "profit_drivers":
+        flow = (_ABOUT | _ABOUT_AMOUNT).get(metric, flow)
+    elif flow == "kpi":
+        flow = _ABOUT_AMOUNT.get(metric, flow)
+    return {**task, "workflow": flow}
+
+
+def shows(task: dict[str, Any]) -> set[str]:
+    flow, metric = task["workflow"], task.get("metric")
+    if flow == "profit_drivers" and metric == "net_sales":
+        return {"sales", "supplier_prices", "waste", "labour"}
+    if flow == "biggest_change_detail":
+        return {TOPIC_OF[metric or "operating_profit"], task.get("detail") or "waste"}
+    if flow == "compare_branches" or (flow == "kpi" and metric):
+        return {TOPIC_OF[metric or "net_sales"]}
+    return _SHOWS.get(flow, set(TOPIC_OF.values()) if flow == "kpi" else set())
+
+
+def tasks(form: dict[str, Any], said: Reading) -> list[dict[str, Any]]:
+    """The question's topics as workflows to run: the model's first, then its `also`, then every topic the words name
+    that none of them shows. A condition holds its own topics, and a question the model could not place gets none."""
+    todo = [routed(form)]
+    if form["workflow"] in ("conditional", "unsupported"):
+        return todo
+    for flow in form.get("also") or []:
+        task = routed({**form, "workflow": flow})
+        if not shows(task) <= set().union(*map(shows, todo)):
+            todo.append(task)
+    ranks = form["workflow"] if form["workflow"] in ("kpi", "compare_branches") else "kpi"
+    for topic in said.topics:
+        if topic in set().union(*map(shows, todo)):
+            continue
+        measure = next((m for m in said.measures if TOPIC_OF[m] == topic), None)
+        own = measure is None or (ranks == "kpi" and measure in said.bare)
+        todo.append(routed({**form, "workflow": topic if own else ranks, "metric": measure}))
+    return todo
+
+
 # ------------------------------------------------------------------ workflows
+@dataclass
+class Section:
+    """One topic's part of the answer."""
+
+    title: str
+    heading: str
+    lead: list[str] = field(default_factory=list)  # lines before the findings: a condition, the branch chosen
+    findings: list[str] = field(default_factory=list)  # numbered lines, rendered by code
+
+
 class Workflows:
     def __init__(self, run: Run, user: UserContext, facts: Any, lang: str, today: str):
         self.run, self.user, self.facts, self.lang, self.today = run, user, facts, lang, today
         self.r = Render(run, lang)
         self.t = T[lang]
-        self.findings: list[str] = []  # numbered lines, rendered by code (the model explains them)
-        self.lead: list[str] = []  # lines before the findings (a condition, the branch chosen)
+        self.sections: list[Section] = []
+        self.left_out: list[str] = []  # titles of topics that did not fit
         self.flags: list[str] = []
         self.partial: list[tuple[str, list[str], list[str]]] = []  # (tool, covered, missing) from C-055 coverage
-        self.heading = self.t["findings"]
+
+    @property
+    def findings(self) -> list[str]:
+        return self.sections[-1].findings
+
+    @property
+    def lead(self) -> list[str]:
+        return self.sections[-1].lead
+
+    def answer(self, todo: list[dict[str, Any]], scope: list[str], period: str) -> None:
+        """Runs each topic. One that fails leaves the others standing; one that does not fit is named."""
+        for n, task in enumerate(todo):
+            title, refused = self.t["titles"][task["workflow"]], self.run.errors.count("too_many_tool_calls")
+            if n < MAX_TOPICS:
+                self.sections.append(Section(title, self.t["findings"]))
+                self.dispatch(task["workflow"], scope, task, period)
+            if n >= MAX_TOPICS or self.run.errors.count("too_many_tool_calls") > refused:
+                self.left_out.append(title)
 
     # helpers
     def name(self, b: str) -> str:
@@ -530,7 +641,7 @@ class Workflows:
                 self.call("get_supplier_prices", {"period": period}, scope),
             ]
         )
-        self.heading = self.t["problems"]
+        self.sections[-1].heading = self.t["problems"]
         moves = {r["branch_id"]: (i, r) for i, r in self.rows(compare, "branches", scope)}
         driver = {  # a cause of another measure's change says nothing about this one
             r["branch_id"]: r.get("main_driver", "none")
@@ -622,20 +733,24 @@ class Workflows:
     def detail(self, kind: str, scope: list[str], period: str) -> None:
         if kind == "waste":
             (res,) = self.run.batch([self.call("get_waste_summary", {"period": period}, scope)])
-            self.findings += [
-                f"{self.name(r['branch_id'])}: {self.waste_line(res, i, r)}"
-                for i, r in self.rows(res, "branches", scope)
-            ]
+            self.findings.extend(
+                [
+                    f"{self.name(r['branch_id'])}: {self.waste_line(res, i, r)}"
+                    for i, r in self.rows(res, "branches", scope)
+                ]
+            )
         elif kind == "labour":
             (res,) = self.run.batch([self.call("get_staffing_plan", {"date": self.today}, scope)])
-            self.findings += [
-                f"{self.name(r['branch_id'])}: {self.labour_line(res, i, staffing=True)}"
-                for i, r in self.rows(res, "branches", scope)
-            ]
+            self.findings.extend(
+                [
+                    f"{self.name(r['branch_id'])}: {self.labour_line(res, i, staffing=True)}"
+                    for i, r in self.rows(res, "branches", scope)
+                ]
+            )
         elif kind == "supplier_prices":
             (res,) = self.run.batch([self.call("get_supplier_prices", {"period": period}, scope)])
             branch = scope[0] if len(scope) == 1 else None
-            self.findings += self.supplier_lines(res, branch, changed_only=False)
+            self.findings.extend(self.supplier_lines(res, branch, changed_only=False))
         elif kind == "inventory":
             (res,) = self.run.batch([self.call("get_inventory_status", {"only_at_risk": True}, scope)])
             for i, r in self.rows(res, "items", scope):
@@ -717,11 +832,7 @@ class Workflows:
                     self.partial.append((json.loads(key)[0], covered, missing))
 
     def dispatch(self, flow: str, scope: list[str], intent: dict[str, Any], period: str) -> None:
-        metric = intent.get("metric")
-        if flow == "profit_drivers":
-            flow = (_ABOUT | _ABOUT_AMOUNT).get(str(metric), flow)
-        elif flow == "kpi":
-            flow = _ABOUT_AMOUNT.get(str(metric), flow)
+        metric, flow = intent.get("metric"), routed({**intent, "workflow": flow})["workflow"]
         if flow == "profit_drivers":
             self.profit_drivers(scope, period, int(intent.get("top_n") or 3), metric or "operating_profit")
         elif flow == "kpi":
@@ -913,7 +1024,8 @@ def chat(llm: Any, req: ChatRequest, dotnet: Any) -> dict[str, Any]:
         intent = {"workflow": "unsupported", "period": "this_month"}
     trace["model_form"] = intent
     city_of = {b: str(getattr(known.branches.get(b), "city", None) or "") for b in user.branch_ids}
-    intent, changed = settle(intent, read(req.message, cities), earlier(req.history, cities), city_of)
+    said = read(req.message, cities)
+    intent, changed = settle(intent, said, earlier(req.history, cities), city_of)
     if changed:
         trace["words_over_model"] = changed
     period = str(intent.get("period") or "this_month")
@@ -921,12 +1033,13 @@ def chat(llm: Any, req: ChatRequest, dotnet: Any) -> dict[str, Any]:
 
     flows = Workflows(run, user, known, lang, today)
     if intent["workflow"] != "unsupported":
-        flows.dispatch(intent["workflow"], scope, intent, period)
+        flows.answer(tasks(intent, said), scope, period)
         flows.note_coverage(scope)
+    findings = [f for s in flows.sections for f in s.findings]
 
     prose: dict[str, Any] | None = None
-    context_lines = [model_view(f, run.ledger, lang) for f in flows.lead]
-    seen = [model_view(f, run.ledger, lang) for f in flows.findings]
+    context_lines = [model_view(f, run.ledger, lang) for s in flows.sections for f in s.lead]
+    seen = [model_view(f, run.ledger, lang) for f in findings]
     moved = any(w in v for v in seen for w in _DIRECTION["ar" if lang == "ar" else "en"])
     if seen and moved and run.left() > 2:  # only changes need explaining; a level answers its question alone
         shown = "\n".join([*(f"CONTEXT: {c}" for c in context_lines), "FINDINGS:", *(f"- {v}" for v in seen)])
@@ -936,7 +1049,7 @@ def chat(llm: Any, req: ChatRequest, dotnet: Any) -> dict[str, Any]:
                 llm,
                 explain_prompt(lang_hint(req.message)),
                 shown,
-                explain_schema(len(flows.findings)),
+                explain_schema(len(findings)),
                 600,
                 max(1.0, run.left() - 1),
                 llm_calls,
@@ -975,15 +1088,19 @@ def chat(llm: Any, req: ChatRequest, dotnet: Any) -> dict[str, Any]:
     lines: list[str] = []
     if prose and prose.get("summary"):
         lines += [str(prose["summary"]), ""]
-    lines += flows.lead
-    if flows.findings:
-        lines.append(flows.heading)
-        for i, f in enumerate(flows.findings):
+    for section in flows.sections:
+        heading = f"**{section.title}**" if len(flows.sections) > 1 else section.heading
+        lines += [*(["", heading] if len(flows.sections) > 1 else []), *section.lead]
+        if section.findings and len(flows.sections) == 1:
+            lines.append(heading)
+        for i, f in enumerate(section.findings):
             lines.append(f"{i + 1}. {f}")
-            if i < len(reasons) and reasons[i]:
-                lines.append(str(reasons[i]))  # its own line: a label on it ("Inferred:") never covers the figures
-    elif intent["workflow"] == "unsupported":
+            if reasons and (reason := reasons.pop(0)):
+                lines.append(str(reason))  # its own line: a label on it ("Inferred:") never covers the figures
+    if intent["workflow"] == "unsupported":
         lines.append(T[lang]["unsupported"])
+    if flows.left_out:
+        lines += ["", T[lang]["left_out"].format(topics=", ".join(dict.fromkeys(flows.left_out)))]
     if prose and prose.get("next_step"):
         lines += ["", f"{T[lang]['next']} {prose['next_step']}"]
     checked = verify(

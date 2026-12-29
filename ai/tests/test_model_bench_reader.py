@@ -264,3 +264,125 @@ def test_the_biggest_rise_in_waste_cost_is_found_in_the_waste_result():
     out = ask("Which branch's waste cost rose most? Show its supplier prices", form)
     assert [n for n, _ in out["calls"]] == ["get_waste_summary", "get_supplier_prices"]
     assert out["calls"][1][1]["branch_id"] == "R1" and "+85.1%" in out["answer"]
+
+
+# ---------------------------------------------------------------- more than one topic in a question
+def ask_with(message, form, faults=None, lang="en", **over):
+    user = fixtures.user(lang)
+    req = ChatRequest(conversation_id="t", message=message, user=user, history=[])
+    return hybrid.chat(Form({"period": "this_month", **form}), req, fixtures.BenchDotNet(user, faults))
+
+
+TWO = [
+    ("Show me overtime at Al Malqa and also the supplier prices", {"workflow": "labour", "branches": ["R2"]}, "en"),
+    (
+        "Show me overtime at Al Malqa and also the supplier prices",
+        {"workflow": "supplier_prices", "branches": ["R2"]},
+        "en",
+    ),
+    ("عطني الأوفر تايم في الملقا وأسعار الموردين", {"workflow": "labour", "branches": ["R2"]}, "ar"),
+    (
+        "عطني الأوفر تايم في الملقا وأسعار الموردين",
+        {"workflow": "labour", "branches": ["R2"], "also": ["supplier_prices"]},
+        "ar",
+    ),
+]
+
+
+@pytest.mark.parametrize("message, form, lang", TWO)
+def test_both_topics_of_a_question_are_answered(message, form, lang):
+    out = ask_with(message, form, lang=lang)
+    assert sorted(n for n, _ in out["calls"]) == ["get_staffing_plan", "get_supplier_prices"]
+    assert "312" in out["answer"] and "5.3" in out["answer"]
+    titles = hybrid.T[lang]["titles"]
+    assert f"**{titles['labour']}**" in out["answer"] and f"**{titles['supplier_prices']}**" in out["answer"]
+
+
+def test_a_topic_only_the_model_saw_is_answered_too():
+    form = {"workflow": "inventory", "branches": ["R1"], "also": ["supplier_prices"]}
+    out = ask_with("Is Olaya at risk of anything, and who charges us more now?", form)
+    assert sorted(n for n, _ in out["calls"]) == ["get_inventory_status", "get_supplier_prices"]
+
+
+def test_two_measures_give_two_rankings():
+    out = ask_with("Rank my branches by sales and by labour %", {"workflow": "compare_branches", "metric": "net_sales"})
+    assert [a["metric"] for a in calls(out, "get_branch_ranking")] == ["net_sales", "labour_pct"]
+
+
+def test_when_one_topic_fails_the_other_is_still_answered():
+    faults = {"error": {"/ai/results/waste": 500}}
+    out = ask_with(
+        "Show me the waste at Olaya and its supplier prices", {"workflow": "waste", "branches": ["R1"]}, faults
+    )
+    assert "61.5" in out["answer"] and "waste" in out["answer"].lower() and "14,420" not in out["answer"]
+
+
+def test_a_fourth_topic_is_named_as_left_out():
+    out = ask_with(
+        "Show me waste, overtime, supplier prices and stock at Olaya", {"workflow": "waste", "branches": ["R1"]}
+    )
+    assert len(out["calls"]) == 3
+    assert "Left out: Stock." in out["answer"] and "couldn't be traced" not in out["answer"]
+
+
+def test_a_topic_that_does_not_fit_in_the_call_limit_is_named_as_left_out(monkeypatch):
+    monkeypatch.setattr(hybrid, "MAX_CALLS", 1)
+    out = ask_with("Show me the waste at Olaya and its supplier prices", {"workflow": "waste", "branches": ["R1"]})
+    assert [n for n, _ in out["calls"]] == ["get_waste_summary"]
+    assert hybrid.T["en"]["titles"]["supplier_prices"] in out["answer"].split("Left out")[1]
+
+
+@pytest.mark.parametrize(
+    "message, form, tools",
+    [
+        # one topic, said with words of another inside its own workflow
+        ("Why did profit drop? Check suppliers, waste and labour", {"workflow": "profit_drivers"}, 5),
+        ("Why is food cost up, is it the suppliers?", {"workflow": "food_cost"}, 3),
+        ("How is waste at Olaya?", {"workflow": "kpi", "metric": "waste_pct", "branches": ["R1"]}, 1),
+        ("How much did we waste?", {"workflow": "waste", "also": ["waste"]}, 1),
+        # nothing is added to a question the model could not place
+        ("What will sales be in two weeks?", {"workflow": "unsupported"}, 0),
+    ],
+)
+def test_no_topic_is_added_to_a_question_with_one(message, form, tools):
+    out = ask_with(message, form)
+    assert len(out["calls"]) == tools and "Left out" not in out["answer"]
+
+
+def test_a_topic_the_words_name_is_answered_even_when_the_model_read_another():
+    form = {"workflow": "profit_drivers", "branches": ["R3"], "metric": "waste_pct"}
+    out = ask_with("Which supplier prices changed at Al Sulimaniyah?", form)
+    assert "61.5" in out["answer"]
+
+
+def test_the_topics_of_a_condition_stay_inside_it():
+    condition = {
+        "metric": "waste_pct",
+        "test": "level",
+        "op": ">",
+        "value": 4,
+        "then": "supplier_prices",
+        "else": "labour",
+    }
+    out = ask_with("If waste at Olaya is above 4% show supplier prices, otherwise staffing",
+                   {"workflow": "conditional", "branches": ["R1"], "condition": condition})  # fmt: skip
+    assert [n for n, _ in out["calls"]] == ["get_kpis", "get_supplier_prices"]
+
+
+@pytest.mark.parametrize(
+    "message, tools",
+    [
+        ("How is waste at Olaya?", ["get_waste_summary"]),  # the cost, its change and the items: more than a share
+        ("What is the waste % at Olaya?", ["get_kpis"]),
+        ("كم نسبة الهدر في العليا؟", ["get_kpis"]),
+        ("وش وضع الهدر والعمالة في العليا؟", ["get_waste_summary", "get_staffing_plan"]),
+        ("What were sales and waste % at Olaya?", ["get_kpis"]),
+        ("What were sales and waste at Olaya?", ["get_kpis", "get_waste_summary"]),
+    ],
+)
+def test_waste_as_a_topic_and_waste_as_a_share(message, tools):
+    metric = "net_sales" if "sales" in message else "waste_pct"
+    form = {"workflow": "kpi", "metric": metric, "branches": ["R1"]}
+    out = ask(message, form, lang="en" if message.isascii() else "ar")
+    assert [n for n, _ in out["calls"]] == tools
+    assert ("5.8%" in out["answer"]) == ("%" in message or "نسبة" in message)
