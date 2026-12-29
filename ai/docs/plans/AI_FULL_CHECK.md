@@ -44,6 +44,8 @@ Seen by running the engines on the hand-made tenant or on damaged tables; "wrong
 | P1 | patterns, network | a product sold under two POS ids is one product (menu engineering already joins them) | the best seller is split and ranks third |
 | P2 | patterns, peak hours, network | a day one branch's POS did not send is unknown for it | counted as zero: Monday reads 22% below average |
 | P3 | patterns, network | an occasion compares each branch with its own normal days and its own country's calendar | a branch that opened before Eid reads as +55% "Eid effect" |
+| P5 | patterns, network | a weekday most branches close on is a weak day | it is missing from the week |
+| P6 | peak hours, network | "against the four weeks before" needs the same branches in both | a branch that was cut off reads as growth |
 | P4 | patterns | channel shares are between 0 and 100 | a refund of an unknown order gives 103.7% and -3.7% |
 | H1 | peak hours | one stray order at 3 am does not change the average hour | average orders per hour falls by a third |
 | H2 | peak hours, labour | 3 people's worth of orders needs 3 people | float noise asks for 4 |
@@ -51,6 +53,7 @@ Seen by running the engines on the hand-made tenant or on damaged tables; "wrong
 | I1 | inventory | a new branch, or one with missing days, uses what it uses per day it traded | demand a quarter of the truth, cover four times too long |
 | I2 | inventory, recipe_bom | after a POS gap the stock is not known exactly | shown as a sure number, too high |
 | I5 | inventory | a branch with no day of its own in the window has an unknown use | `no_demand`: "no use in four weeks" |
+| I6 | inventory | an item no recipe uses has an unknown use | `no_demand`: "no use in four weeks" |
 | I3 | inventory | 0.0004 kg a day is a demand | rounded to zero: `no_demand` while running out |
 | I4 | inventory | nothing on the shelf is a stockout, whatever the lead time | `reorder_now` with a same-day supplier |
 | B1 | recipe_bom | use and sales come from the same days | a late branch's use per sale is a third too high |
@@ -64,6 +67,7 @@ Seen by running the engines on the hand-made tenant or on damaged tables; "wrong
 | A2 | alerts | a product decline needs two full windows | the same false "nothing found", and an open alert could be closed by it |
 | N1 | product performance | 24 units against 34 a month can be chance | 0.17 to 0.30 false declines per branch where nothing changed |
 | A3 | alerts | drift needs enough scored days of the branch | the same (only with live accuracy on) |
+| A4 | anomaly | a branch's sales are watched after Eid too | no usual level for two months: Ramadan and Eid fill the eight weeks it looks back |
 | F1 | forecast | a weekday a branch never opens is a suspected closure (C-015) | `expected_open` whenever the source confirms its days, so never flagged for a client that sends everything |
 | C1 | root cause | waste per day compares days that traded | two missing days hide a 50% rise ("no change") |
 
@@ -77,7 +81,10 @@ Dropped after testing: an ERP row with no amount (the gate already refuses it, b
   reads that. A found alert is never held back. Without that information (an older result) the present rule stays.
 - **P2, network numbers.** Each branch counts by its own days, weighted to the whole window; a branch with too few days is
   left out of the network and named in the run's warnings.
-- **N1.** A decline must also be larger than twice what chance does to that many units (Poisson), on top of the limits.
+- **N1.** A decline must also be three times what chance does to that many units (Poisson), on top of the limits. Two
+  times left 0.1 false declines per branch with 8 products and would leave about 1 with 40; three leaves 0.01.
+- **A4.** The usual level is the latest 8 comparable weekdays, at most 16 weeks back; the first two weeks of Ramadan stay
+  "not checked" (last year's Ramadan is not a level, sales move in a year).
 
 ## Not changed, waiting for Mohamed
 - **Confirmed zeros in the forecast.** A day with no sales on or before `data_until`, with declared opening hours, counts

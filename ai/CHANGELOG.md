@@ -26,6 +26,10 @@ Every AI part tested as a user would, against numbers worked out from the raw ro
   before, 0.00 to 0.01 now (8 products); the price: a fall of 70% in a product selling 0.8 a day is found in 49% of
   branches instead of 78%, at 1.5 a day 87% instead of 99%, from 3 a day all of them as before. Waste causes per trading
   day.
+- **Anomaly 0.1.3: the weeks after Eid are watched.** The usual level is the latest 8 comparable weekdays (at most 16
+  weeks back), not the last 8 weeks, which Ramadan and Eid fill. Simulated Saudi branches without served forecasts: 74
+  days a year without a verdict -> 16 (the first two weeks of Ramadan), a 60% fall after Eid found in 0 of 40 -> 34 of
+  40, false events 1.25 -> 1.43 a branch and year. Outside those weeks nothing changes.
 - **Weekly summary 0.1.1, recommendations 0.1.1 (C-072).** The biggest loss is the top alert and the first card (a loss is
   a negative number and came last); every branch with a critical alert is counted; stock, staffing and labour cards are
   not buried by menu ideas.

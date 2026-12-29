@@ -45,7 +45,7 @@ def checked(out: EngineOutput, branch: str = "A") -> dict[str, str | None]:
 @pytest.mark.parametrize(("orders", "kind"), [(8, "sales_drop"), (40, "sales_spike")])
 def test_an_unusual_day_against_the_same_weekday(orders, kind) -> None:
     days, last = 90, day(START, 89)
-    out = run(build({"A": steady(special={last: orders}), "B": steady()}, days=days))
+    out = run(build({"A": steady(special={last: orders}), "B": steady()}, days=days, countries={"A": "US", "B": "US"}))
     usual = median(10 * (20 + STEPS[(89 - 7 * k) % 11]) for k in range(1, 9))  # the same weekday, the 8 weeks before
     (a,) = items(out, kind)
     assert (a["observed"], a["expected"], a["value"]) == (
@@ -125,6 +125,25 @@ def test_sales_around_ramadan_are_found_or_said_to_be_unchecked(last) -> None:
     start = day(last, -149)
     out = run(build({"A": steady(start, special={last: 2})}, start, 150))
     assert items(out, "sales_drop") or checked(out)["sales_drop"] == "insufficient_data"
+
+
+@pytest.mark.parametrize("last", ["2026-03-29", "2026-04-04", "2026-04-20", "2026-05-15"])
+def test_a_fall_in_the_weeks_after_eid_is_found(last) -> None:
+    """Ramadan and Eid fill six of the eight weeks before: the usual level is then the last normal weeks before Ramadan.
+    The rest of the branch's week is checked too, and nothing is reported on it."""
+    start = day(last, -149)
+    out = run(build({"A": steady(start, special={last: 2}), "B": steady(start)}, start, 150))
+    assert [a["period"]["end"] for a in items(out, "sales_drop")] == [last]
+    assert checked(out, "B")["sales_drop"] is None and not items(out, "sales_drop", "B")
+
+
+def test_the_usual_level_is_the_latest_comparable_days() -> None:
+    """Sales double half way: after eight weeks at the new level the old one no longer counts, however far back the
+    engine may look."""
+    days = 56 + 63
+    rows = lambda d: steady(base=40 if (d - pd.Timestamp(START)).days >= 56 else 20)(d)  # noqa: E731
+    out = AnomalyEngine().run(ctx(build({"A": rows}, days=days, countries={"A": "US"})))
+    assert max(s.period.end for s in out.signals) < pd.Timestamp(day(START, 56 + 56)).date()
 
 
 def test_an_open_sales_alert_is_not_closed_by_a_week_nobody_could_judge() -> None:

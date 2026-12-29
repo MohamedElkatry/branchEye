@@ -5,8 +5,10 @@
 Per branch, on each final trading day (not a missing day, not a declared closed day, not a calendar day, inside the
 data the source confirms complete):
   expected  the served forecast for that day, when one was published before it (read back through C-006, the
-            forecast with the latest training cutoff before the day, whatever order they are read in), else the median of the same weekday over
-            the previous SAME_WEEKDAYS weeks (trading days only, at least MIN_SAME_WEEKDAYS of them);
+            forecast with the latest training cutoff before the day, whatever order they are read in), else the median
+            of the latest SAME_WEEKDAYS comparable days of the same weekday (trading days of the same regime, below), at
+            least MIN_SAME_WEEKDAYS of them and at most LOOK_BACK_WEEKS back (Ramadan and Eid fill six weeks: with only
+            the last eight, a branch had no usual level for two months after Eid);
   residual  actual - expected;
   robust z  0.6745 x (residual - median) / MAD, the median and MAD of the branch's residuals over the previous
             SCALE_DAYS days (Iglewicz & Hoaglin); at least MIN_HISTORY_DAYS residuals. |z| >= Z_FLAG flags the day.
@@ -48,6 +50,7 @@ from engines.forecast.closures import branch_meta
 
 ENABLED = os.environ.get("BE_INSIGHTS_ANOMALY", "1").strip() != "0"
 SAME_WEEKDAYS = 8
+LOOK_BACK_WEEKS = 16
 MIN_SAME_WEEKDAYS = 4
 SCALE_DAYS = 56
 MIN_HISTORY_DAYS = 28
@@ -183,11 +186,12 @@ def score_branch(
     cal_day, ram = d.index.isin(list(calendar)), d.index.isin(list(ramadan))
     base = actual.where(~cal_day)
     # the same weekday over the previous weeks, once; each day compares only with days of its own regime
-    shifts = range(1, SAME_WEEKDAYS + 1)
+    shifts = range(1, LOOK_BACK_WEEKS + 1)
     past = pd.concat([base.shift(7 * k) for k in shifts], axis=1).to_numpy(dtype=float)
     past_ram = pd.concat([pd.Series(ram, index=d.index).shift(7 * k, fill_value=False) for k in shifts], axis=1)
     same = past_ram.to_numpy(dtype=bool) == ram[:, None]
     own = np.where(same, past, np.nan)
+    own[np.isfinite(own).cumsum(axis=1) > SAME_WEEKDAYS] = np.nan  # the latest ones only
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", RuntimeWarning)  # no value of its regime yet: NaN, as wanted
         med = np.nanmedian(own, axis=1)
@@ -236,7 +240,8 @@ def events(scored: pd.DataFrame, since: pd.Timestamp) -> list[pd.DataFrame]:
 
 class AnomalyEngine(Engine):
     name = "anomaly"
-    version = "0.1.2"  # 0.1.1: the served forecast is chosen by training cutoff, not by read order; 0.1.2: `judged`
+    version = "0.1.3"  # 0.1.1: the served forecast is chosen by training cutoff, not by read order; 0.1.2: `judged`;
+    # 0.1.3: after Eid, compared with the last normal weeks before Ramadan
     depends_on = ()  # C-055: no engine reads the metrics output (every engine reads the shared marts), so a failed
     # metrics run must not skip it; `metrics` stays an ordering dependency
     optional_deps = ("metrics", "forecast")

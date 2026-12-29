@@ -931,8 +931,10 @@ is added, removed or retyped**; what a value means in a corner case changes. .NE
 - **alerts**, `branch_coverage`: a type is in `types_evaluated` only when its engine could judge the branch: sales need 5
   scored days in the last 7, `product_decline` a product sold long enough to compare, `forecast_drift` 14 scored
   forecast days. Otherwise `insufficient_data` / `not_scored`, and an open alert stays open (`monitoring_unavailable`)
-  instead of being resolved. **Expect more `partial`**: a Saudi branch without served forecasts has no usual level to compare
-  with in the first two weeks of Ramadan and for two months after Eid; it was reported as "no alerts" then.
+  instead of being resolved. **Expect more `partial`**: a Saudi branch without served forecasts has nothing to compare with in
+  the first two weeks of Ramadan; it was reported as "no alerts" then.
+- **alerts**, sales after Eid: compared with the last normal weeks before Ramadan. Until now nothing was judged for two
+  months after Eid (with the first weeks of Ramadan 74 days a year; now 16).
 - **alerts**, `product_decline`: the missing units must also be 3 times what luck alone explains, so a product that sells
   a few units a week is no longer reported for a quiet month.
 - **root-causes**, waste: `now` and `before` are per trading day in both periods.
