@@ -41,6 +41,10 @@ def _error_code(r: httpx.Response) -> str | None:
     return code if isinstance(code, str) and re.fullmatch(r"[a-z_]{1,40}", code) else None
 
 
+class TenantMismatch(RuntimeError):
+    """.NET returned data of a different tenant than the one asked for: none of it may be used."""
+
+
 class DotNetError(RuntimeError):
     """A call to .NET that failed: an HTTP error, no answer (network failure, timeout) or a body that is not JSON.
     The message may quote .NET's answer (fine for logs and the run endpoint, which .NET itself reads); the assistant
@@ -202,10 +206,17 @@ class DotNetClient:
     def published_results(self, kind: str, **filters: Any) -> list[dict[str, Any]]:
         """Results of `kind` published earlier for this tenant, as published (C-006). Filters, all optional, sent as
         query parameters: branch_id, target, issued_from, issued_to (ISO dates, on the run's created_at). Read by
-        live forecast accuracy (BE_FORECAST_ACCURACY); the mock serves it, .NET implements it (C-006)."""
+        live forecast accuracy (BE_FORECAST_ACCURACY); the mock serves it, .NET implements it (C-006).
+        TenantMismatch when any of them names another tenant: branch ids can be the same in two tenants, so their
+        numbers would pass for this tenant's own."""
         params = {k: str(v) for k, v in filters.items() if v is not None}
         items = self._get(f"/ai/results/{kind}", params=params or None).get("items", [])
-        return [i for i in items if isinstance(i, dict)]
+        items = [i for i in items if isinstance(i, dict)]
+        for i in items:
+            owner = (i.get("run") or {}).get("tenant_id")
+            if owner and self.tenant_id and owner != self.tenant_id:
+                raise TenantMismatch(f"asked for {kind} of tenant {self.tenant_id!r}, .NET returned {owner!r}")
+        return items
 
     # ------------------------------------------------------------ tools (user token)
     def call_tool(

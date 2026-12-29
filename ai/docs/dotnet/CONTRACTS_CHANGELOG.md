@@ -943,6 +943,8 @@ is added, removed or retyped**; what a value means in a corner case changes. .NE
   still names five.
 - **forecasts**, `day_status`: a weekday that is always empty and not declared closed is `suspected_closure` for every
   client. With declared hours and a source that confirms its days it was `expected_open`, with a forecast of about 0.
+- **`GET /ai/results/{kind}` (C-006)**: if any returned document names another tenant (`run.tenant_id`), none of the
+  answer is used and `run.warnings` says `TenantMismatch`. .NET must filter by `X-Tenant-Id`, as for every call.
 - **supplier-prices**: `estimated_saving` is null when nothing to save is known and part of the purchases came from a
   supplier without a fresh price (it was 0); a `unit_cost` of 0 or less is left out and counted in `run.warnings` (it was
   "the cheapest supplier").

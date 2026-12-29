@@ -37,6 +37,9 @@ Every AI part tested as a user would, against numbers worked out from the raw ro
   opening hours and `data_until` too: it read as a normal open day with a forecast of about 0.
 - **Supplier prices 0.1.1 (C-072).** A price of 0 is a price nobody filled in, not the cheapest one; a saving is 0 only
   when every purchase could be compared.
+- **Tenants.** Published results read back from .NET that name another tenant are refused in one place
+  (`DotNetClient.published_results`, `TenantMismatch`): only the alerts engine checked. Two clients with the same branch,
+  product and order ids run in one process get exactly the results they get alone (`tests/test_truth_tenants.py`).
 - **Metrics.** A percentage of zero net sales is unknown (it was infinite, which is not valid JSON); labour cost and
   labour % are unknown until .NET declares `labour_account_codes` (they were 0).
 

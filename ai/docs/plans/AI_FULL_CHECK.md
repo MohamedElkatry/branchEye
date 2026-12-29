@@ -70,6 +70,7 @@ Seen by running the engines on the hand-made tenant or on damaged tables; "wrong
 | A4 | anomaly | a branch's sales are watched after Eid too | no usual level for two months: Ramadan and Eid fill the eight weeks it looks back |
 | F1 | forecast | a weekday a branch never opens is a suspected closure (C-015) | `expected_open` whenever the source confirms its days, so never flagged for a client that sends everything |
 | C1 | root cause | waste per day compares days that traded | two missing days hide a 50% rise ("no change") |
+| T1 | every engine that reads published results | another client's documents are refused | the alerts engine refuses them; the anomaly and forecast accuracy readers use them: with the same branch id, that client's forecast becomes "expected sales" here and raises a false unusual day |
 
 Dropped after testing: an ERP row with no amount (the gate already refuses it, by name).
 

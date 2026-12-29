@@ -306,10 +306,7 @@ def tenant_present(snap: Snapshot, metas: Mapping[str, BranchMeta]) -> date | No
 
 class ForecastEngine(Engine):
     name = "forecast"
-    version = (
-        "0.16.1"  # 0.16.0: BE_FORECAST_CALENDAR gates the pooled model too (pre-launch 3, B); 0.16.1: a weekday that
-    )
-    # is always empty is a suspected closure where the source confirms its days too; not merged
+    version = "0.16.1"  # 0.16.1: an always-empty weekday is a suspected closure where its days are confirmed too
     depends_on = ("metrics",)
     optional_deps = ()
     requires = ("sales",)

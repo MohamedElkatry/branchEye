@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from clients.dotnet_client import DotNetClient
+from clients.dotnet_client import DotNetClient, TenantMismatch
 from contracts.data import Capabilities
 from data.quality import SETTINGS, QualityReport, normalize_setting, parse_dates, run_quality
 
@@ -86,10 +86,6 @@ class Snapshot:
         if name not in self.tables:
             raise KeyError(f"snapshot has no '{name}' (capability missing?)")
         return self.tables[name]
-
-
-class TenantMismatch(RuntimeError):
-    """.NET returned data for a different tenant than the one this run is for. Nothing may run."""
 
 
 def _fingerprint(tables: dict[str, pd.DataFrame], tenant_id: str = "") -> str:
