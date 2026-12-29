@@ -74,6 +74,12 @@ and "how do I change a price?" do not. `agent/policy.py:_asked_about` decides by
 and giving access are refused in every wording the lists know, questions included. A word with a second sense (football,
 «علاج», «الدوري», «برج») is refused only when nothing about the branches' business stands with it.
 
+Correction, 29 Dec 2026: the first version of this change (commit a817e1b) said that every order refused before was still
+refused. That was wrong. An order behind a question in the same sentence passed ("I know why sales fell so lower the
+prices"), and some questions were newly refused («كيف ممكن نخفض التكلفة؟»). Both are repaired and in
+`tests/test_policy_words.py`. Still open: an order that follows a question with nothing at all between them («ليش الهدر عالي
+غير سعر اللاتيه») is read as part of the question. The assistant has no tool that changes a price or deletes anything.
+
 Known gaps: the word lists catch clear wording, not every paraphrase; for those the prompt (`agent/prompts/system_*.md`)
 and the other layers (tool whitelist, scope, evidence, draft check) still hold, but the model may answer an unrelated
 question. The lists also miss dialect spellings not yet seen. Keep `tests/test_policy.py::ALLOWED` growing with real

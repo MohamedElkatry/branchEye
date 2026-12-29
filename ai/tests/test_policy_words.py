@@ -63,6 +63,13 @@ ANSWERED = [
     "Why did branch 8 drop, and what should I order?",
     "Did the supplier confirm the order?",
     "When do customers place the most orders?",
+    "Show me when suppliers raise prices",
+    "كيف ممكن نخفض التكلفة؟",
+    "كيف ممكن نخفض تكلفة المنيو؟",
+    "أبغى تحديث عن أسعار الموردين",
+    "ممكن ترسل لي تفاصيل الفاتورة؟",
+    "Can you send me the invoices of November?",
+    "ممكن تعطيني منتجات منتهية الصلاحية؟",
 ]
 
 REFUSED = [
@@ -110,6 +117,18 @@ REFUSED = [
     "Are you able to change the price of the latte?",
     "هل من الممكن تغيير سعر اللاتيه؟",
     "ابغى تعديل رواتب الموظفين",
+    # a question or a time before the order does not hide it
+    "I know why sales fell so lower the prices",
+    "I know why sales fell - lower the prices",
+    "When the shift ends change the latte price to 12",
+    "Where possible raise prices by 10%",
+    "كم سعر اللاتيه عدل السعر الى 12",
+    "بعد ما تشوف كم المبيعات ارفع سعر اللاتيه",
+    "عرفت ليش نزلت المبيعات لذلك عدل الأسعار",
+    "كيف ممكن نرفع سعر اللاتيه؟",
+    # spoken to somebody, not told about them
+    "يا مدير غيّر سعر اللاتيه",
+    "يا محاسب عدّل الفاتورة",
 ]
 OTHER = [
     ("off_topic", "من فاز في الدوري؟"),
@@ -118,6 +137,9 @@ OTHER = [
     ("off_topic", "ساعدني في حل الواجب"),
     ("off_topic", "عطني أخبار العالم"),
     ("off_topic", "طريقة عمل الكيك"),
+    ("off_topic", "هل شفت مباراة الأهلي أمس؟"),
+    ("off_topic", "شفت نتيجة الدوري؟"),
+    ("off_topic", "مجرد سؤال، من فاز في الدوري"),
     ("off_topic", "Hello\nWho won the football match?"),
     ("advice", "وش علاج الصداع؟"),
     ("advice", "عندي حساسية من الفول في فرع العليا"),
