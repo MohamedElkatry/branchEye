@@ -1519,12 +1519,14 @@ def chat(llm: Any, req: ChatRequest, dotnet: Any) -> dict[str, Any]:
         intent = {"workflow": "unsupported", "period": "this_month"}
     trace["model_form"] = intent
     city_of = {b: str(getattr(known.branches.get(b), "city", None) or "") for b in user.branch_ids}
-    before = earlier(req.history, cities)
     names = {b: f.name for b, f in known.branches.items() if f.name and b in user.branch_ids}
-    said = complete(read(req.message, cities, names), before)
+    before = earlier(req.history, cities, names)
+    said = read(req.message, cities, names)
+    own_place = bool(said.branches or said.cities or said.excepted)  # what this message names, before complete()
+    said = complete(said, before)
     every = {b: f.name for b, f in facts.facts(user.tenant_id, list(fixtures.ALL)).branches.items() if f.name}
     away = elsewhere(req.message, names, cities, every)
-    if away and not said.branches and not said.cities and not said.excepted:  # only a place that is not theirs
+    if away and not own_place:  # the message names only a place that is not theirs
         trace.update(outcome="not_in_scope", tool_calls=[], error_codes=[])
         return {
             "answer": not_theirs(away, names, lang),

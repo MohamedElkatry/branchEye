@@ -76,3 +76,11 @@ def test_naming_the_users_own_branch_beside_it_answers_for_their_branch() -> Non
 def test_a_city_is_told_from_a_branch_name() -> None:
     assert is_city("Khobar") and is_city("الخبر") and is_city("Abha")
     assert not is_city("Olaya") and not is_city("Al Malqa")
+
+
+def test_a_follow_up_about_a_place_that_is_not_the_users_is_not_answered_for_the_branch_before() -> None:
+    usr = fixtures.user("en", ["R2"])
+    history = [{"role": "user", "content": "Al Malqa's sales this month?"}, {"role": "assistant", "content": "..."}]
+    req = ChatRequest(conversation_id="c", message="and Khobar?", user=usr, history=history)
+    out = hybrid.chat(Obeying({"workflow": "kpi", "period": "this_month"}), req, fixtures.BenchDotNet(usr))
+    assert out["calls"] == [] and "Khobar" in out["answer"], out["answer"]

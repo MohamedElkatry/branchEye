@@ -21,6 +21,9 @@ run lost in either set. No flag, contract, KPI definition or setting changed. Th
   is not the user's (another branch of the tenant, or a city where they have no branch) gets that limitation and a list of
   their own branches, with no figure and no tool call. Before, it was answered with their own or every branch's figures.
   Another branch's name is not repeated. Tests: `tests/test_model_bench_elsewhere.py`. Still open: Arabic branch names.
+- **User test 1, fault 2 (`eval/model_bench/reader.py`):** a follow-up that names no place of its own keeps the branches or
+  cities of the question before it ("Olaya or Al Malqa?" then "in profit?"). Before, it showed every branch. A branch the
+  words name is used when the model named none. Tests: `tests/test_model_bench_followup_scope.py`.
 - **Security, network findings (`agent/tools/shaping.py`, `tool_gateway.py`, `context.py`, `loop.py`):** a tenant-wide
   insight is shown only when the user is proven to see every branch (H4). Until now it was shown to branch-limited users
   when .NET did not filter it. `tests/test_result_scope.py` expected the old behaviour. Its expectation is changed with a

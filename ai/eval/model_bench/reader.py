@@ -256,14 +256,22 @@ def complete(said: Reading, before: Reading) -> Reading:
     if not said.dated:
         said.period, said.dated = before.period, before.dated
     said.end, said.move = said.end or before.end, said.move or before.move
+    if not (said.branches or said.cities or said.left_out or said.excepted):  # it names no place: the one before holds
+        said.branches, said.cities, said.left_out, said.group = (
+            before.branches,
+            before.cities,
+            before.left_out,
+            before.group,
+        )
+        said.excepted = before.excepted
     return said
 
 
-def earlier(history: list[dict[str, Any]], cities: list[str]) -> Reading:
+def earlier(history: list[dict[str, Any]], cities: list[str], names: dict[str, str] | None = None) -> Reading:
     """The reading of the user's previous question, itself completed by the ones it leans on."""
     before = Reading()
     for message in (str(m.get("content", "")) for m in history if m.get("role") == "user"):
-        before = complete(read(message, cities), before)
+        before = complete(read(message, cities, names), before)
     return before
 
 
@@ -325,6 +333,10 @@ def settle(
             put("branches", here)
     elif len(said.branches) > 1 and not said.cities and set(named) < set(said.branches):
         put("branches", said.branches)  # one name alone can be half of "Olaya against all of them"
+    elif said.branches and not named and not said.cities:
+        put(
+            "branches", said.branches
+        )  # the words name branches (maybe in the question this one leans on); the model none
     elif said.cities:
         if not named or (said.group and not said.excepted and set(named) < set(here)):
             put("branches", here)
