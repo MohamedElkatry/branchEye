@@ -1,0 +1,69 @@
+# BranchEye: frontend + backend + db (AI left out for the first demo).
+# In Coolify: Docker Compose Location = /deploy/docker-compose.yml, Base Directory = /.
+# Paths are relative to the repo root, because Coolify runs compose with --project-directory = Base Directory.
+# Local run, from the repo root: docker compose --project-directory . -f deploy/docker-compose.yml up --build
+# Coolify's Traefik owns ports 80 and 443: NO "ports:" here. Give a domain in Coolify's UI to "web" only.
+# The domain must be https: outside Development the sign-in cookie is Secure, so sign-in fails over http.
+services:
+  db:
+    build:
+      context: ./deploy
+      dockerfile: db.Dockerfile
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      OWNER_DB_PASSWORD: ${OWNER_DB_PASSWORD}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD}
+      ADMIN_DB_PASSWORD: ${ADMIN_DB_PASSWORD}
+    volumes:
+      - brancheye-pgdata:/var/lib/postgresql
+    healthcheck:
+      # Over TCP: the temporary server that runs init-roles.sh listens on the socket only, so it isn't "healthy" yet.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d brancheye"]
+      interval: 10s
+      retries: 10
+
+  migrate:
+    build:
+      context: ./backend
+      dockerfile: ../deploy/backend.Dockerfile
+      target: build
+    restart: "no"
+    exclude_from_hc: true
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      # Read by DesignTimeDbContextFactory (BranchEye.Data/BranchEyeDb.cs).
+      BRANCHEYE_MIGRATIONS_CONNECTION: Host=db;Database=brancheye;Username=brancheye_owner;Password=${OWNER_DB_PASSWORD}
+    command: ["bash", "-c", "dotnet tool restore && dotnet ef database update --project src/BranchEye.Data"]
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: ../deploy/backend.Dockerfile
+    restart: unless-stopped
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ConnectionStrings__BranchEye: Host=db;Database=brancheye;Username=brancheye_app;Password=${APP_DB_PASSWORD}
+      ConnectionStrings__Admin: Host=db;Database=brancheye;Username=brancheye_admin;Password=${ADMIN_DB_PASSWORD}
+      Auth__AppBaseUrl: ${APP_BASE_URL}
+      Email__Smtp__Host: ${SMTP_HOST}
+      Email__Smtp__Port: ${SMTP_PORT:-587}
+      Email__Smtp__Username: ${SMTP_USERNAME}
+      Email__Smtp__Password: ${SMTP_PASSWORD}
+      Email__Smtp__FromAddress: ${SMTP_FROM}
+    volumes:
+      - brancheye-dpkeys:/home/app/.aspnet/DataProtection-Keys
+
+  web:
+    build:
+      context: ./frontend
+      dockerfile: ../deploy/frontend.Dockerfile
+    restart: unless-stopped
+    depends_on: [backend]
+
+volumes:
+  brancheye-pgdata: {}
+  brancheye-dpkeys: {}
