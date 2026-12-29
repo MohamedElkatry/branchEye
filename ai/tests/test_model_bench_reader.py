@@ -154,6 +154,17 @@ def test_all_branches_except_a_city(form):
     assert "Olaya" in out["answer"] and "Tahlia" not in out["answer"]
 
 
+@pytest.mark.parametrize(
+    "message, lang", [("Sales for all branches except Jeddah", "en"), ("مبيعات كل الفروع ما عدا جدة", "ar")]
+)
+def test_when_except_leaves_no_branch_the_excluded_one_is_not_shown(message, lang):
+    user = fixtures.user(lang).model_copy(update={"branch_ids": ["J1"]})
+    req = ChatRequest(conversation_id="t", message=message, user=user, history=[])
+    form = Form({"workflow": "kpi", "period": "this_month", "metric": "net_sales"})
+    out = hybrid.chat(form, req, fixtures.BenchDotNet(user))
+    assert out["calls"] == [] and hybrid.T[lang]["none_left"] in out["answer"]
+
+
 def test_a_condition_nobody_set_is_dropped():
     condition = {"metric": "labour_pct", "test": "level", "op": ">", "value": 33, "then": "waste", "else": "labour"}
     out = ask("Show me the waste at Olaya", {"workflow": "conditional", "branches": ["R1"], "condition": condition})
@@ -406,6 +417,9 @@ def test_waste_as_a_topic_and_waste_as_a_share(message, tools):
         ("If sales fell to less than 90% show waste", None, None),
         ("If sales dropped by more than 10,000 SAR, show waste", None, None),
         ("If waste is above 5%, show why sales fell by more than 10%", None, None),
+        ("If sales fell by no more than 5%, show waste", None, None),
+        ("If sales fell at most 5%, show waste", None, None),
+        ("If sales fell by 5% or less, show waste", None, None),
         ("If profit did not fall by more than 10%, show waste", None, None),
         ("إذا نسبة العمالة أعلى من ٢٥٪ وريني الأوفر تايم", None, None),
         ("إذا زادت نسبة العمالة عن ٢٥٪ وريني الأوفر تايم", None, None),
@@ -460,3 +474,88 @@ def test_the_branch_that_moved_most_is_not_the_one_with_the_lowest_figure(detail
 def test_a_ranking_by_the_figure_stays_one():
     out = ask("Which branch has the highest sales?", {"workflow": "compare_branches", "metric": "net_sales"})
     assert [n for n, _ in out["calls"]] == ["get_branch_ranking"]
+
+
+# ---------------------------------------------------------------- found by the code review of 29 Dec 2026
+KPI = {"workflow": "kpi", "metric": "net_sales"}
+
+
+@pytest.mark.parametrize(
+    "message",
+    ["Sales for all branches except Riyadh and Jeddah", "Sales everywhere but not Riyadh, Jeddah",
+     "مبيعات كل الفروع ما عدا الرياض وجدة", "مبيعات كل الفروع ما عدا الرياض و جدة"],
+)  # fmt: skip
+def test_except_covers_every_city_in_its_list(message):
+    said = read(message, CITIES)
+    assert (sorted(said.left_out), said.cities) == (CITIES, [])
+
+
+def test_a_city_after_the_list_is_not_excluded():
+    said = read("All branches except Riyadh. And how is Jeddah?", CITIES)
+    assert (said.left_out, said.cities) == (["Riyadh"], ["Jeddah"])
+
+
+@pytest.mark.parametrize("message", ["Sales for my Riyadh branches except Olaya", "مبيعات فروع الرياض ما عدا العليا"])
+def test_a_branch_left_out_by_name_is_not_put_back(message):
+    out = ask(message, {**KPI, "branches": ["R2", "R3"]})
+    assert "Olaya" not in out["answer"] and "Al Malqa" in out["answer"]
+
+
+@pytest.mark.parametrize(
+    "message, form, value",
+    [
+        ("Is labour over 25% at Al Malqa?", {"metric": "labour_pct", "branches": ["R2"]}, "27.6%"),
+        ("What is waste as a % of sales at Olaya?", {"metric": "waste_pct", "branches": ["R1"]}, "5.8%"),
+        ("العمالة في الملقا فوق ٢٥ بالمئة؟", {"metric": "labour_pct", "branches": ["R2"]}, "27.6%"),
+    ],
+)
+def test_a_share_asked_with_its_percent_apart_is_a_share(message, form, value):
+    assert value in ask(message, {"workflow": "kpi", **form})["answer"]
+
+
+@pytest.mark.parametrize(
+    "period, before",
+    [
+        ("2026-11-01..2026-11-30", "2026-10-01..2026-10-31"),
+        ("2026-02-01..2026-02-28", "2026-01-01..2026-01-31"),
+        ("2026-03-01..2026-03-31", "2026-02-01..2026-02-28"),
+        ("2026-12-08..2026-12-14", "2026-12-01..2026-12-07"),
+        ("last_month", "2026-10-01..2026-10-31"),
+    ],
+)
+def test_a_whole_month_is_compared_with_the_whole_month_before(period, before):
+    assert hybrid.previous_period(period, "2026-12-28") == before
+
+
+def test_labour_in_the_current_month_by_name_keeps_its_cost():
+    out = ask("Labour cost at Olaya in December 2026", {"workflow": "labour", "branches": ["R1"]})
+    assert calls(out, "get_staffing_plan")[0]["date"] == fixtures.NOW.date().isoformat()
+    assert "57,430 SAR" in out["answer"] and out["trace"]["segments_removed"] == 0
+
+
+@pytest.mark.parametrize(
+    "message, form",
+    [
+        ("Which branch's profit fell the most this month? Then show its supplier prices",
+         {"workflow": "biggest_change_detail", "metric": "operating_profit", "detail": "supplier_prices"}),
+        ("Sales fell at Al Sulimaniyah. Show supplier prices", {"workflow": "supplier_prices", "branches": ["R3"]}),
+    ],
+)  # fmt: skip
+def test_a_fall_in_something_else_says_nothing_about_prices(message, form):
+    assert "Biggest price rise" in ask(message, form)["answer"]
+
+
+def test_a_fall_in_prices_is_still_a_fall():
+    assert "Biggest price rise" not in ask("Which supplier prices fell?", {"workflow": "supplier_prices"})["answer"]
+
+
+@pytest.mark.parametrize("message", ["And this month vs last month?", "sales yesterday?", "وأمس؟"])
+def test_a_follow_up_with_its_own_time_does_not_take_the_old_one(message):
+    before = [{"role": "user", "content": "What were sales at Olaya last week?"}]
+    assert earlier([*before, {"role": "user", "content": message}], CITIES).period is None
+
+
+@pytest.mark.parametrize("message", ["وتكلفة الطعام؟", "and this branch?", "وجدة؟"])
+def test_a_follow_up_without_a_time_keeps_the_old_one(message):
+    before = [{"role": "user", "content": "What were sales at Olaya last week?"}]
+    assert earlier([*before, {"role": "user", "content": message}], CITIES).period == "last_week"

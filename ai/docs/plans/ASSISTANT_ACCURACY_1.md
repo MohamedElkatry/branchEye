@@ -24,6 +24,13 @@ a permission or a number check.
 
 | 8 | A change is read as a level. Found by running the 195 again after fixes 1 to 7: two scenarios that passed before failed | 5 runs | Code reads "fell by more than 10%" as a condition on the change, and "which branch fell the most" as a ranking by the change. Where the words also fit a level ("fell below 200,000"), the model's reading stands |
 
+**The code review of 29 Dec (evening) found 13 faults in fixes 1 to 8**, all reproduced by a failing test and repaired: orders hidden behind
+a question, questions refused as orders, football questions let through by «شفت»; "except" with two cities or with a branch name;
+"labour over 25%" answered with an amount; a named month compared with 30 days instead of the month before; the staffing date in the
+future; "profit fell, show prices" looking for falling prices; a follow-up that names its own time given the old one; "no more than 5%"
+read as more; and the failure report blaming the model for the reader's changes. Two more came from reading the code: "all except
+Jeddah" for a user who has only Jeddah showed Jeddah, and «يا مدير غيّر السعر» was not refused.
+
 The 29 failed runs are all covered by fixes 1, 3, 4 and 5. That is the most they can bring, not a forecast: the model can still fail a
 question that now reaches it. Fix 7 will not move the score, because no current question tests it.
 

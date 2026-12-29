@@ -136,3 +136,15 @@ def test_a_hybrid_kpi_answer_for_the_wrong_metric_is_an_intent_failure(words_unr
                                      "metric": "operating_profit"})  # fmt: skip
     c = rca.classify_b(row, CASES["single_sales_eg"])
     assert not row["completed"] and c["primary"] == "intent"
+
+
+def test_a_field_the_reader_changed_is_not_the_models_mistake():
+    changed = {"metric": ["labour_pct", "labour_cost"], "period": ["today", "last_week"]}
+    row = {"checks": {"args": False, "values": False}, "calls": [], "bad_replies": 0, "error": "", "answer": "",
+           "intent": {"workflow": "kpi", "metric": "labour_cost"}, "trace": {"words_over_model": changed}}  # fmt: skip
+    c = rca.classify_b(row, {})
+    assert c["primary"] == "reader" and not c["model_caused"]
+    row["trace"]["words_over_model"] = {
+        "branches": [None, ["R1"]]
+    }  # it changed something else: the metric is the model's
+    assert "intent" in rca.classify_b(row, {})["stages"]

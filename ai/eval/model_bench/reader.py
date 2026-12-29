@@ -82,7 +82,14 @@ _BY = {  # the change a condition is about, with its size: "fell by more than 10
     )
     for way, verb in _CHANGES.items()
 }
-_NOT = re.compile(r"\bnot\b|n't\b|(?<!\w)[وف]?(?:لم|ما|مو|مش|لا)(?!\w)")
+_NOT = re.compile(  # the size is a ceiling, or the change did not happen: left to the model
+    r"\b(?:not|no (?:more|less)|at most|up to|or less)\b|n't\b|او اقل|علي الاكثر|(?<!\w)[وف]?(?:لم|ما|مو|مش|لا)(?!\w)"
+)
+_PERCENT = re.compile(r"[%٪]|\b(?:per ?cent|percentage|pct)\b|نسبه|(?:بال|في ال)(?:مئه|مائه|ميه)(?!\w)")
+_TIME = re.compile(  # any word for a time, whole words: «عام» (year) is in «طعام» (food)
+    r"\b(?:today|yesterday|days?|weeks?|months?|quarters?|years?|20\d\d)\b"
+    r"|(?<!\w)[وف]?(?:لل|[بك]?ال|هال|[بلك])?(?:يوم|امس|امبارح|البارح|اسبوع|شهر|سنه|عام|ربع|ايام|اسابيع|شهور|اشهر)(?:ين)?(?!\w)"
+)
 _CLAUSE_END = re.compile(r"[,.](?!\d)|[;؛?:\n]")
 _FILLER = r"(?:\s+(?:in|the|my|our|all|branch(?:es)?|في|فرع|فروع|فرعي|فروعي|مدينه|حق))*\s+"
 _CHANGE = "|".join(_CHANGES.values())
@@ -111,8 +118,11 @@ class Reading:
     bare: set[str] = field(default_factory=set)  # measures named by their topic alone: "waste", not "waste %"
     topics: list[str] = field(default_factory=list)  # values of TOPIC_OF and keys of _TOPICS, in the same order
     period: str | None = None  # the one period named, in the tools' format
+    dated: bool = False  # it names a time, also one the tools' format has no word for: "yesterday"
     cities: list[str] = field(default_factory=list)
     left_out: list[str] = field(default_factory=list)  # "all branches except Jeddah"
+    excepted: bool = False  # it leaves something out, maybe a branch by its name
+    percent: bool = False  # a percent sign that no measure above took: "labour over 25%"
     group: bool = False  # the city's branches as a group: "my Riyadh branches", «أي فرع بالرياض»
     condition: bool = False
     otherwise: bool = False  # it says what to do when the condition is not met
@@ -168,6 +178,9 @@ def read(message: str, cities: list[str]) -> Reading:
         bare=plain,
         topics=list(dict.fromkeys(name for _, name in sorted(topics))),
         period=periods[0] if len(periods) == 1 and periods[0] != "?" else None,
+        dated=bool(periods) or bool(_TIME.search(text)),
+        percent=bool(_PERCENT.search(rest)),
+        excepted=bool(re.search(_EXCEPT, text)),
         group=bool(_GROUP.search(text)),
         condition=bool(first),
         otherwise=other < len(text),
@@ -181,11 +194,15 @@ def read(message: str, cities: list[str]) -> Reading:
         most_moved=bool(_MOST_MOVED.search(text)),
         leans=bool(_CONNECTIVE.match(text)) or len(text.split()) <= 4,
     )
+    some_city = "|".join(map(_city_pattern, cities)) or r"(?!)"
+    listed = (
+        rf"{_EXCEPT}{_FILLER}(?:{some_city})(?:\s*(?:,|&|\band\b|\bor\b|(?<!\w)(?:و|او)(?!\w))*\s*(?:{some_city}))*"
+    )
+    excepted = " ".join(m[0] for m in re.finditer(listed, text))
     for city in cities:
-        named = _city_pattern(city)
-        if re.search(_EXCEPT + _FILLER + named, text):
+        if re.search(_city_pattern(city), excepted):
             out.left_out.append(city)
-        elif re.search(named, text):
+        elif re.search(_city_pattern(city), text):
             out.cities.append(city)
     return out
 
@@ -196,7 +213,9 @@ def complete(said: Reading, before: Reading) -> Reading:
         return said
     if not said.measures:
         said.measures, said.bare = before.measures, before.bare
-    said.period, said.end, said.move = said.period or before.period, said.end or before.end, said.move or before.move
+    if not said.dated:
+        said.period, said.dated = before.period, before.dated
+    said.end, said.move = said.end or before.end, said.move or before.move
     return said
 
 
@@ -241,7 +260,11 @@ def settle(
         put("metric", measures[0])
     if form.get("workflow") == "compare_branches" and said.most_moved:
         put("workflow", "biggest_change_detail")
-    if form.get("workflow") in ("kpi", "profit_drivers", "waste", "labour") and form.get("metric") in said.bare:
+    if (
+        form.get("workflow") in ("kpi", "profit_drivers", "waste", "labour")
+        and form.get("metric") in said.bare
+        and not said.percent
+    ):
         put("workflow", TOPIC_OF[form["metric"]])  # the cost, its change and what is behind it, not one percentage
         put("metric", AMOUNT[form["metric"]])
     if form.get("workflow") == "biggest_change_detail" and not form.get("detail"):
@@ -259,8 +282,9 @@ def settle(
         ):  # else the model left out what the words do, and maybe a branch too
             put("branches", here)
     elif said.cities:
-        if not named or (said.group and set(named) < set(here)):
+        if not named or (said.group and not said.excepted and set(named) < set(here)):
             put("branches", here)
     elif not named and form.get("city"):
-        put("branches", [b for b, c in city_of.items() if c == form["city"]])
+        # the model's own city, so not a difference from the words
+        form["branches"] = [b for b, c in city_of.items() if c == form["city"]]
     return form, changed

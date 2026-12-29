@@ -299,8 +299,22 @@ WORKFLOW_TOOLS = {
     "food_cost": {"compare_periods", "get_supplier_prices", "get_waste_summary"},
     "inventory": {"get_inventory_status"},
 }  # fmt: skip
-B_STAGES = ("deadline", "runtime", "intent", "workflow", "explanation", "validator_fp", "harness", "unexplained")
-B_MODEL = {"runtime", "intent", "explanation"}  # the model's two calls; workflows and the validator are code
+B_STAGES = (
+    "deadline",
+    "runtime",
+    "intent",
+    "reader",
+    "workflow",
+    "explanation",
+    "validator_fp",
+    "harness",
+    "unexplained",
+)
+B_MODEL = {
+    "runtime",
+    "intent",
+    "explanation",
+}  # the model's two calls; the reader, the workflows and the validator are code
 
 
 def _covered(expect: list[str]) -> bool:
@@ -314,6 +328,12 @@ def classify_b(row: dict[str, Any], case: dict[str, Any]) -> dict[str, Any]:
     failed = sorted(k for k, ok in row["checks"].items() if not ok)
     intent = row.get("intent") or {}
     names = {n for n, _ in row["calls"]}
+    over = {k.split(".")[0] for k in row["trace"].get("words_over_model") or {}}  # fields the reader set (reader.py)
+
+    def form(*fields: str) -> str:
+        """Who filled these fields of the form: the reader if it changed one of them, else the model."""
+        return "reader" if over & set(fields) else "intent"
+
     stages: list[str] = []
     notes = [f"intent {json.dumps(intent, ensure_ascii=False)}"]
     cut = _cut(row)
@@ -328,17 +348,17 @@ def classify_b(row: dict[str, Any], case: dict[str, Any]) -> dict[str, Any]:
     expect = case.get("expect_all_tools", [])
     missing = [spec for spec in expect if not any(alt in names for alt in spec.split("|"))]
     if missing:
-        stages.append("intent" if _covered(expect) else "workflow")
+        stages.append(form("workflow", "metric", "detail", "condition") if _covered(expect) else "workflow")
         notes.append(f"missing {missing}" + ("" if _covered(expect) else " (no workflow covers this question)"))
     if "args" in failed:
-        stages.append("intent")
+        stages.append(form("period", "branches"))
         notes.append("wrong period or branches")
     if "order" in failed and not missing:
-        stages.append("intent")
+        stages.append(form("condition"))
         notes.append("the condition chose the other branch")
     if "values" in failed and not missing and intent.get("workflow") in ("kpi", "compare_branches", "conditional"):
-        stages.append("intent")
-        notes.append(f"the values shown follow the metric the model chose ({intent.get('metric')})")
+        stages.append(form("metric", "condition"))
+        notes.append(f"the values shown follow the metric of the form ({intent.get('metric')})")
         failed = [f for f in failed if f != "values"]
     if "language" in failed:
         stages.append("explanation")

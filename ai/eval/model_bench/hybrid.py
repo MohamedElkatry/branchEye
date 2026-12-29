@@ -360,6 +360,7 @@ T: dict[str, dict[str, Any]] = {
         "other_period": "Note: {topic} came back for {got}, not for {asked}.",
         "unsupported": "I can answer questions about sales, profit, costs, waste, labour, supplier prices and stock. "
         "Could you ask about one of those?",
+        "none_left": "Without the ones you left out, there is no branch of yours to show.",
         "partial": "Incomplete: {topic} came back only for {covered}; no data for {missing}.",
         "left_out": "Left out: {topics}. Please ask about it on its own.",
         "titles": {
@@ -478,6 +479,7 @@ T: dict[str, dict[str, Any]] = {
         "other_period": "ملاحظة: {topic} وصلت عن {got}، وليس عن {asked}.",
         "unsupported": "أقدر أجاوب عن المبيعات والأرباح والتكاليف والهدر والعمالة وأسعار الموردين والمخزون. ممكن "
         "تسأل عن واحد منهم؟",
+        "none_left": "بدون الفروع التي استثنيتها، لا يبقى أي فرع من فروعك لعرضه.",
         "partial": "غير مكتمل: {topic} وصلت فقط لـ {covered}؛ لا توجد بيانات لـ {missing}.",
         "left_out": "لم يدخل في الجواب: {topics}. اسأل عنه في سؤال وحده.",
         "titles": {
@@ -553,7 +555,8 @@ def previous_period(period: str, today: str) -> str:
         return period.replace("this", "last")
     start, end = span(period, today)
     last = start - timedelta(days=1)
-    first = last.replace(day=1) if period == "last_month" else last - (end - start)
+    whole_month = start.day == 1 and end == (start + timedelta(days=31)).replace(day=1) - timedelta(days=1)
+    first = last.replace(day=1) if whole_month else last - (end - start)
     return f"{first}..{last}"
 
 
@@ -697,8 +700,9 @@ class Workflows:
         return self.call("compare_periods", args, scope)
 
     def staffing(self, period: str, scope: list[str]) -> tuple[str, dict[str, Any]]:
-        """The staffing tool takes one date, not a period: the last day of the period asked about."""
-        return self.call("get_staffing_plan", {"date": span(period, self.today)[1].isoformat()}, scope)
+        """The staffing tool takes one date, not a period: the last day of the one asked about, or today."""
+        day = min(span(period, self.today)[1].isoformat(), self.today)
+        return self.call("get_staffing_plan", {"date": day}, scope)
 
     @staticmethod
     def rows(result: tuple[Any, dict[str, int]] | None, key: str, scope: list[str]) -> list[tuple[int, dict]]:
@@ -1078,7 +1082,7 @@ class Workflows:
     def supplier_prices(self, scope: list[str], period: str) -> None:
         (res,) = self.run.batch([self.call("get_supplier_prices", {"period": period}, scope)])
         prices, (now, _) = self.prices(res, scope, period), self.when(period)
-        down = self.said.move == "fall"
+        down = self.said.move == "fall" and not self.said.measures  # "profit fell, show prices": not the prices' fall
         found = [shown for c, shown in prices if (c or 0) * (-1 if down else 1) > 0]
         if found:
             self.section.lead.append(self.say("price_fall" if down else "price_rise", period=now, **found[0]))
@@ -1492,7 +1496,8 @@ def chat(llm: Any, req: ChatRequest, dotnet: Any) -> dict[str, Any]:
     scope = [b for b in intent.get("branches") or [] if b in user.branch_ids] or list(user.branch_ids)
 
     flows = Workflows(run, user, known, lang, today, said)
-    if intent["workflow"] != "unsupported":
+    none_left = bool(said.left_out) and not intent.get("branches")  # "all except Jeddah", and every branch is there
+    if intent["workflow"] != "unsupported" and not none_left:
         flows.answer(tasks(intent, said), scope, period)
         flows.note_coverage(scope)
     prose = _explanation(llm, req, flows, trace, raw, llm_calls) if EXPLAIN else {}
@@ -1500,6 +1505,8 @@ def chat(llm: Any, req: ChatRequest, dotnet: Any) -> dict[str, Any]:
     lines += flows.lines(prose.get("reasons"))
     if intent["workflow"] == "unsupported":
         lines.append(T[lang]["unsupported"])
+    elif none_left:
+        lines.append(T[lang]["none_left"])
     if flows.left_out:
         lines += ["", T[lang]["left_out"].format(topics=", ".join(dict.fromkeys(flows.left_out)))]
     if prose.get("next_step"):
@@ -1511,7 +1518,7 @@ def chat(llm: Any, req: ChatRequest, dotnet: Any) -> dict[str, Any]:
         question=req.message,
         args=[a for _, a in run.calls],
         branch_ids=list(user.branch_ids),
-        known_dates=context.dates,
+        known_dates=context.dates | {d.isoformat() for d in span(period, today)},  # code wrote them, from the question
         names=context.names,
     )
     answer = compose(checked, run.ledger, run.outcomes, lang=lang, stale_data=context.stale, data_until=context.until)
