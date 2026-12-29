@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { directory } from "./BranchesView";
-import { Button, Card, Filter, KpiCard, Modal, Pill, Progress, SearchBox, Table, downloadCsv, inputClass, td, tr, useToast, Field } from "./kit";
+import { BranchSelect, useBranches } from "../branches";
+import { Button, Card, Filter, KpiCard, Modal, Pill, Progress, SearchBox, Table, downloadCsv, td, tr, useToast, Field } from "./kit";
 
 // Mock stock until the ERP inventory feed is connected.
 const stock = [
@@ -27,12 +27,11 @@ const byCategory = [
 
 const statusOf = (row) => (row.qty === 0 ? ["Out of Stock", "danger"] : row.qty < row.min ? ["Low", "warning"] : ["Sufficient", "success"]);
 
-const branchLabel = (item) => `${item.name} - ${item.district}`;
-const branchOptions = ["All branches", ...directory.map((item) => item.name)];
 const categoryOptions = ["All Categories", ...byCategory.map((item) => item.label)];
 
 function StocktakeModal({ onClose, onSubmit }) {
-  const [branch, setBranch] = useState(branchLabel(directory[3]));
+  const { activeNames } = useBranches();
+  const [branch, setBranch] = useState(activeNames[0] ?? "");
   const [lines, setLines] = useState([
     { item: "Wagyu Beef Patty", unit: "kg", system: 20, actual: "18" },
     { item: "Brioche Burger Bun", unit: "pcs", system: 12, actual: "0" },
@@ -50,11 +49,7 @@ function StocktakeModal({ onClose, onSubmit }) {
         }}
       >
         <Field label="Branch">
-          <select value={branch} onChange={(event) => setBranch(event.target.value)} className={inputClass}>
-            {directory.map((item) => (
-              <option key={item.name}>{branchLabel(item)}</option>
-            ))}
-          </select>
+          <BranchSelect value={branch} onChange={setBranch} />
         </Field>
         <Table head={["Item", "System Qty", "Actual Count", "Variance"]} minWidth={460}>
           {lines.map((line, index) => {
@@ -82,7 +77,7 @@ function StocktakeModal({ onClose, onSubmit }) {
             );
           })}
         </Table>
-        <Button type="submit" variant="primary" className="w-full">
+        <Button type="submit" variant="primary" className="w-full" disabled={!branch}>
           Submit Stocktake
         </Button>
       </form>
@@ -94,6 +89,8 @@ function StocktakeModal({ onClose, onSubmit }) {
 const cell = `${td} !px-1 whitespace-nowrap`;
 
 export default function InventoryView({ branch, setBranch, openMenu, setOpenMenu, menusRef }) {
+  const { names } = useBranches();
+  const branchOptions = ["All branches", ...names];
   const [category, setCategory] = useState("All Categories");
   const [query, setQuery] = useState("");
   const [stocktake, setStocktake] = useState(false);

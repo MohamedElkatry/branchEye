@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { directory } from "./BranchesView";
+import { BranchSelect, useBranches } from "../branches";
 import { Button, Card, Drawer, Field, Filter, Icon, KpiCard, Modal, Pill, SearchBox, Table, Tabs, branchFull, downloadCsv, inputClass, td as tdBase, tr, useToast } from "./kit";
 
 const td = `${tdBase} whitespace-nowrap !px-2.5`;
@@ -29,11 +29,11 @@ const suggestions = [
 const statusTone = { Pending: "warning", Approved: "success", Converted: "info", Rejected: "danger" };
 const tabs = ["All", "Pending Approval", "Approved", "Rejected", "Converted to PO"];
 const tabStatus = { "Pending Approval": "Pending", Approved: "Approved", Rejected: "Rejected", "Converted to PO": "Converted" };
-const branchOptions = ["All branches", ...directory.map((item) => item.name)];
 const sar = (value) => `SAR ${Math.round(value).toLocaleString("en-US")}`;
 
 function NewRequestModal({ initial, onClose, onSubmit }) {
-  const [branch, setBranch] = useState(initial[0]?.branch ?? "Riyadh 01");
+  const { activeNames } = useBranches();
+  const [branch, setBranch] = useState(activeNames.find((name) => name === initial[0]?.branch) ?? activeNames[0] ?? "");
   const [date, setDate] = useState("2026-12-08");
   const [items, setItems] = useState(
     initial.length
@@ -58,13 +58,7 @@ function NewRequestModal({ initial, onClose, onSubmit }) {
       >
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Field label="Branch">
-            <select value={branch} onChange={(event) => setBranch(event.target.value)} className={inputClass}>
-              {directory.map((item) => (
-                <option key={item.name} value={item.name}>
-                  {branchFull(item.name)}
-                </option>
-              ))}
-            </select>
+            <BranchSelect value={branch} onChange={setBranch} />
           </Field>
           <Field label="Required By Date">
             <input type="date" value={date} onChange={(event) => setDate(event.target.value)} className={inputClass} />
@@ -186,7 +180,9 @@ function RequestDrawer({ request, onClose, onApprove, onReject }) {
 }
 
 export default function PurchaseRequestsView({ period, periods, branch, setPeriod, setBranch, openMenu, setOpenMenu, menusRef }) {
-  const [requests, setRequests] = useState(initialRequests);
+  const { names, activeNames, records } = useBranches();
+  const branchOptions = ["All branches", ...names];
+  const [requests, setRequests] = useState(() => records(initialRequests));
   const [tab, setTab] = useState("All");
   const [query, setQuery] = useState("");
   const [creating, setCreating] = useState(null); // null | [] | [prefilled items]
@@ -231,7 +227,7 @@ export default function PurchaseRequestsView({ period, periods, branch, setPerio
       </div>
 
       <section className="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-4">
-        <KpiCard label="Open Requests" value="14" icon="layers-01" note="4 branches active" />
+        <KpiCard label="Open Requests" value="14" icon="layers-01" note={`${activeNames.length} ${activeNames.length === 1 ? "branch" : "branches"} active`} />
         <KpiCard label="Pending My Approval" value={String(requests.filter((row) => row.status === "Pending").length + 3)} icon="alert-circle" note="Oldest: 2 days" tone="down" />
         <KpiCard label="Open Requests Value" prefix="SAR" value="86,400" icon="file-dollar" note="Estimated total" />
         <KpiCard label="Avg Approval Time" value="7.5 hrs" icon="loader-circle" note="▼ 2 hrs vs last month" tone="up" />
@@ -292,7 +288,7 @@ export default function PurchaseRequestsView({ period, periods, branch, setPerio
 
         <Card title="Inventory Auto-Suggestions" subtitle="Items below minimum stock or < 2 days cover">
           <ul className="flex flex-col gap-3">
-            {suggestions.map((row) => (
+            {records(suggestions).map((row) => (
               <li key={row.item} className="flex items-center justify-between gap-3 rounded-xl border border-line px-3 py-2.5">
                 <div>
                   <p className="text-[12px] font-medium leading-[1.5] text-ink">
@@ -316,8 +312,8 @@ export default function PurchaseRequestsView({ period, periods, branch, setPerio
           initial={creating}
           onClose={() => setCreating(null)}
           onSubmit={({ branch: name, items, value }) => {
-            const id = `PR-${1043 + requests.length - initialRequests.length}`;
-            setRequests((current) => [{ id, branch: name, by: "You", items, value, date: "Today", status: "Pending" }, ...current]);
+            const id = `PR-${1043 + requests.filter((row) => row.isNew).length}`;
+            setRequests((current) => [{ id, isNew: true, branch: name, by: "You", items, value, date: "Today", status: "Pending" }, ...current]);
             setCreating(null);
             showToast(`${id} submitted for approval`);
           }}

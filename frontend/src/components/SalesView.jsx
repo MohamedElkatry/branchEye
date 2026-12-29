@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Menu from "./Menu";
-import { branches } from "../dashboardData";
+import { useBranches } from "../branches";
+import { branches as mockBranches, withShares } from "../dashboardData";
 import { AllItemsView, ItemDrawer, ShareBar, scaleItems } from "./SalesItems";
 import { smoothPath, useWidth } from "./kit";
 
@@ -86,7 +87,6 @@ const dayWeights = Array.from({ length: DAYS }, (_, index) => {
 const weightSum = dayWeights.reduce((sum, value) => sum + value, 0);
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
-const branchOptions = ["All branches", ...branches.map((item) => item.name)];
 const channelOptions = ["All Channels", ...channels.map((item) => item.name)];
 const exportOptions = ["Export as PDF Report", "Export as Excel (.xlsx)", "Export as CSV"];
 
@@ -380,6 +380,9 @@ function download(name, type, content) {
 }
 
 export default function SalesView({ period, periods, branch, search = "", openMenu, setOpenMenu, setPeriod, setBranch, menusRef }) {
+  const { names, figures } = useBranches();
+  const branchOptions = ["All branches", ...names];
+  const branches = withShares(figures(mockBranches));
   const [compare, setCompare] = useState("vs Last Month");
   const [channel, setChannel] = useState("All Channels");
   const [category, setCategory] = useState(null);
@@ -437,16 +440,17 @@ export default function SalesView({ period, periods, branch, search = "", openMe
   }, [metric, net, orders, period]);
 
   // Breakdown by branch ignores the branch filter (it compares branches).
+  const allOrders = branches.reduce((sum, item) => sum + item.orders, 0);
   const branchRows = branches.map((item) => {
     const sales = NET_SALES * (item.share / 100) * (periodFactor[period] ?? 1) * channelShare * categoryShare;
-    const branchOrders = item.orders * (periodFactor[period] ?? 1) * channelShare * categoryShare;
+    const branchOrders = ORDERS * (item.orders / allOrders) * (periodFactor[period] ?? 1) * channelShare * categoryShare;
     return {
       name: item.name,
       sales,
       share: item.share,
       orders: branchOrders,
       ticket: sales / branchOrders,
-      change: ((item.sales - branchPrevious[item.name]) / branchPrevious[item.name]) * 100,
+      change: ((item.sales - branchPrevious[item.mockName]) / branchPrevious[item.mockName]) * 100,
       selected: branch === item.name,
     };
   });
@@ -496,7 +500,7 @@ export default function SalesView({ period, periods, branch, search = "", openMe
 
   const overlays = (
     <>
-      {openItem && <ItemDrawer item={openItem} channels={channels} dayWeights={dayWeights} onClose={() => setOpenItem(null)} />}
+      {openItem && <ItemDrawer item={openItem} branches={branches} channels={channels} dayWeights={dayWeights} onClose={() => setOpenItem(null)} />}
       {toast && (
         <div role="status" className="fixed bottom-6 right-6 z-40 inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-[12px] font-medium leading-[1.5] text-white shadow-lg">
           <span className="size-2 rounded-full bg-[#4ADE80]" aria-hidden="true" />

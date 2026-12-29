@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
 import Menu from "./Menu";
-import { branches } from "../dashboardData";
 
 // Mock menu items until the client sends real POS data.
 // units / prevUnits for the whole chain in one month; price in SAR.
@@ -256,7 +255,7 @@ function itemChannels(item, channels) {
   return channels.map((channel, index) => ({ name: channel.name, share: shares[index] })).sort((a, b) => b.share - a.share);
 }
 
-export function ItemDrawer({ item, channels, dayWeights, onClose }) {
+export function ItemDrawer({ item, branches, channels, dayWeights, onClose }) {
   useEffect(() => {
     const onKey = (event) => event.key === "Escape" && onClose();
     window.addEventListener("keydown", onKey);

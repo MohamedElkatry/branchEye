@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { directory } from "./BranchesView";
+import { useBranches } from "../branches";
 import { Button, Card, Drawer, Field, Filter, KpiCard, Modal, Pill, Progress, Table, UploadBox, branchFull, downloadCsv, inputClass, td as tdBase, tr, useToast } from "./kit";
 
 const td = `${tdBase} whitespace-nowrap`;
@@ -30,7 +30,6 @@ const causes = [
 const reasons = ["POS Offline Sync Batch Pending", "Aggregator Commission Not Booked", "Void / Refund Not Posted", "Manual Journal Error", "Other"];
 const statusTone = { Discrepancy: "danger", Matched: "success", "Under Review": "warning", Reconciled: "info" };
 const statusOptions = ["All Statuses", "Discrepancy", "Under Review", "Matched", "Reconciled"];
-const branchOptions = ["All branches", ...directory.map((item) => item.name)];
 const sar = (value) => `SAR ${Math.round(value).toLocaleString("en-US")}`;
 const keyOf = (row) => `${row.date}-${row.branch}`;
 
@@ -147,7 +146,10 @@ function InvoicesDrawer({ day, onClose, onReconcile }) {
 }
 
 export default function ReconciliationView({ period, periods, branch, setPeriod, setBranch, openMenu, setOpenMenu, menusRef }) {
-  const [days, setDays] = useState(initialDays);
+  const { names, records } = useBranches();
+  const branchOptions = ["All branches", ...names];
+  // One row per branch and day: with few branches, two mock rows can land on the same one.
+  const [days, setDays] = useState(() => [...new Map(records(initialDays).map((row) => [keyOf(row), row])).values()]);
   const [status, setStatus] = useState("All Statuses");
   const [details, setDetails] = useState(null);
   const [reconciling, setReconciling] = useState(null);

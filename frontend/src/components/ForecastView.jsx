@@ -1,11 +1,9 @@
 import { Card, Filter, KpiCard, Pill, Table, td, tr } from "./kit";
+import { useBranches } from "../branches";
 import { formatNumber, performanceRows } from "../dashboardData";
 
 // Mock forecast matching the Figma "Forecast" frame until the backend model exists.
 // Numbers are for all branches; a single branch is scaled by its share of sales.
-
-const branchNames = performanceRows.map((row) => row.name);
-const totalSales = performanceRows.reduce((sum, row) => sum + row.salesSar, 0);
 
 const next14 = [
   { day: "Sun, Nov 1", sales: 111814, orders: 1159, occasion: "Payday Week" },
@@ -59,15 +57,17 @@ function ForecastChart() {
 }
 
 export default function ForecastView({ branch, openMenu, setOpenMenu, setBranch, menusRef }) {
-  const row = performanceRows.find((item) => item.name === branch);
-  const share = row ? row.salesSar / totalSales : 1;
+  const { names, figures, records } = useBranches();
+  const branchRows = figures(performanceRows);
+  const row = branchRows.find((item) => item.name === branch);
+  const share = row ? row.salesSar / branchRows.reduce((sum, item) => sum + item.salesSar, 0) : 1;
   const days = next14.map((day) => ({ ...day, sales: Math.round(day.sales * share), orders: Math.round(day.orders * share) }));
   const next7 = days.slice(0, 7).reduce((sum, day) => sum + day.sales, 0);
 
   return (
     <div className="flex flex-col gap-6">
       <div ref={menusRef} className="flex flex-wrap items-center gap-3">
-        <Filter id="branch" value={branch} options={["All branches", ...branchNames]} onChange={setBranch} openMenu={openMenu} setOpenMenu={setOpenMenu} />
+        <Filter id="branch" value={branch} options={["All branches", ...names]} onChange={setBranch} openMenu={openMenu} setOpenMenu={setOpenMenu} />
         <p className="ml-auto text-[12px] leading-[1.5] text-muted">Data up to 31 Oct 2026</p>
       </div>
 
@@ -99,7 +99,7 @@ export default function ForecastView({ branch, openMenu, setOpenMenu, setBranch,
       <section className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(280px,1fr)_minmax(0,2fr)]">
         <Card title="Planning Notes">
           <ul className="flex flex-col gap-3">
-            {notes.map((note) => (
+            {records(notes).map((note) => (
               <li key={note.title} className="rounded-xl bg-secondary-soft/60 p-4">
                 <p className="text-[12px] font-semibold leading-[1.5] text-primary">{note.title}</p>
                 <p className="mt-1 text-[12px] leading-[1.5] text-subtle">{note.text}</p>

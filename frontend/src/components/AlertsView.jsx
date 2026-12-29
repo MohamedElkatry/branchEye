@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useBranches } from "../branches";
 import { Button, Drawer, Field, Filter, Icon, Modal, Pill, SearchBox, Tabs, branchFull, downloadCsv, inputClass, useToast } from "./kit";
 
 // Mock alerts until the backend sends real ones. "Ahmed Ali" plays the
@@ -123,7 +124,8 @@ function Select({ value, onChange, options }) {
 const textareaClass = "min-h-[84px] w-full resize-y rounded-xl border border-line bg-white px-3 py-2.5 text-sm text-ink outline-none focus:border-secondary";
 
 export default function AlertsView({ readOnly = false }) {
-  const [alerts, setAlerts] = useState(seed);
+  const { names, records } = useBranches();
+  const [alerts, setAlerts] = useState(() => records(seed));
   const [tab, setTab] = useState("open");
   const [query, setQuery] = useState("");
   const [severity, setSeverity] = useState("All Severities");
@@ -211,7 +213,7 @@ export default function AlertsView({ readOnly = false }) {
         <SearchBox value={query} onChange={setQuery} placeholder="Search alerts..." className="w-full sm:w-[260px]" />
         <Filter id="severity" value={severity} onChange={setSeverity} options={["All Severities", "Critical", "Warning"]} {...filterProps} />
         <Filter id="type" value={type} onChange={setType} options={["All Types", ...Object.keys(typeInsights)]} {...filterProps} />
-        <Filter id="branch" value={branch} onChange={setBranch} options={["All Branches", "Jeddah 01", "Riyadh 01", "Riyadh 02", "Dammam 01"]} {...filterProps} />
+        <Filter id="branch" value={branch} onChange={setBranch} options={["All Branches", ...names]} {...filterProps} />
         <Filter id="who" value={who} onChange={setWho} options={["Anyone", "Assigned to Me"]} {...filterProps} />
       </div>
 

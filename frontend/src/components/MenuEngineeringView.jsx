@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { branches } from "../dashboardData";
+import { useBranches } from "../branches";
+import { formatTarget, targetNote, useTargets } from "../targets";
 import { Button, Card, Filter, KpiCard, Pill, Table, downloadCsv, td, tdLg, tr, useToast } from "./kit";
 
 // Mock menu data until POS item sales + ERP recipe costs arrive.
@@ -41,7 +42,6 @@ const classes = {
   Dog: { tone: "danger", mark: "×", color: "#B00020", label: "Dogs" },
 };
 
-const branchOptions = ["All branches", ...branches.map((item) => item.name)];
 const categoryOptions = ["All Categories", ...new Set(menu.map((item) => item.category))];
 
 function Matrix({ items }) {
@@ -71,7 +71,13 @@ function Matrix({ items }) {
   );
 }
 
+const plateCostNote = (actual, target) =>
+  target ? { note: `${actual > target ? "+" : ""}${(actual - target).toFixed(1)} pts vs target ${formatTarget(target)}`, tone: actual > target ? "down" : "up" } : targetNote(actual, target);
+
 export default function MenuEngineeringView({ period, periods, branch, setPeriod, setBranch, openMenu, setOpenMenu, menusRef }) {
+  const { names } = useBranches();
+  const targets = useTargets();
+  const branchOptions = ["All branches", ...names];
   const [category, setCategory] = useState("All Categories");
   const [tab, setTab] = useState("All");
   const [toast, showToast] = useToast();
@@ -98,7 +104,7 @@ export default function MenuEngineeringView({ period, periods, branch, setPeriod
 
       <section className="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-4">
         <KpiCard label="Active Items" value="64" icon="layers-01" note="3 new this month" tone="up" />
-        <KpiCard label="Avg Plate Cost" value="31.4%" icon="estimate-01" note="+0.8 pts vs target 30.6%" tone="down" />
+        <KpiCard label="Avg Plate Cost" value="31.4%" icon="estimate-01" {...plateCostNote(31.4, targets.foodCostPercent)} />
         <KpiCard label="Highest Margin Item" value={best.name} icon="chart-analysis" note={`${margin(best).toFixed(0)}% margin`} tone="up" />
         <KpiCard label="Underperforming Items" value="9" icon="alert-circle" note="Below avg profit & orders" tone="warn" />
       </section>

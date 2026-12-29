@@ -199,7 +199,8 @@ export function Filter({ id, value, options, onChange, openMenu, setOpenMenu }) 
 
 export function downloadCsv(name, rows) {
   const text = rows.map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(",")).join("\n");
-  const url = URL.createObjectURL(new Blob([text], { type: "text/csv" }));
+  // BOM so Excel opens Arabic names as UTF-8.
+  const url = URL.createObjectURL(new Blob([`\uFEFF${text}`], { type: "text/csv" }));
   const link = document.createElement("a");
   link.href = url;
   link.download = name;
@@ -326,7 +327,7 @@ export function Bars({ data, colors = ["#173046", "#C4D8E4"], height = 180, high
   return (
     <div className="flex items-end justify-between gap-2" style={{ height }} role="img" aria-label={data.map((item) => `${item.label} ${describe(item.values)}`).join("; ")}>
       {data.map((item) => (
-        <div key={item.label} className="flex h-full flex-1 flex-col items-center justify-end gap-1.5">
+        <div key={item.label} className="flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-1.5">
           <div className="flex h-full w-full items-end justify-center gap-1">
             {item.values.map((value, index) => (
               <span
@@ -337,7 +338,7 @@ export function Bars({ data, colors = ["#173046", "#C4D8E4"], height = 180, high
               />
             ))}
           </div>
-          <span className="text-[11px] leading-none text-muted">{item.label}</span>
+          <span title={item.label} className="-mb-0.5 max-w-full truncate pb-0.5 text-[11px] leading-none text-muted">{item.label}</span>
         </div>
       ))}
     </div>
@@ -503,4 +504,5 @@ export function Tabs({ options, value, onChange, label = "Filter" }) {
 }
 
 export const branchDistricts = { "Jeddah 01": "Al Rawdah", "Riyadh 02": "Hittin", "Dammam 01": "Al Faisaliyah", "Riyadh 01": "Al Olaya" };
-export const branchFull = (name) => (branchDistricts[name] ? `${name} - ${branchDistricts[name]}` : name);
+// Only the mock branches have a district: the API has no such field.
+export const branchFull = (name) => (__DEMO_WITHOUT_API__ && branchDistricts[name] ? `${name} - ${branchDistricts[name]}` : name);

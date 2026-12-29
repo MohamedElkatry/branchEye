@@ -1,19 +1,27 @@
-import { useCallback, useEffect, useState } from "react";
-import { createBranch, getBranches, messageOf, updateBranch } from "../auth/api";
-import { Button, Card, Field, Filter, InfoRows, KpiCard, Modal, Pill, SearchBox, Table, downloadCsv, inputClass, td as tdBase, tr, useToast } from "./kit";
+import { useEffect, useState } from "react";
+import { createBranch, messageOf, updateBranch } from "../auth/api";
+import { hoursOf, shortTime, useBranches } from "../branches";
+import { directory } from "./BranchesView";
+import { Banner, Button, Card, Field, Filter, InfoRows, KpiCard, Modal, Pill, SearchBox, Table, downloadCsv, inputClass, money, td as tdBase, tr, useToast } from "./kit";
 
-// The company's branches, from the API (backend/README.md, "Branches and products").
-// The Figma "Branches Directory" frame also shows each branch's manager, sync status, sales and
-// place on the map. The API has none of those yet, so they are left out here and only
-// BranchesView, the mock page of the GitHub Pages demo, still shows them.
+// The company's branches, from the API (backend/README.md, "Branches and products"), laid out as in
+// the Figma "Branches Directory" frame. BranchesView is the mock page of the GitHub Pages demo.
 
-const td = `${tdBase} whitespace-nowrap`;
-const statusOptions = ["All Statuses", "Active", "Closed"];
+// The API doesn't have these yet, so each branch borrows them from a mock one, as on the other pages.
+// A closed branch has no sync or sales.
+function withMock(branch) {
+  const { district, manager, pos, erp, staff, lastSync, today, status } = directory.find((item) => item.name === branch.mockName);
+  return { ...branch, district, manager, pos, erp, staff, ...(branch.isActive && { lastSync, today, syncIssue: status !== "Open" }) };
+}
+
+// Mock places on the map, as [left %, top %].
+const mapSpots = [[22, 58], [50, 42], [55, 62], [80, 40], [22, 20], [50, 20], [80, 18], [84, 62], [22, 38], [22, 82], [50, 84], [80, 84]];
+
+const td = `${tdBase.replace("px-3", "px-1")} whitespace-nowrap`; // the padding of a compact Table
+const statusOptions = ["All Statuses", "Active", "Closed", "Sync Issue"];
 const allCities = "All Cities";
 
 const statusOf = (branch) => (branch.isActive ? "Active" : "Closed");
-const shortTime = (value) => value?.slice(0, 5) ?? ""; // the API sends HH:mm:ss
-const hoursOf = (branch) => (branch.opensAt ? `${shortTime(branch.opensAt)} – ${shortTime(branch.closesAt)}` : "—");
 // Dates come without a time, which JavaScript reads as midnight UTC.
 const formatDate = (value) => (value ? new Date(value).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : "—");
 
@@ -129,9 +137,8 @@ function BranchModal({ branch, onClose, onSaved }) {
   );
 }
 
-export default function BranchesLiveView({ canManage, openMenu, setOpenMenu, menusRef }) {
-  const [branches, setBranches] = useState(null); // null until loaded
-  const [failure, setFailure] = useState("");
+export default function BranchesLiveView({ canManage, openMenu, setOpenMenu, menusRef, onOpenPerformance }) {
+  const { branches: companyBranches, refresh, saveBranch } = useBranches();
   const [query, setQuery] = useState("");
   const [city, setCity] = useState(allCities);
   const [status, setStatus] = useState(statusOptions[0]);
@@ -139,53 +146,38 @@ export default function BranchesLiveView({ canManage, openMenu, setOpenMenu, men
   const [dialog, setDialog] = useState(null); // { branch }, with null for a new one
   const [toast, showToast] = useToast();
 
-  const load = useCallback(() => {
-    setFailure("");
-    getBranches().then(setBranches, (error) => setFailure(messageOf(error)));
-  }, []);
-
-  useEffect(load, [load]);
+  useEffect(refresh, [refresh]);
 
   function saved(branch) {
     const isNew = !dialog.branch;
-    setBranches((current) => [...current.filter((item) => item.id !== branch.id), branch].sort((a, b) => a.name.localeCompare(b.name)));
+    saveBranch(branch);
     setSelectedId(branch.id);
     setDialog(null);
     showToast(`${branch.name} ${isNew ? "added" : "updated"}`);
   }
 
-  if (!branches) {
-    return (
-      <Card>
-        {failure ? (
-          <div role="alert" className="flex flex-col items-center gap-4 py-10 text-center text-sm text-subtle">
-            <p>{failure}</p>
-            <Button onClick={load}>Try Again</Button>
-          </div>
-        ) : (
-          <p role="status" className="py-10 text-center text-sm text-muted">
-            Loading branches...
-          </p>
-        )}
-      </Card>
-    );
-  }
-
+  const branches = companyBranches.map(withMock);
   const cities = [...new Set(branches.map((item) => item.city).filter(Boolean))].sort();
   // Editing the last branch of a city can leave the filter on a city that is gone.
   const activeCity = cities.includes(city) ? city : allCities;
   const text = query.trim().toLowerCase();
   const rows = branches.filter(
-    (item) => (activeCity === allCities || item.city === activeCity) && (status === statusOptions[0] || statusOf(item) === status) && (!text || `${item.name} ${item.code} ${item.city ?? ""} ${item.street ?? ""}`.toLowerCase().includes(text)),
+    (item) =>
+      (activeCity === allCities || item.city === activeCity) &&
+      (status === statusOptions[0] || statusOf(item) === status || (status === "Sync Issue" && item.syncIssue)) &&
+      (!text || `${item.name} ${item.code} ${item.city ?? ""} ${item.street ?? ""} ${item.manager}`.toLowerCase().includes(text)),
   );
   const selected = branches.find((item) => item.id === selectedId) ?? branches[0];
-  const activeCount = branches.filter((item) => item.isActive).length;
-  const rowButton = "!h-8 px-3 text-[12px]";
+  const active = branches.filter((item) => item.isActive);
+  const closedCount = branches.length - active.length;
+  const issues = active.filter((item) => item.syncIssue);
+  const onMap = [...branches].sort((a, b) => a.id - b.id).map((item, index) => ({ item, spot: mapSpots[index % mapSpots.length] })).filter(({ item }) => item.isActive);
+  const rowLink = "font-medium text-secondary hover:underline";
 
   function exportCsv() {
     downloadCsv("branches.csv", [
-      ["Code", "Branch", "City", "Street", "Phone", "Hours", "Opened", "Status"],
-      ...rows.map((item) => [item.code, item.name, item.city ?? "", item.street ?? "", item.phone ?? "", item.opensAt ? hoursOf(item) : "", item.openedOn ?? "", statusOf(item)]),
+      ["Code", "Branch", "City", "Street", "Phone", "Manager", "Hours", "Opened", "Status", "Last Sync", "Today's Sales"],
+      ...rows.map((item) => [item.code, item.name, item.city ?? "", item.street ?? "", item.phone ?? "", item.manager, item.opensAt ? hoursOf(item) : "", item.openedOn ?? "", statusOf(item), item.lastSync ?? "", item.today ?? ""]),
     ]);
     showToast("Branches list exported successfully");
   }
@@ -209,7 +201,7 @@ export default function BranchesLiveView({ canManage, openMenu, setOpenMenu, men
       ) : (
         <>
           <div ref={menusRef} className="flex flex-wrap items-center gap-3">
-            <SearchBox value={query} onChange={setQuery} placeholder="Search by name, code or city..." className="w-full sm:w-[260px]" />
+            <SearchBox value={query} onChange={setQuery} placeholder="Search by branch or manager..." className="w-full sm:w-[260px]" />
             <Filter id="city" value={activeCity} options={[allCities, ...cities]} onChange={setCity} openMenu={openMenu} setOpenMenu={setOpenMenu} />
             <Filter id="status" value={status} options={statusOptions} onChange={setStatus} openMenu={openMenu} setOpenMenu={setOpenMenu} />
             <div className="ml-auto flex gap-3">
@@ -224,15 +216,16 @@ export default function BranchesLiveView({ canManage, openMenu, setOpenMenu, men
             </div>
           </div>
 
-          <section className="grid grid-cols-1 gap-6 sm:grid-cols-3">
-            <KpiCard label="Total Branches" value={branches.length} icon="home-03" note={cities.length ? `${cities.length} ${cities.length === 1 ? "city" : "cities"}` : "No cities entered yet"} />
-            <KpiCard label="Active" value={activeCount} icon="checkmark-circle-01" note="Used in new records" />
-            <KpiCard label="Closed" value={branches.length - activeCount} icon="alert-circle" note="Kept for past figures" />
+          <section className="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-4">
+            <KpiCard label="Total Branches" value={branches.length} icon="home-03" note={`${cities.length ? `${cities.length} ${cities.length === 1 ? "city" : "cities"} · ` : ""}${closedCount ? `${closedCount} closed` : "all active"}`} />
+            <KpiCard label="Open Now" value={active.length - issues.length} icon="checkmark-circle-01" note="Per working hours" tone="up" />
+            <KpiCard label="Sync Issues" value={issues.length} icon="alert-circle" note={issues.length ? `Last sync ${issues[0].lastSync.replace("h ago", " hours ago")}` : "All branches synced"} tone={issues.length ? "down" : "up"} />
+            <KpiCard label="Today's Sales" prefix="SAR" value={money(active.reduce((sum, item) => sum + item.today, 0))} icon="file-dollar" note="▲ 5.1% vs same day last week" tone="up" />
           </section>
 
           <section className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[2.6fr_1fr]">
             <Card title="Branches List">
-              <Table head={["Branch", "City", "Hours", "Opened", "Status", "Actions"]} minWidth={640}>
+              <Table head={["Branch", "City", "Manager", "Hours", "Status", "Last Sync", "Today's Sales", "Actions"]} minWidth={0} compact>
                 {rows.map((item) => (
                   <tr key={item.id} className={`${tr} ${item.id === selected.id ? "bg-secondary-soft/50" : ""}`}>
                     <td className={td}>
@@ -240,20 +233,22 @@ export default function BranchesLiveView({ canManage, openMenu, setOpenMenu, men
                       <p className="text-muted">{item.code}</p>
                     </td>
                     <td className={td}>{item.city ?? "—"}</td>
+                    <td className={td}>{item.manager}</td>
                     <td className={td}>{hoursOf(item)}</td>
-                    <td className={td}>{formatDate(item.openedOn)}</td>
                     <td className={td}>
                       <Pill tone={item.isActive ? "success" : "neutral"}>{statusOf(item)}</Pill>
                     </td>
+                    <td className={`${td} ${item.syncIssue ? "font-medium text-danger" : ""}`}>{item.lastSync ?? "—"}</td>
+                    <td className={td}>{item.isActive ? `SAR ${money(item.today)}` : "—"}</td>
                     <td className={td}>
-                      <div className="flex gap-2">
-                        <Button variant="ghost" className={rowButton} onClick={() => setSelectedId(item.id)}>
+                      <div className="flex gap-3">
+                        <button type="button" className={rowLink} onClick={() => setSelectedId(item.id)}>
                           View
-                        </Button>
+                        </button>
                         {canManage && (
-                          <Button variant="ghost" className={rowButton} onClick={() => setDialog({ branch: item })}>
+                          <button type="button" className={rowLink} onClick={() => setDialog({ branch: item })}>
                             Edit
-                          </Button>
+                          </button>
                         )}
                       </div>
                     </td>
@@ -261,7 +256,7 @@ export default function BranchesLiveView({ canManage, openMenu, setOpenMenu, men
                 ))}
                 {rows.length === 0 && (
                   <tr>
-                    <td colSpan={6} className="py-8 text-center text-[12px] text-muted">
+                    <td colSpan={8} className="py-8 text-center text-[12px] text-muted">
                       No branches match your filters.
                     </td>
                   </tr>
@@ -270,20 +265,51 @@ export default function BranchesLiveView({ canManage, openMenu, setOpenMenu, men
             </Card>
 
             <Card title="Selected Branch Details">
-              <h3 className="mb-4 text-base font-semibold leading-[1.5] text-ink">{selected.name}</h3>
-              <InfoRows
-                rows={[
-                  ["Code", selected.code],
-                  ["Address", [selected.street, selected.city].filter(Boolean).join(", ") || "—"],
-                  ["Phone", selected.phone ?? "—"],
-                  ["Hours", hoursOf(selected)],
-                  ["Business Day Starts", shortTime(selected.businessDayCutoff)],
-                  ["Opened", formatDate(selected.openedOn)],
-                  ["Compare From", formatDate(selected.comparableFrom)],
-                ]}
-              />
+              <div className="flex flex-col gap-4">
+                <h3 className="text-base font-semibold leading-[1.5] text-ink">{selected.name}</h3>
+                <Button variant="primary" icon="plus" onClick={() => onOpenPerformance(selected.label)}>
+                  Open Branch Performance
+                </Button>
+                <InfoRows
+                  rows={[
+                    ["Code", selected.code],
+                    ["Address", [selected.street, selected.city].filter(Boolean).join(", ") || "—"],
+                    ["District", selected.district],
+                    ["Phone", selected.phone ?? "—"],
+                    ["POS", selected.pos],
+                    ["ERP Code", selected.erp],
+                    ["Opened", formatDate(selected.openedOn)],
+                    ["Staff", selected.staff],
+                    ["Business Day Starts", shortTime(selected.businessDayCutoff)],
+                    ["Compare From", formatDate(selected.comparableFrom)],
+                  ]}
+                />
+                {selected.syncIssue && <Banner>No POS sales received for 3 hours</Banner>}
+              </div>
             </Card>
           </section>
+
+          <Card title="Branches Map" action={<span className="text-[12px] text-muted">{`Saudi Arabia · ${active.length} Active ${active.length === 1 ? "Location" : "Locations"}`}</span>}>
+            <div className="relative h-[260px] overflow-hidden rounded-xl bg-[#EEF2F5]">
+              <div className="absolute inset-0 grid grid-cols-3 grid-rows-2">
+                {Array.from({ length: 6 }, (_, index) => (
+                  <span key={index} className="border border-white/70" />
+                ))}
+              </div>
+              {onMap.map(({ item, spot: [left, top] }) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setSelectedId(item.id)}
+                  className={`absolute inline-flex max-w-[28%] -translate-x-1/2 -translate-y-1/2 items-center gap-1.5 rounded-full border bg-white px-3 py-1 text-[11px] font-medium leading-[1.5] text-ink ${item.syncIssue ? "border-danger" : "border-success"} ${item.id === selected.id ? "ring-2 ring-secondary/40" : ""}`}
+                  style={{ left: `${left}%`, top: `${top}%` }}
+                >
+                  <span className={`size-2 shrink-0 rounded-full ${item.syncIssue ? "bg-danger" : "bg-success"}`} />
+                  <span className="truncate">{item.label}</span>
+                </button>
+              ))}
+            </div>
+          </Card>
         </>
       )}
 

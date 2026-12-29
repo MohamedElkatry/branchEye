@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { branches } from "../dashboardData";
+import { useBranches } from "../branches";
 import { Bars, Button, Card, Filter, KpiCard, Legend, Pill, Table, branchFull, downloadCsv, tdLg, tr, useToast } from "./kit";
 
 const td = `${tdLg} whitespace-nowrap`;
@@ -39,15 +39,16 @@ const comparison = [
 ];
 
 const dayOptions = ["All Days", "Weekdays", "Weekends", ...DAYS];
-const branchOptions = ["All branches", ...branches.map((item) => item.name)];
 
 export default function PeakHoursView({ period, periods, branch, setPeriod, setBranch, openMenu, setOpenMenu, menusRef }) {
+  const { names, figures } = useBranches();
+  const branchOptions = ["All branches", ...names];
   const [day, setDay] = useState("All Days");
   const [toast, showToast] = useToast();
 
   const dayVisible = (name) =>
     day === "All Days" || day === name || (day === "Weekends" && (name === "Thu" || name === "Fri")) || (day === "Weekdays" && name !== "Thu" && name !== "Fri");
-  const rows = comparison.filter((row) => branch === "All branches" || row.branch === branch);
+  const rows = figures(comparison, "branch").filter((row) => branch === "All branches" || row.branch === branch);
 
   function exportCsv() {
     downloadCsv("peak-hours.csv", [["Day", ...HOURS], ...DAYS.map((name, index) => [name, ...heat[index]])]);

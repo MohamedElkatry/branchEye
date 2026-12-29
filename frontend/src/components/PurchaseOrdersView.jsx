@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { directory } from "./BranchesView";
+import { BranchSelect, useBranches } from "../branches";
 import { Button, Card, Drawer, Field, Filter, KpiCard, Modal, Pill, Table, Tabs, UploadBox, branchFull, downloadCsv, inputClass, td as tdBase, tr, useToast } from "./kit";
 
 const td = `${tdBase} whitespace-nowrap !px-2.5`;
@@ -34,7 +34,6 @@ const tabs = ["All", "Draft", "Sent", "Partially Received", "Received", "Cancell
 const tabStatus = { Draft: ["Draft"], Sent: ["Sent", "Overdue"], "Partially Received": ["Partial"], Received: ["Received"], Cancelled: ["Cancelled"] };
 const suppliers = ["Almarai Supply", "Najd Meats", "Gulf Bakery", "Fresh Farms", "Saudi Dairy", "National Meat Co."];
 const supplierOptions = ["All Suppliers", ...suppliers];
-const branchOptions = ["All branches", ...directory.map((item) => item.name)];
 const sar = (value) => `SAR ${Math.round(value).toLocaleString("en-US")}`;
 
 function ReceiveForm({ order, onConfirm, compact }) {
@@ -89,7 +88,8 @@ function CreatePoModal({ onClose, onCreate }) {
   const [source, setSource] = useState("pr");
   const [pr, setPr] = useState("PR-1040");
   const [supplier, setSupplier] = useState("National Meat Co.");
-  const [branch, setBranch] = useState("Riyadh 01");
+  const { activeNames } = useBranches();
+  const [branch, setBranch] = useState(activeNames[0] ?? "");
   const [date, setDate] = useState("2026-12-09");
   const items = source === "pr" ? prLines[pr] : [];
   const total = items.reduce((sum, row) => sum + row.value, 0);
@@ -104,7 +104,7 @@ function CreatePoModal({ onClose, onCreate }) {
           <Button variant="secondary" className="!h-10" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" icon="arrowRight" onClick={() => onCreate({ supplier, branch, pr: source === "pr" ? pr : "—", value: total || 8000 })}>
+          <Button variant="primary" icon="arrowRight" disabled={!branch} onClick={() => onCreate({ supplier, branch, pr: source === "pr" ? pr : "—", value: total || 8000 })}>
             Create & Send PO
           </Button>
         </>
@@ -138,13 +138,7 @@ function CreatePoModal({ onClose, onCreate }) {
             </select>
           </Field>
           <Field label="Branch">
-            <select value={branch} onChange={(event) => setBranch(event.target.value)} className={inputClass}>
-              {directory.map((item) => (
-                <option key={item.name} value={item.name}>
-                  {branchFull(item.name)}
-                </option>
-              ))}
-            </select>
+            <BranchSelect value={branch} onChange={setBranch} />
           </Field>
           <Field label="Expected Delivery Date">
             <input type="date" value={date} onChange={(event) => setDate(event.target.value)} className={inputClass} />
@@ -227,7 +221,9 @@ function PoDrawer({ order, onClose, onReceive, onRemind }) {
 }
 
 export default function PurchaseOrdersView({ branch, setBranch, openMenu, setOpenMenu, menusRef }) {
-  const [orders, setOrders] = useState(initialOrders);
+  const { names, records } = useBranches();
+  const branchOptions = ["All branches", ...names];
+  const [orders, setOrders] = useState(() => records(initialOrders));
   const [tab, setTab] = useState("All");
   const [supplier, setSupplier] = useState("All Suppliers");
   const [creating, setCreating] = useState(false);
@@ -319,10 +315,10 @@ export default function PurchaseOrdersView({ branch, setBranch, openMenu, setOpe
 
         <Card title="Today's Deliveries">
           <ul className="flex flex-col gap-3">
-            {[
+            {records([
               { id: "PO-4091", supplier: "Almarai Supply", where: "Riyadh 01 · 10:00 AM", tag: "Due", tone: "info" },
               { id: "PO-4089", supplier: "Gulf Bakery", where: "Riyadh 02 · 01:30 PM", tag: "Partial", tone: "warning" },
-            ].map((row) => (
+            ]).map((row) => (
               <li key={row.id} className="flex items-center justify-between gap-3">
                 <div>
                   <p className="text-[12px] font-medium leading-[1.5] text-ink">
@@ -334,10 +330,12 @@ export default function PurchaseOrdersView({ branch, setBranch, openMenu, setOpe
               </li>
             ))}
           </ul>
-          <div className="mt-6 border-t border-line pt-5">
-            <h3 className="mb-3 text-sm font-semibold leading-[1.5] text-ink">Receive Order · PO-4089</h3>
-            <ReceiveForm key={partial.status} order={partial} compact onConfirm={(qty) => receive("PO-4089", qty)} />
-          </div>
+          {partial && (
+            <div className="mt-6 border-t border-line pt-5">
+              <h3 className="mb-3 text-sm font-semibold leading-[1.5] text-ink">Receive Order · PO-4089</h3>
+              <ReceiveForm key={partial.status} order={partial} compact onConfirm={(qty) => receive("PO-4089", qty)} />
+            </div>
+          )}
         </Card>
       </section>
 
@@ -345,8 +343,8 @@ export default function PurchaseOrdersView({ branch, setBranch, openMenu, setOpe
         <CreatePoModal
           onClose={() => setCreating(false)}
           onCreate={(data) => {
-            const id = `PO-${4092 + orders.length - initialOrders.length}`;
-            setOrders((current) => [{ id, ...data, expected: "In 1 day", status: "Sent", ordered: 200 }, ...current]);
+            const id = `PO-${4092 + orders.filter((row) => row.isNew).length}`;
+            setOrders((current) => [{ id, isNew: true, ...data, expected: "In 1 day", status: "Sent", ordered: 200 }, ...current]);
             setCreating(false);
             showToast(`${id} created and sent to ${data.supplier}`);
           }}

@@ -1,22 +1,21 @@
 import { useRef, useState } from "react";
 import Menu from "./Menu";
 import { branchFull } from "./kit";
-import { formatNumber, performanceRows } from "../dashboardData";
+import { useBranches } from "../branches";
+import { formatNumber } from "../dashboardData";
 
-// Monthly net-sales targets per branch. Mock storage in localStorage until the
-// backend exists.
-const STORAGE_KEY = "brancheye.budgets.v2";
+// Monthly net-sales targets per branch, as { year: { branchId: [12 amounts] } }. Mock storage
+// in localStorage until the backend exists.
+const STORAGE_KEY = "brancheye.budgets.v3";
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const branchNames = performanceRows.map((row) => row.name).sort();
 const thisYear = new Date().getFullYear();
 const years = [thisYear - 1, thisYear, thisYear + 1].map(String);
 
 // Starting targets from the Figma "Budgets" frame (flat per month).
 const figmaMonthly = { "Dammam 01": 600000, "Jeddah 01": 1100000, "Riyadh 01": 1350000, "Riyadh 02": 900000 };
 
-function defaultYear() {
-  return Object.fromEntries(branchNames.map((name) => [name, MONTHS.map(() => figmaMonthly[name] ?? 0)]));
-}
+// The branch's name in the template: without the characters that separate its columns.
+const csvName = (branch) => branch.label.replace(/[,;\t"]+/g, " ").trim();
 
 const inK = (value) => (value ? `${formatNumber(Math.round(value / 1000))}K` : "");
 
@@ -28,8 +27,8 @@ function loadAll() {
   }
 }
 
-function yearValues(all, year) {
-  return { ...defaultYear(), ...all[year] };
+function yearValues(all, year, branches) {
+  return Object.fromEntries(branches.map((branch) => [branch.id, all[year]?.[branch.id] ?? MONTHS.map(() => figmaMonthly[branch.mockName])]));
 }
 
 function sum(list) {
@@ -49,7 +48,7 @@ function downloadCsv(name, lines) {
 
 // Reads the filled template. Any problem rejects the whole file, so nothing is
 // half-applied.
-function parseBudgetCsv(text) {
+function parseBudgetCsv(text, branches) {
   const rows = text
     .replace(/^﻿/, "")
     .split(/\r?\n/)
@@ -65,9 +64,10 @@ function parseBudgetCsv(text) {
   for (const [lineIndex, cells] of rows.slice(1).entries()) {
     const name = cells[0];
     const line = lineIndex + 2;
-    if (!branchNames.includes(name)) throw new Error(`Row ${line}: unknown branch "${name}".`);
-    if (result[name]) throw new Error(`Row ${line}: "${name}" appears twice.`);
-    result[name] = monthIndex.map((index, month) => {
+    const branch = branches.find((item) => csvName(item) === name);
+    if (!branch) throw new Error(`Row ${line}: unknown branch "${name}".`);
+    if (result[branch.id]) throw new Error(`Row ${line}: "${name}" appears twice.`);
+    result[branch.id] = monthIndex.map((index, month) => {
       const raw = (cells[index] ?? "").replace(/\s/g, "");
       if (raw === "") return 0;
       const value = Number(raw);
@@ -75,45 +75,49 @@ function parseBudgetCsv(text) {
       return Math.round(value);
     });
   }
-  const missing = branchNames.filter((name) => !result[name]);
-  if (missing.length) throw new Error(`Missing branches: ${missing.join(", ")}.`);
+  const missing = branches.filter((branch) => !result[branch.id]);
+  if (missing.length) throw new Error(`Missing branches: ${missing.map(csvName).join(", ")}.`);
   return result;
 }
 
 export default function BudgetsView({ openMenu, setOpenMenu, menusRef }) {
+  const { branches } = useBranches();
   const [year, setYear] = useState(String(thisYear));
   const [saved, setSaved] = useState(loadAll);
-  const [draft, setDraft] = useState(() => yearValues(loadAll(), String(thisYear)));
+  const [edits, setEdits] = useState({}); // the unsaved rows, by branch id
   const [message, setMessage] = useState(null);
   const fileRef = useRef(null);
 
-  const dirty = JSON.stringify(draft) !== JSON.stringify(yearValues(saved, year));
+  const current = yearValues(saved, year, branches);
+  const draft = { ...current, ...edits };
+  const dirty = JSON.stringify(draft) !== JSON.stringify(current);
 
   function chooseYear(value) {
     setOpenMenu(null);
     if (value === year) return;
     if (dirty && !window.confirm("You have unsaved changes. Discard them?")) return;
     setYear(value);
-    setDraft(yearValues(saved, value));
+    setEdits({});
     setMessage(null);
   }
 
-  function setCell(name, month, text) {
+  function setCell(id, month, text) {
     // Cells show thousands ("600K"), so typed digits are thousands too.
     const value = (Number(text.replace(/[^\d]/g, "")) || 0) * 1000;
-    setDraft((current) => ({ ...current, [name]: current[name].map((old, index) => (index === month ? value : old)) }));
+    setEdits((rows) => ({ ...rows, [id]: (rows[id] ?? current[id]).map((old, index) => (index === month ? value : old)) }));
     setMessage(null);
   }
 
   function save() {
-    const next = { ...saved, [year]: draft };
+    const next = { ...saved, [year]: { ...saved[year], ...draft } };
     localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
     setSaved(next);
+    setEdits({});
     setMessage({ tone: "ok", text: `Budgets for ${year} saved.` });
   }
 
   function downloadTemplate() {
-    const lines = [["Branch", ...MONTHS], ...branchNames.map((name) => [name, ...MONTHS.map(() => "")])];
+    const lines = [["Branch", ...MONTHS], ...branches.map((branch) => [csvName(branch), ...MONTHS.map(() => "")])];
     downloadCsv(`budget-template-${year}.csv`, lines);
   }
 
@@ -123,14 +127,14 @@ export default function BudgetsView({ openMenu, setOpenMenu, menusRef }) {
     if (!file) return;
     try {
       if (!/\.(csv|txt)$/i.test(file.name)) throw new Error("Save the sheet as CSV (File → Save As → CSV) and upload that file.");
-      setDraft(parseBudgetCsv(await file.text()));
+      setEdits(parseBudgetCsv(await file.text(), branches));
       setMessage({ tone: "ok", text: `Loaded "${file.name}". Review the numbers, then Save Changes.` });
     } catch (error) {
       setMessage({ tone: "error", text: `Nothing was loaded. ${error.message}` });
     }
   }
 
-  const monthTotals = MONTHS.map((_, month) => sum(branchNames.map((name) => draft[name][month])));
+  const monthTotals = MONTHS.map((_, month) => sum(branches.map((branch) => draft[branch.id][month])));
   const grandTotal = sum(monthTotals);
 
   const button = "inline-flex h-11 items-center gap-2 rounded-xl border border-primary bg-[#F8F6F6] px-3 text-sm font-medium text-primary hover:bg-white";
@@ -176,24 +180,24 @@ export default function BudgetsView({ openMenu, setOpenMenu, menusRef }) {
               </tr>
             </thead>
             <tbody>
-              {branchNames.map((name) => (
-                <tr key={name} className="border-b border-line/70">
-                  <td className="h-[55px] whitespace-nowrap pr-3 font-medium text-ink">{branchFull(name)}</td>
-                  {draft[name].map((value, month) => (
+              {branches.map(({ id, label }) => (
+                <tr key={id} className="border-b border-line/70">
+                  <td className="h-[55px] whitespace-nowrap pr-3 font-medium text-ink">{branchFull(label)}</td>
+                  {draft[id].map((value, month) => (
                     <td key={MONTHS[month]} className="h-[55px] px-1">
                       <input
                         type="text"
                         inputMode="numeric"
-                        aria-label={`${name} ${MONTHS[month]} ${year} target (thousands)`}
+                        aria-label={`${label} ${MONTHS[month]} ${year} target (thousands)`}
                         value={inK(value)}
                         placeholder="0K"
-                        onChange={(event) => setCell(name, month, event.target.value)}
+                        onChange={(event) => setCell(id, month, event.target.value)}
                         onFocus={(event) => event.target.select()}
                         className="h-8 w-[60px] rounded-lg border border-line bg-white text-center tabular-nums text-ink outline-none focus:border-primary"
                       />
                     </td>
                   ))}
-                  <td className="h-[55px] whitespace-nowrap pl-3 text-right font-medium tabular-nums text-ink">SAR {formatNumber(sum(draft[name]))}</td>
+                  <td className="h-[55px] whitespace-nowrap pl-3 text-right font-medium tabular-nums text-ink">SAR {formatNumber(sum(draft[id]))}</td>
                 </tr>
               ))}
               <tr>

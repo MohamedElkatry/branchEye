@@ -1,11 +1,17 @@
 import { useState } from "react";
 import { changePassword } from "../auth/api";
 import { MIN_PASSWORD_LENGTH } from "../auth/authKit";
-import { directory } from "./BranchesView";
+import { useBranches } from "../branches";
+import CompanyLists from "./CompanyLists";
+import TargetsForm from "./TargetsForm";
 import { Button, Card, Field, Icon, Modal, Pill, Tabs, branchFull, inputClass, useToast } from "./kit";
 
 // Settings page as in the Figma "Settings — Account & Security" and
-// "Settings — Notifications" frames. Front-end only, except Change Password.
+// "Settings — Notifications" frames. Front-end only, except Change Password and who is signed in.
+// Admins also get the company's targets, alert limits and lists, which aren't in Figma yet.
+
+const personalTabs = ["Account & Security", "Notifications"];
+const companyTabs = ["Targets & Alerts", "Lists"];
 
 function Switch({ on, onToggle, label }) {
   return (
@@ -76,18 +82,26 @@ function ChangePasswordModal({ onClose, onDone }) {
   );
 }
 
-export default function SettingsView({ roleLabel = "Owner / Super Admin" }) {
-  const [tab, setTab] = useState("Account & Security");
-  const [profile, setProfile] = useState({ name: "Mohammed Al-Qahtani", email: "m.qahtani@brancheye.sa", phone: "+966 50 482 1920", title: "Chief Executive Officer", language: "English" });
+// The demo has nobody signed in.
+const mockUser = { fullName: "Mohammed Al-Qahtani", email: "m.qahtani@brancheye.sa", jobTitle: "Chief Executive Officer", role: { name: "Owner / Super Admin" } };
+
+export default function SettingsView({ user, canManage }) {
+  const [tab, setTab] = useState(personalTabs[0]);
+  const account = __DEMO_WITHOUT_API__ ? mockUser : user;
+  const [profile, setProfile] = useState({ name: account.fullName, email: account.email, phone: "+966 50 482 1920", title: account.jobTitle ?? "", language: "English" });
   const [saved, setSaved] = useState(profile);
   const [password, setPassword] = useState(false);
   const [critical, setCritical] = useState(true);
   const [weekly, setWeekly] = useState(true);
   const [day, setDay] = useState("Sunday");
   const [time, setTime] = useState("09:00");
-  const [followed, setFollowed] = useState(["Riyadh 01", "Jeddah 01", "Riyadh 02"]);
+  const { activeNames } = useBranches();
+  const [followed, setFollowed] = useState(() => activeNames.slice(0, 3));
   const [toast, showToast] = useToast();
 
+  // The API says who is signed in, but has no way yet for them to change it.
+  const fromApi = !__DEMO_WITHOUT_API__;
+  const accountClass = fromApi ? `${inputClass} bg-[#F6F6F6] text-muted` : inputClass;
   const set = (key) => (event) => setProfile((current) => ({ ...current, [key]: event.target.value }));
   const dirty = JSON.stringify(profile) !== JSON.stringify(saved);
   const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(profile.email);
@@ -96,7 +110,7 @@ export default function SettingsView({ roleLabel = "Owner / Super Admin" }) {
   return (
     <div className="flex flex-col gap-6">
       <div>
-        <Tabs options={["Account & Security", "Notifications"]} value={tab} onChange={setTab} label="Settings section" />
+        <Tabs options={canManage ? [...personalTabs, ...companyTabs] : personalTabs} value={tab} onChange={setTab} label="Settings section" />
       </div>
 
       {tab === "Account & Security" ? (
@@ -112,16 +126,16 @@ export default function SettingsView({ roleLabel = "Owner / Super Admin" }) {
               }}
             >
               <Field label="Full Name">
-                <input value={profile.name} onChange={set("name")} className={inputClass} />
+                <input value={profile.name} onChange={set("name")} readOnly={fromApi} className={accountClass} />
               </Field>
               <Field label="Email" hint={emailOk ? undefined : "Enter a valid email address"}>
-                <input type="email" value={profile.email} onChange={set("email")} className={inputClass} />
+                <input type="email" value={profile.email} onChange={set("email")} readOnly={fromApi} className={accountClass} />
               </Field>
               <Field label="Phone">
                 <input type="tel" value={profile.phone} onChange={set("phone")} className={inputClass} />
               </Field>
               <Field label="Job Title">
-                <input value={profile.title} onChange={set("title")} className={inputClass} />
+                <input value={profile.title} onChange={set("title")} readOnly={fromApi} className={accountClass} />
               </Field>
               <Field label="Language">
                 <select value={profile.language} onChange={set("language")} className={inputClass}>
@@ -129,8 +143,8 @@ export default function SettingsView({ roleLabel = "Owner / Super Admin" }) {
                   <option>Arabic</option>
                 </select>
               </Field>
-              <Field label="Role">
-                <input value={roleLabel} readOnly className={`${inputClass} bg-[#F6F6F6] text-muted`} />
+              <Field label="Role" hint={fromApi ? "An admin can change your name, job title and role on the Users page." : undefined}>
+                <input value={account.role.name} readOnly className={`${inputClass} bg-[#F6F6F6] text-muted`} />
               </Field>
               <div>
                 <Button type="submit" variant="primary" icon="check" disabled={!dirty || !emailOk}>
@@ -160,6 +174,10 @@ export default function SettingsView({ roleLabel = "Owner / Super Admin" }) {
             </div>
           </Card>
         </section>
+      ) : tab === "Targets & Alerts" ? (
+        <TargetsForm />
+      ) : tab === "Lists" ? (
+        <CompanyLists />
       ) : (
         <div className="flex flex-col gap-6">
           <Card title="Alert Emails">
@@ -190,17 +208,17 @@ export default function SettingsView({ roleLabel = "Owner / Super Admin" }) {
           </Card>
           <Card title="Followed Branches" subtitle="Select branches included in your alert notifications">
             <div className="flex flex-wrap gap-2">
-              {directory.map((item) => {
-                const on = followed.includes(item.name);
+              {activeNames.map((name) => {
+                const on = followed.includes(name);
                 return (
                   <button
-                    key={item.name}
+                    key={name}
                     type="button"
                     aria-pressed={on}
-                    onClick={() => toggleBranch(item.name)}
+                    onClick={() => toggleBranch(name)}
                     className={`rounded-full px-3 py-1 text-[12px] font-medium leading-[1.5] ${on ? "bg-primary text-white" : "border border-line bg-white text-subtle hover:bg-[#F6F6F6]"}`}
                   >
-                    {branchFull(item.name)}
+                    {branchFull(name)}
                     {on && " ✓"}
                   </button>
                 );

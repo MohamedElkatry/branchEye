@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import * as api from "../auth/api";
 import { messageOf } from "../auth/api";
+import { useBranches } from "../branches";
 import { Banner, Button, Card, Field, Filter, Modal, Pill, SearchBox, Table, inputClass, td as tdBase, tr, useToast } from "./kit";
 
 // The company's users, from the API (backend/README.md, "Users"). Not in Figma yet.
@@ -20,23 +21,26 @@ const branchCount = (count) => `${count} ${count === 1 ? "branch" : "branches"}`
 // user: the one to edit, or null to invite someone new.
 function UserModal({ user, isSelf, roles, onClose, onSaved }) {
   const [form, setForm] = useState({ fullName: user?.fullName ?? "", email: user?.email ?? "", jobTitle: user?.jobTitle ?? "", roleId: user?.role.id ?? "" });
+  const { branches } = useBranches();
   const [allBranches, setAllBranches] = useState(user?.allBranches ?? true);
+  const [branchIds, setBranchIds] = useState(user?.branchIds ?? []);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
   const set = (key) => (event) => setForm((current) => ({ ...current, [key]: event.target.value }));
 
   const role = roles.find((item) => item.id === form.roleId);
-  // The API has no list of branches to pick from yet, so the choice is all branches or the ones the user already has.
-  const ownBranches = user?.branchIds ?? [];
-  const valid = form.fullName.trim() && role && (user || /^[^\s@]+@[^\s@]+$/.test(form.email.trim()));
+  const everyBranch = Boolean(role?.isAdmin) || allBranches;
+  // Closed branches can't be picked, but the ones the user already has stay in the list: saving replaces them all.
+  const choices = branches.filter((item) => item.isActive || user?.branchIds.includes(item.id));
+  const toggleBranch = (id) => setBranchIds((current) => (current.includes(id) ? current.filter((item) => item !== id) : [...current, id]));
+  const valid = form.fullName.trim() && role && (everyBranch || branchIds.length > 0) && (user || /^[^\s@]+@[^\s@]+$/.test(form.email.trim()));
 
   async function save(event) {
     event.preventDefault();
     if (!valid || busy) return;
     setFailure("");
     setBusy(true);
-    const everyBranch = role.isAdmin || allBranches;
-    const body = { fullName: form.fullName.trim(), jobTitle: form.jobTitle.trim(), roleId: form.roleId, allBranches: everyBranch, branchIds: everyBranch ? [] : ownBranches };
+    const body = { fullName: form.fullName.trim(), jobTitle: form.jobTitle.trim(), roleId: form.roleId, allBranches: everyBranch, branchIds: everyBranch ? [] : branchIds };
     try {
       onSaved(await (user ? api.updateUser(user.id, body) : api.inviteUser({ ...body, email: form.email.trim() })));
     } catch (error) {
@@ -70,12 +74,24 @@ function UserModal({ user, isSelf, roles, onClose, onSaved }) {
           </select>
         </Field>
         {role && (
-          <Field label="Branches" hint={role.isAdmin ? "Admins always see every branch." : ownBranches.length ? undefined : "Choosing specific branches is coming soon."}>
-            <select value={role.isAdmin || allBranches ? "all" : "own"} onChange={(event) => setAllBranches(event.target.value === "all")} disabled={role.isAdmin || !ownBranches.length} className={`${inputClass} disabled:bg-[#F6F6F6] disabled:text-muted`}>
+          <Field label="Branches" hint={role.isAdmin ? "Admins always see every branch." : choices.length ? undefined : "Add a branch first to choose specific ones."}>
+            <select value={everyBranch ? "all" : "some"} onChange={(event) => setAllBranches(event.target.value === "all")} disabled={role.isAdmin || !choices.length} className={`${inputClass} disabled:bg-[#F6F6F6] disabled:text-muted`}>
               <option value="all">All branches</option>
-              {ownBranches.length > 0 && <option value="own">Current selection ({branchCount(ownBranches.length)})</option>}
+              <option value="some">Specific branches</option>
             </select>
           </Field>
+        )}
+        {role && !everyBranch && (
+          <fieldset className="flex max-h-[180px] flex-col gap-2.5 overflow-y-auto rounded-xl border border-line p-3">
+            <legend className="px-1 text-[12px] font-medium leading-[1.5] text-subtle">{branchIds.length ? `${branchCount(branchIds.length)} chosen` : "Choose at least one branch"}</legend>
+            {choices.map((item) => (
+              <label key={item.id} className="flex cursor-pointer items-center gap-2 text-[12px] leading-[1.5] text-ink">
+                <input type="checkbox" checked={branchIds.includes(item.id)} onChange={() => toggleBranch(item.id)} className="size-4 accent-primary" />
+                {item.label}
+                {!item.isActive && <span className="text-muted">(closed)</span>}
+              </label>
+            ))}
+          </fieldset>
         )}
         {failure && (
           <p role="alert" className="text-[12px] font-medium leading-[1.5] text-danger">

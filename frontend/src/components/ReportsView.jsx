@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useBranches } from "../branches";
 import { ColumnSizer, ResizableTh, columnTableWidth, useResizableColumns } from "./columnResize";
 
 const templates = [
@@ -58,8 +59,14 @@ const previewRows = [
   ["Jeddah 01", "2,120K", "580K", "410K", "250K", "716K", "33.8%"],
   ["Dammam 01", "910K", "260K", "240K", "105K", "228K", "25.1%"],
   ["Riyadh 01", "500K", "150K", "260K", "65K", "-10K", "-2.0%"],
-  ["Total", "3,530K", "990K", "910K", "420K", "923K", "26.1%"],
 ];
+
+// The rows with a total under them. The last column is the margin: operating contribution / net sales.
+function withTotal(rows) {
+  const totals = [1, 2, 3, 4, 5].map((column) => rows.reduce((sum, row) => sum + Number(row[column].replace(/[,K]/g, "")), 0));
+  const margin = totals[0] ? (totals[4] / totals[0]) * 100 : 0;
+  return [...rows, ["Total", ...totals.map((value) => `${value.toLocaleString("en-US")}K`), `${margin.toFixed(1)}%`]];
+}
 
 const metricGroups = ["Sales Metrics", "Cost Metrics", "Profitability", "Operations & Labor"];
 
@@ -70,7 +77,6 @@ const metricsByGroup = {
   "Operations & Labor": ["Labor"],
 };
 
-const branchOptions = ["All Branches", "Riyadh 01", "Riyadh 02", "Jeddah 01", "Dammam 01"];
 const pageSize = 7;
 
 function downloadFile(filename, lines) {
@@ -259,6 +265,10 @@ function OptionCheck({ checked, onClick, children, small = false }) {
 }
 
 export default function ReportsView() {
+  const { names, figures, text } = useBranches();
+  const branchOptions = ["All Branches", ...names];
+  const previewTable = withTotal(figures(previewRows, 0).map((row) => previewRows[0].map((_, index) => row[index])));
+  const previewTotal = previewTable.at(-1);
   const [tab, setTab] = useState("all");
   const [expanded, setExpanded] = useState(false);
   const [query, setQuery] = useState("");
@@ -273,8 +283,8 @@ export default function ReportsView() {
   const [showScheduleFields, setShowScheduleFields] = useState(true);
   const [saveTemplate, setSaveTemplate] = useState(true);
   const [extraTemplates, setExtraTemplates] = useState([]);
-  const [historyRows, setHistoryRows] = useState(history);
-  const [scheduleRows, setScheduleRows] = useState(schedules);
+  const [historyRows, setHistoryRows] = useState(() => history.map((row) => row.map(text)));
+  const [scheduleRows, setScheduleRows] = useState(() => schedules.map((row) => row.map(text)));
   const [branchFilter, setBranchFilter] = useState("All Branches");
   const [sortDir, setSortDir] = useState(null);
   const [reportTitle, setReportTitle] = useState("");
@@ -282,7 +292,7 @@ export default function ReportsView() {
   const [rangeEnd, setRangeEnd] = useState("2026-10-31");
   const [rangeOpen, setRangeOpen] = useState(false);
   const rangeRef = useRef(null);
-  const [branchChips, setBranchChips] = useState(["Riyadh 01", "Jeddah 01"]);
+  const [branchChips, setBranchChips] = useState(() => names.slice(0, 2));
   const [branchQuery, setBranchQuery] = useState("");
   const [branchMenu, setBranchMenu] = useState(false);
   const [scheduleDay, setScheduleDay] = useState("Every Sunday");
@@ -319,12 +329,12 @@ export default function ReportsView() {
 
   const rows = useMemo(() => {
     const source = tab === "all" ? historyRows : scheduleRows;
-    const text = query.trim().toLowerCase();
+    const search = query.trim().toLowerCase();
     const dateIndex = tab === "all" ? 4 : 5;
     const filtered = source.filter((row) => {
-      const matchesText = !text || row.join(" ").toLowerCase().includes(text);
+      const matchesText = !search || row.join(" ").toLowerCase().includes(search);
       const branchValue = tab === "all" ? row[1] : row[3];
-      const matchesBranch = branchFilter === "All Branches" || branchValue === "All Branches" || branchValue.includes(branchFilter);
+      const matchesBranch = branchFilter === "All Branches" || branchValue === "All Branches" || branchValue.split(", ").includes(branchFilter);
       if (!matchesText || !matchesBranch) return false;
       if (sourceFilter === "All Sources") return true;
       if (tab === "all") {
@@ -707,7 +717,7 @@ export default function ReportsView() {
                 <span>Period: {dateRange} · {preview.branches}</span>
               </div>
               <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-                {[["Net Sales", "3,530K SAR"], ["Operating Contribution", "923K SAR"], ["Operating Margin", "26.1%"]].map(([label, value]) => (
+                {[["Net Sales", `${previewTotal[1]} SAR`], ["Operating Contribution", `${previewTotal[5]} SAR`], ["Operating Margin", previewTotal[6]]].map(([label, value]) => (
                   <article key={label} className="rounded-xl border border-[#E2DFDF] px-3 py-3">
                     <p className="text-[12px] leading-[18px] text-black/50">{label}</p>
                     <p className="text-lg font-semibold leading-[27px]">{value}</p>
@@ -725,7 +735,7 @@ export default function ReportsView() {
                   </tr>
                 </thead>
                 <tbody>
-                  {previewRows.map((row) => (
+                  {previewTable.map((row) => (
                     <tr key={row[0]} className="border-b border-[#E2DFDF] text-sm leading-[21px]">
                       {row.filter((_, index) => index === 0 || pickedMetrics.includes(["Branch", "Net Sales", "COGS", "Wastes", "Labor", "Operating Contribution", "Margin %"][index])).map((cell, index) => (
                         <td key={`${row[0]}-${cell}`} className={`h-[38px] px-2 ${row[0] === "Total" ? "font-semibold" : ""} ${index === 6 ? "text-right" : ""}`}>{cell}</td>
