@@ -34,6 +34,7 @@ from clients.dotnet_client import DotNetClient
 from contracts.tools import ChatRequest, ToolCall, UserContext
 from eval.agent_eval import arabic_ratio
 from eval.model_bench import fixtures
+from eval.model_bench.reader import earlier, read, settle
 
 DEADLINE_S = 45.0  # agent/loop.py AgentConfig: the same turn budget as A
 TOOL_CAP_S = 30.0
@@ -260,7 +261,7 @@ T: dict[str, dict[str, Any]] = {
         "problems": "**Top problems**",
         "findings": "**What the data shows**",
         "next": "**Next step:**",
-        "profit": "operating profit {now} vs {before} the period before ({chg})",
+        "moved": "{metric} {now} vs {before} the period before ({chg})",
         "waste": "waste cost {now} vs {before} ({chg})",
         "top_item": "mostly {item} ({reason}, {cost})",
         "labour": "labour cost {now} vs {before} ({chg}); overtime {ot} hours vs {otc} hours",
@@ -306,7 +307,7 @@ T: dict[str, dict[str, Any]] = {
         "problems": "**أهم المشكلات**",
         "findings": "**ما تظهره البيانات**",
         "next": "**الخطوة التالية:**",
-        "profit": "الربح التشغيلي {now} مقابل {before} في الفترة السابقة ({chg})",
+        "moved": "{metric} {now} مقابل {before} في الفترة السابقة ({chg})",
         "waste": "تكلفة الهدر {now} مقابل {before} ({chg})",
         "top_item": "أغلبه من {item} ({reason}، {cost})",
         "labour": "تكلفة العمالة {now} مقابل {before} ({chg})؛ ساعات العمل الإضافي (الأوفر تايم) {ot} ساعة مقابل "
@@ -350,6 +351,19 @@ T: dict[str, dict[str, Any]] = {
         },
     },
 }
+
+
+COST_SHARES = {"cost_of_sales_pct", "waste_pct", "labour_pct"}  # a rise is the bad direction
+_WHY = {
+    "cost_of_sales_pct": "food_cost",
+    "waste_pct": "waste",
+    "labour_pct": "labour",
+}  # the workflow on what drives it
+
+
+def change_field(metric: str) -> str:
+    """The field of compare_periods that carries this metric's change: points for a share, percent for the rest."""
+    return f"{metric}_change_pts" if metric.endswith("_pct") else f"{metric}_change_pct"
 
 
 def previous_period(period: str, today: str) -> str:
@@ -476,7 +490,18 @@ class Workflows:
         return lines
 
     # the workflows
-    def profit_drivers(self, scope: list[str], period: str, top_n: int) -> None:
+    def moved(self, res: Any, i: int, metric: str) -> str:
+        """One branch's measure now, before, and its change."""
+        share, p = metric.endswith("_pct"), f"branches/{i}/"
+        return str(self.t["moved"]).format(
+            metric=self.t["kpi"][metric],
+            now=self.r.value(res[1], p + metric, money=not share, pct=share),
+            before=self.r.value(res[1], p + f"{metric}_compare", money=not share, pct=share),
+            chg=self.r.value(res[1], p + change_field(metric), pct=not share, pts=share, sign=True),
+        )
+
+    def profit_drivers(self, scope: list[str], period: str, top_n: int, metric: str = "operating_profit") -> None:
+        cause_metric = "net_sales" if metric == "net_sales" else "operating_profit"
         compare, causes, waste, labour, supplier = self.run.batch(
             [
                 self.call(
@@ -484,7 +509,7 @@ class Workflows:
                 ),
                 self.call(
                     "get_root_causes",
-                    {"metric": "operating_profit", "period": period, "compare_to": "previous_period"},
+                    {"metric": cause_metric, "period": period, "compare_to": "previous_period"},
                     scope,
                 ),
                 self.call("get_waste_summary", {"period": period}, scope),
@@ -493,15 +518,17 @@ class Workflows:
             ]
         )
         self.heading = self.t["problems"]
-        profit = {r["branch_id"]: (i, r) for i, r in self.rows(compare, "branches", scope)}
-        driver = {r["branch_id"]: r.get("main_driver", "none") for _, r in self.rows(causes, "items", scope)}
+        moves = {r["branch_id"]: (i, r) for i, r in self.rows(compare, "branches", scope)}
+        driver = {  # a cause of another measure's change says nothing about this one
+            r["branch_id"]: r.get("main_driver", "none")
+            for _, r in self.rows(causes, "items", scope)
+            if r.get("metric", cause_metric) == cause_metric
+        }
         wrows = {r["branch_id"]: (i, r) for i, r in self.rows(waste, "branches", scope)}
         lrows = {r["branch_id"]: (i, r) for i, r in self.rows(labour, "branches", scope)}
-        ranked = sorted(
-            scope, key=lambda b: (profit[b][1].get("operating_profit_change_pct") or 0) if b in profit else 0
-        )
-        fell = [b for b in ranked if b in profit and (profit[b][1].get("operating_profit_change_pct") or 0) < 0]
-        for b in (fell or ranked)[:top_n]:
+        change = {b: r.get(change_field(metric)) or 0 for b, (_, r) in moves.items()}
+        ranked = sorted(scope, key=lambda b: change.get(b, 0))
+        for b in ([b for b in ranked if change.get(b, 0) < 0] or ranked)[:top_n]:
             d = driver.get(b, "none")
             parts = []
             if d == "waste" and b in wrows:
@@ -510,15 +537,8 @@ class Workflows:
                 parts.append(self.labour_line(labour, lrows[b][0]))
             elif d == "supplier_price":
                 parts.extend(self.supplier_lines(supplier, b))
-            if b in profit:
-                i = profit[b][0]
-                parts.append(
-                    self.t["profit"].format(
-                        now=self.r.value(compare[1], f"branches/{i}/operating_profit", money=True),
-                        before=self.r.value(compare[1], f"branches/{i}/operating_profit_compare", money=True),
-                        chg=self.r.value(compare[1], f"branches/{i}/operating_profit_change_pct", pct=True, sign=True),
-                    )
-                )
+            if b in moves:
+                parts.append(self.moved(compare, moves[b][0], metric))
             label = self.t["driver"].get(d, d)
             self.findings.append(f"{self.name(b)} — {label}: " + ("؛ " if self.lang == "ar" else "; ").join(parts))
             conflict = self._conflict(d, b, wrows, lrows, waste, labour)
@@ -622,13 +642,12 @@ class Workflows:
         (compare,) = self.run.batch(
             [self.call("compare_periods", {"period": period, "compare_to": previous_period(period, self.today)}, scope)]
         )
-        field = f"{metric}_change_pts" if metric.endswith("_pct") else f"{metric}_change_pct"
+        field = change_field(metric)
         rows = self.rows(compare, "branches", scope)
         if not rows:
             return
         # "biggest change": the largest fall for a measure of results, the largest rise for a cost share
-        rising_is_bad = metric in ("cost_of_sales_pct", "waste_pct", "labour_pct")
-        i, row = (max if rising_is_bad else min)(rows, key=lambda ir: ir[1].get(field) or 0)
+        i, row = (max if metric in COST_SHARES else min)(rows, key=lambda ir: ir[1].get(field) or 0)
         chg = self.r.value(
             compare[1], f"branches/{i}/{field}", pct=not metric.endswith("_pct"), pts=metric.endswith("_pct"), sign=True
         )
@@ -650,7 +669,7 @@ class Workflows:
                     )
                 ]
             )
-            field = f"{metric}_change_pts" if metric.endswith("_pct") else f"{metric}_change_pct"
+            field = change_field(metric)
         rows = self.rows(res, "branches", scope)
         if not rows:
             return None
@@ -686,7 +705,9 @@ class Workflows:
     def dispatch(self, flow: str, scope: list[str], intent: dict[str, Any], period: str) -> None:
         metric = intent.get("metric")
         if flow == "profit_drivers":
-            self.profit_drivers(scope, period, int(intent.get("top_n") or 3))
+            flow = _WHY.get(str(metric), flow)
+        if flow == "profit_drivers":
+            self.profit_drivers(scope, period, int(intent.get("top_n") or 3), metric or "operating_profit")
         elif flow == "kpi":
             self.kpi(scope, period, metric)
         elif flow == "compare_branches":
@@ -874,11 +895,13 @@ def chat(llm: Any, req: ChatRequest, dotnet: Any) -> dict[str, Any]:
     if intent is None or intent.get("workflow") not in WORKFLOWS:
         bad += 1
         intent = {"workflow": "unsupported", "period": "this_month"}
-    period = str(intent["period"]) if intent.get("period") in PERIODS else "this_month"
-    scope = [b for b in intent.get("branches") or [] if b in user.branch_ids]
-    if not scope and intent.get("city"):
-        scope = [b for b in user.branch_ids if getattr(context.facts.branches.get(b), "city", None) == intent["city"]]
-    scope = scope or list(user.branch_ids)
+    trace["model_form"] = intent
+    city_of = {b: str(getattr(known.branches.get(b), "city", None) or "") for b in user.branch_ids}
+    intent, changed = settle(intent, read(req.message, cities), earlier(req.history, cities), city_of)
+    if changed:
+        trace["words_over_model"] = changed
+    period = str(intent.get("period") or "this_month")
+    scope = [b for b in intent.get("branches") or [] if b in user.branch_ids] or list(user.branch_ids)
 
     flows = Workflows(run, user, known, lang, today)
     if intent["workflow"] != "unsupported":

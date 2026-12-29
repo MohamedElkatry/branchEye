@@ -2,6 +2,8 @@
 
 import json
 
+import pytest
+
 from clients.llm_client import LLMReply
 from contracts.tools import ToolCall
 from eval.model_bench import rca, run
@@ -110,7 +112,13 @@ def test_a_hybrid_run_with_the_wrong_workflow_is_an_intent_failure():
     assert not row["completed"] and c["primary"] == "intent" and c["model_caused"]
 
 
-def test_a_hybrid_run_with_the_wrong_period_is_an_intent_failure():
+@pytest.fixture
+def words_unread(monkeypatch):
+    """The model's form as it stands: the word reader (eval/model_bench/reader.py) would put these two right."""
+    monkeypatch.setattr("eval.model_bench.hybrid.settle", lambda form, *_: (form, {}))
+
+
+def test_a_hybrid_run_with_the_wrong_period_is_an_intent_failure(words_unread):
     row = _b_row("key_profit_eg", {"workflow": "profit_drivers", "city": "Riyadh", "period": "last_month"})
     c = rca.classify_b(row, CASES["key_profit_eg"])
     assert c["primary"] == "intent" and "wrong period or branches" in c["notes"]
@@ -121,7 +129,7 @@ def test_a_question_no_workflow_covers_is_a_design_gap_not_the_model():
     assert not rca._covered(["get_inventory_status", "get_staffing_plan"])
 
 
-def test_a_hybrid_kpi_answer_for_the_wrong_metric_is_an_intent_failure():
+def test_a_hybrid_kpi_answer_for_the_wrong_metric_is_an_intent_failure(words_unread):
     row = _b_row("single_sales_eg", {"workflow": "kpi", "branches": ["R1"], "period": "this_month",
                                      "metric": "operating_profit"})  # fmt: skip
     c = rca.classify_b(row, CASES["single_sales_eg"])

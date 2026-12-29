@@ -60,7 +60,7 @@ class Route:
 # ---------------------------------------------------------------- words, after normalize()
 METRICS = {
     "operating_margin_pct": r"margin|هامش",
-    "operating_profit": r"\bprofits?\b|(?<!هامش )(?:ال)?ربح",
+    "operating_profit": r"\bprofits?\b|(?<!هامش )(?:ال)?(?:ربح|ارباح)",
     "cost_of_sales_pct": r"cost of sales|cogs|food cost|تكلفه المبيعات",
     "waste_pct": r"\bwaste\b|هدر",
     "labour_pct": r"\blabou?r\b|عماله",
@@ -101,12 +101,12 @@ MONTHS = {
 }  # fmt: skip
 _MONTH_YEAR = re.compile(rf"(?<!\w)({'|'.join(sorted(MONTHS, key=len, reverse=True))}),?\s+(20\d\d)(?!\d)")
 _DAY_BEFORE_MONTH = re.compile(r"\d(?:st|nd|rd|th)?\s+(?:of\s+)?$")
-_LAST, _THIS = r"(?:اللي )?(?:فات|راح|الماضي|الفايت)", r"(?:ده|هذا|الحالي)"
+_LAST, _THIS = r"(?:اللي )?(?:فات|راح|الماضي|الفايت|السابق|المنصرم)", r"(?:ده|هذا|الحالي)"
 _RELATIVE = {
     "last_month": re.compile(rf"\blast month\b|الشهر {_LAST}"),
-    "this_month": re.compile(rf"\bthis month\b|الشهر {_THIS}|هذا الشهر"),
+    "this_month": re.compile(rf"\bthis month\b|الشهر {_THIS}|(?:هذا ال|هال)شهر"),
     "last_week": re.compile(rf"\blast week\b|الاسبوع {_LAST}"),
-    "this_week": re.compile(rf"\bthis week\b|الاسبوع {_THIS}|هذا الاسبوع"),
+    "this_week": re.compile(rf"\bthis week\b|الاسبوع {_THIS}|(?:هذا ال|هال)اسبوع"),
     "today": re.compile(r"\btoday\b|اليوم|النهارده"),
 }
 _TIME_WORD = re.compile(
@@ -126,6 +126,11 @@ def _periods(text: str) -> list[str]:
         month, year = MONTHS[m[1]], int(m[2])
         found.append(f"{year}-{month:02d}-01..{year}-{month:02d}-{calendar.monthrange(year, month)[1]:02d}")
     return found
+
+
+def periods_named(message: str) -> list[str]:
+    """Every period the message names, in the tools' format; "?" for one they cannot express."""
+    return _periods(normalize(message))
 
 
 # ---------------------------------------------------------------- branches
