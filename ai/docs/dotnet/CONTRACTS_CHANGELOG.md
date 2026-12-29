@@ -921,6 +921,13 @@ is added, removed or retyped**; what a value means in a corner case changes. .NE
   the window is left out (it was a negative quantity); `waste_risk` counts missing days as days of usual use.
 - **labour**: the hourly shape reads only the branch's complete days; `staff_needed` no longer asks for one person too
   many when the division is exact.
+- **patterns** and **peak-hours**, the network row: every branch with enough days of its own (28 and 14) counts at its
+  usual level of each weekday, so a day one branch did not send is not a weak day of the network, and a weekday most
+  branches close on is listed as the weak day it is (it was left out). A branch with fewer days is left out and named in
+  `run.warnings`. `top_products` of the network are master product ids, as in menu engineering; an occasion compares
+  each branch with itself by its own country's calendar. No share is negative or above 100 after refunds.
+- **peak-hours**: `avg_orders_per_hour` counts hours with at least 2% of the busiest hour's orders (one order at 3 am
+  opened an hour); the network has no previous period when a branch sent too few days in it; `staff_needed` as above.
 
 ## C-030 to C-034: assistant contracts, proposed (23 Dec 2026, branch `feat/assistant-agents`, not merged)
 

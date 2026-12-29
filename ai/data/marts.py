@@ -94,6 +94,24 @@ def safe_div(a: pd.Series, b: pd.Series) -> pd.Series:
     return a / b.where(b != 0)
 
 
+def network_weights(own: pd.DataFrame, min_days: int) -> pd.DataFrame:
+    """branch_id, business_date, weight: how much each branch's day counts in a sum over the network. A day one branch
+    did not send is unknown, never zero, so its other days of that weekday stand for it: (the network's days of the
+    weekday) / (the branch's own). A weekday a branch never trades adds nothing: its day off. A branch with fewer than
+    `min_days` days in `own` (Marts.own_days) is left out: too little to stand for the rest."""
+    d = own.loc[own.groupby("branch_id")["business_date"].transform("size") >= min_days, ["branch_id", "business_date"]]
+    dow = d["business_date"].dt.day_of_week.rename("dow")
+    days = d["business_date"].groupby(dow).nunique()
+    return d.assign(weight=dow.map(days) / d.groupby(["branch_id", dow])["business_date"].transform("size"))
+
+
+def weighted(rows: pd.DataFrame, weights: pd.DataFrame, columns: list[str]) -> pd.DataFrame:
+    """The rows of the branch-days in `weights`, with `columns` multiplied by their weight."""
+    out = rows.astype({"branch_id": str}).merge(weights, on=["branch_id", "business_date"])
+    out[columns] = out[columns].mul(out["weight"], axis=0)
+    return out
+
+
 def theoretical_usage(sales: pd.DataFrame, bom: pd.DataFrame) -> pd.DataFrame:
     """Item usage implied by sales: units sold x recipe qty. Columns: business_date, branch_id, item_id, usage_qty."""
     sold = sales.groupby(["business_date", "branch_id", "product_id"], as_index=False)["qty"].sum()
@@ -419,13 +437,12 @@ class Marts:
         d["net_sales_roll28_prev"] = g.transform(lambda x: x.shift(1).rolling(28, min_periods=20).mean())
         return d
 
-    def own_days(self, window: int) -> pd.DataFrame:
-        """branch_id (str), business_date, net_sales: each branch's complete trading days among the tenant's last
+    def own_days(self, window: int | None = None) -> pd.DataFrame:
+        """The branch_daily rows (branch_id as text) of each branch's complete trading days, among the tenant's last
         `window` complete dates. A day a branch did not send, or sent only in part, is not in it: unknown, never 0."""
         d = self.branch_daily
-        known = d["is_final"].astype(bool) & ~d["is_missing_day"].astype(bool)
-        d = d.loc[known, ["branch_id", "business_date", "net_sales"]].astype({"branch_id": str})
-        return d[d["business_date"].isin(sorted(d["business_date"].unique())[-window:])]
+        d = d[d["is_final"].astype(bool) & ~d["is_missing_day"].astype(bool)].astype({"branch_id": str})
+        return d if window is None else d[d["business_date"].isin(sorted(d["business_date"].unique())[-window:])]
 
     @cached_property
     def branch_hourly(self) -> pd.DataFrame:

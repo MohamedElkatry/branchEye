@@ -16,6 +16,10 @@ Every AI part tested as a user would, against numbers worked out from the raw ro
   complete days (`Marts.own_days`): a new branch or a POS gap read as a quarter of its true demand. Days missing since
   the count are unknown: same advice either way, or "count again". An empty shelf is a stockout whatever the lead time;
   grams a day are a demand; no negative quantity; exactly enough staff is enough.
+- **Patterns 0.2.0, peak hours 0.2.0 (C-072).** The network row weights each branch to the whole window
+  (`network_weights`): a day one branch did not send read as a weak day of the network, and a weekday most branches
+  close on was missing. One product per master id; occasions per branch and its own calendar (a branch that opened before
+  Eid read as an Eid effect); shares of what was sold; a stray order opens no trading hour.
 - **Metrics.** A percentage of zero net sales is unknown (it was infinite, which is not valid JSON); labour cost and
   labour % are unknown until .NET declares `labour_account_codes` (they were 0).
 
