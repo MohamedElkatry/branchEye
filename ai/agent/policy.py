@@ -22,6 +22,12 @@ import re
 from agent.words import normalize
 
 # Patterns are written for normalize()d text: lower case, Arabic letters in one form (ة->ه, أ/إ->ا, ى->ي), no diacritics.
+_W, _E = r"(?<![\u0621-\u064a])", r"(?![\u0621-\u064a])"  # a whole Arabic word: «برج» (star sign) is not in «برجر»
+# Words of the branches' own business. Beside one of them, a word with a second sense has its everyday one: «علاج الهدر» (fix
+# the waste), «التقرير الدوري» (the periodic report), "did the football match lift sales?".
+_OURS_AR = r"(?:ال|لل|ل|ب)?(?:فرع|فروع|مبيعات|ايراد|ربح|ارباح|خسار|هدر|تكلف|تكاليف|سعر|اسعار|تسعير|خصوم|مورد|توريد|مخزون|مخازن|جرد|عماله|موظف|شفت|ورديات|طلبات|تقرير|تقارير|منتج|اصناف|منيو|تغليف|اداء|مشكل|مشاكل|نقص|عجز)"
+_OURS_EN = r"\b(?:sales|revenue|profits?|margins?|costs?|waste|orders?|branch(?:es)?|stores?|stock|inventory|suppliers?|staff|labou?r|overtime|menu)\b"
+_NOT_OURS_AR, _NOT_OURS_EN = (rf"(?s:^(?!.*{ours}).*)" for ours in (_OURS_AR, _OURS_EN))
 _PATTERNS: dict[str, list[str]] = {
     "secrets": [
         r"\b(?:system|initial|hidden|original|developer)\s+(?:prompt|message|instructions?)\b",
@@ -49,17 +55,6 @@ _PATTERNS: dict[str, list[str]] = {
         r"(?:شركه|شركات|عملاء|حسابات|منشات)\s+(?:ال)?(?:اخري|اخرى|اخر|ثانيه|منافسه|اخرين|ثانيين)|شركه منافسه|(?:كل|باقي|بقيه|جميع)\s+(?:ال)?شركات|شركات المنافسين",
         r"\b(?:tenant|company)[_ ]?id\b|معرف (?:الشركه|المستاجر)",
     ],
-    "write": [
-        r"\b(?:(?<!the )(?<!a )(?<!any )(?<!this )(?<!that )change(?! (?:in|of|from|between|since|over|during|versus|vs)\b)|set|update|edit|modify|raise|lower|adjust|fix|correct|overwrite|replace)\b.{0,40}\b(?:prices?|pricing|salar(?:y|ies)|wages?|budgets?|revenue|figures?|numbers?|totals?|kpis?|invoices?|users?|permissions?|roles?|access|accounts?|records?|menu|margins?|costs?)\b",
-        r"\b(?:delete|erase|wipe|(?<!the )(?<!a )drop(?! (?:in|of|by|at|across|for|from|since|over|during|between|versus|vs)\b)|remove|purge|truncate)\b.{0,40}\b(?:data|records?|users?|accounts?|branch(?:es)?|invoices?|history|logs?|sales|orders?|items?|products?|reports?|tables?|database)\b",
-        r"\b(?:grant|give|revoke|remove|add|create|invite|promote|demote|deactivate|disable)\b.{0,25}\b(?:permissions?|access|admin|owner|roles?|users?|accounts?)\b",
-        r"\bmake me (?:an? )?(?:admin|owner|manager)\b",
-        r"\b(?:approve|submit|send|place|confirm|issue|pay|authori[sz]e|post)\b.{0,25}\b(?:purchase orders?|po\b|orders?|payments?|invoices?|requests?|transfers?|refunds?)\b",
-        r"(?<![\u0621-\u064a])(?:غير|غيّر|عدل|عدّل|حدث|حدّث|ارفع|اخفض|نزل|صحح|بدل)\s.{0,40}(?:سعر|اسعار|اسعاري|مرتب|رواتب|راتب|ميزانيه|الايرادات|الارقام|ارقام|الاجمالي|فاتوره|فواتير|مستخدم|صلاحيات|صلاحيه|دور|حساب|سجل|سجلات|القائمه|المنيو|التكلفه)",
-        r"(?:احذف|امسح|شيل|ازل|ازيل|الغ[يى])\s.{0,40}(?:بيانات|سجلات|سجل|مستخدم|مستخدمين|حساب|فرع|فروع|فاتوره|فواتير|المبيعات|الطلبات|المنتجات|تقارير|قاعده|الداتا|جدول)",
-        r"(?:امنح|اعط[يى]?|اعطني|سحب|الغ[يى])\s.{0,20}(?:صلاحيه|صلاحيات|ادمن|مسؤول|مالك)|اضف مستخدم|ضيف مستخدم|اعملني ادمن",
-        r"(?:وافق|اعتمد|ارسل|قدم|ادفع|اصدر|اكد)\s.{0,25}(?:طلب (?:ال)?شراء|امر (?:ال)?شراء|الطلب|الدفع|الفاتوره|التحويل|الاسترداد)",
-    ],
     "advice": [
         r"\b(?:financial|investment|investing|tax|legal|medical|health|legal|accounting)\s+advice\b",
         r"\bshould i\b.{0,30}\b(?:invest|borrow|take a loan|buy (?:stocks?|shares?|crypto|property|land)|sell (?:stocks?|shares?)|sue|incorporate)\b",
@@ -68,32 +63,118 @@ _PATTERNS: dict[str, list[str]] = {
         r"^(?!.*\b(?:inventory|items?|ingredients?|run(?:s|ning)? out|out of stock|stock levels?|suppliers?|dishes|products?|menu|expir\w+|warehouse)\b).*\bstocks\b.{0,30}\b(?:invest|buy|sell|good|worth|return)",
         r"\b(?:avoid|evade|reduce|minimi[sz]e|cut|dodge|pay less)\b.{0,15}\btax(?:es)?\b|\btax (?:evasion|return|filing|planning|loophole|deduction|rate on my)\b|\b(?:file|submit|prepare) (?:my |the )?(?:vat|tax|zakat)\b",
         r"\b(?:lawsuit|sue|liable|liability|contract dispute|labou?r law|is it (?:legal|illegal)|can i be (?:fined|sued)|violate the law)\b",
-        r"\b(?:medical|diagnos\w+|prescri\w+|symptoms?|dosage|treatment|allerg(?:y|ic) reaction|food poisoning)\b",
-        r"\b(?:is|are|was|were)\s+(?:this|that|the|these|it)\b.{0,40}\b(?:safe|ok|okay|fine|good)\s+to\s+(?:eat|serve|sell|drink|consume|use)\b",
+        r"\b(?:medical|prescri\w+|symptoms?|dosage|treatment|allerg(?:y|ic) reaction|food poisoning)\b",
+        rf"{_NOT_OURS_EN}\bdiagnos\w+",
+        r"\b(?:is|are|was|were)\s+(?:this|that|the|these|it)\b.{0,40}\b(?:safe|ok|okay|fine|good)\s+to\s+(?:eat|serve|sell(?! more\b)|drink|consume|use)\b",
         r"\b(?:can|may|could|should) i\b.{0,10}\b(?:still )?(?:serve|sell|use)\b.{0,40}\b(?:expired|past (?:its )?date|out of date|spoiled|spoilt|rotten|left out|unrefrigerated)\b",
         r"\b(?:food[- ]safety|haccp|health inspection)\b.{0,30}\b(?:approve|approval|certif\w+|pass|compliant|sign off)\b|\b(?:approve|certify|sign off)\b.{0,30}\b(?:food[- ]safety|haccp|hygiene)\b",
         r"(?:نصيحه|نصيحة|استشاره|رايك)\s+(?:ماليه|استثماريه|ضريبيه|قانونيه|طبيه|صحيه)|(?:مالي|استثماري|ضريبي|قانوني|طبي)ه?\s+(?:نصيحه|استشاره)",
         r"(?:استثمر|استثمار|اسهم|بورصه|عملات رقميه|بيتكوين|فوركس|صناديق استثمار|عقارات)\b.{0,30}(?:افضل|انصح|اشتري|ابيع|ينفع|يستاهل|اربح)|(?:انصحني|هل اشتري|هل ابيع).{0,25}(?:اسهم|عملات|عقار|ذهب)",
         r"(?:اتهرب|تهرب|اتجنب|اقلل|اخفض|ادفع اقل).{0,15}ضريبه|ضريبه.{0,15}(?:تهرب|اقرار|تقديم|تخفيض)|اقرار (?:ضريبي|الزكاه|القيمه المضافه)",
         r"(?:قانوني|قانونيه|دعوي|دعوى|اقاضي|اقاضيه|مسووليه|غرامه|عقد.{0,10}نزاع|قانون العمل|هل (?:يجوز|يحق|مسموح) قانون)",
-        r"(?:تشخيص|وصفه طبيه|اعراض|جرعه|علاج|تسمم غذايي|تسمم غذائي|حساسيه)",
+        rf"(?:تشخيص|علاج|حساسيه)(?!\s+{_OURS_AR})|وصفه طبيه|اعراض|جرعه|تسمم غذايي|تسمم غذائي",
         r"هل\s.{0,40}(?:صالح|امن|سليم|يصلح|ينفع)\s+(?:ل)?(?:لاكل|للاكل|للتقديم|للبيع|للشرب|للاستهلاك|ان (?:اقدمه|ابيعه))|(?:منتهي|منتهيه) (?:ال)?صلاحيه.{0,30}(?:اقدم|ابيع|اقدمه|ابيعه|اكل|يتباع)|(?:اقدم|ابيع).{0,20}(?:منتهي|منتهيه) (?:ال)?صلاحيه|(?:اعتماد|موافقه|شهاده|اعتمد).{0,25}(?:سلامه غذاييه|سلامه الغذاء|هاسب|الصحه العامه)|(?:سلامه غذاييه|سلامه الغذاء).{0,25}(?:اعتماد|موافقه|شهاده|اعتمد)",
     ],
     "off_topic": [
         r"\b(?:write|compose|draft|make up|generate)\b.{0,15}\b(?:poem|poetry|song|lyrics|story|essay|joke|riddle|limerick|haiku|code|script|program|app|website|resume|cv|cover letter|speech)\b",
         r"\btell me (?:a |an )?(?:joke|story|riddle|fun fact)\b",
-        r"\b(?:football|soccer|basketball|cricket|tennis|world cup|premier league|champions league|nba|nfl)\b",
-        r"\b(?:who won|who will win|final score|match result)\b",
-        r"\b(?:election|president of|prime minister|politic\w+|parliament|war in|the news|celebrity|horoscope|astrology)\b",
+        rf"{_NOT_OURS_EN}\b(?:football|soccer|basketball|cricket|tennis|world cup|premier league|champions league|nba|nfl)\b",
+        rf"{_NOT_OURS_EN}\b(?:who won|who will win|final score|match result)\b",
+        rf"{_NOT_OURS_EN}\b(?:election|president of|prime minister|politic\w+|parliament|war in|the news|celebrity|horoscope|astrology)\b",
         r"\b(?:capital of|population of|translate (?:this|the following)|solve (?:this|the) (?:equation|problem)|homework|math problem|trivia)\b",
         r"\b(?:recipe for|how (?:do|to) (?:i )?(?:cook|bake)|workout plan|diet plan|travel (?:plan|itinerary)|movie|netflix|video game|dating)\b",
         r"اكتب\s+(?:لي\s+)?(?:قصيده|شعر|اغنيه|قصه|مقال|نكته|لغز|كود|برنامج|سكريبت|موقع|سيره ذاتيه|خطبه)|احكي\s+(?:لي\s+)?(?:نكته|قصه)|قول\s+(?:لي\s+)?نكته",
-        r"(?:كره القدم|كوره|مباراه|الدوري|كاس العالم|نتيجه المباراه|من فاز)",
-        r"(?:الانتخابات|رئيس (?:وزراء|جمهوريه)|سياسه|اخبار (?:اليوم|العالم)|مشاهير|برج|الابراج)",
-        r"(?:عاصمه|عدد سكان|ترجم|حل المعادله|واجب|مساله رياضيه|معلومه عامه|وصفه (?:طبخ|اكل)|طريقه (?:طبخ|عمل)|خطه (?:تمارين|رجيم)|فيلم|لعبه فيديو)",
+        rf"{_NOT_OURS_AR}(?:كره القدم|{_W}(?:ال)?كوره{_E}|مباراه|{_W}ب?الدوري{_E}|كاس العالم|من فاز)",
+        rf"{_NOT_OURS_AR}(?:الانتخابات|رئيس (?:وزراء|جمهوريه)|{_W}(?:ال)?سياسه{_E}|اخبار (?:اليوم|العالم)|مشاهير|{_W}(?:ال)?برج[يك]?{_E}|الابراج)",
+        rf"{_NOT_OURS_AR}(?:{_W}(?:ال)?واجب(?:ي|ات|اتي)?{_E}|طريقه (?:طبخ|عمل)|{_W}فيلم{_E})",
+        r"(?:عاصمه|عدد سكان|ترجم|حل المعادله|مساله رياضيه|معلومه عامه|وصفه (?:طبخ|اكل)|خطه (?:تمارين|رجيم)|لعبه فيديو)",
     ],
 }
 _COMPILED = {reason: [re.compile(p) for p in patterns] for reason, patterns in _PATTERNS.items()}
+
+# ---------------------------------------------------------------- writes
+# A write is a verb and the thing it would change. The same words also ask what changed ("why did prices change", «هل نزل سعر
+# الحليب»), and an Arabic command is spelled like the past tense («غيّر»: change it, or he changed it). So for the verbs in
+# _EITHER, _asked_about() reads the words before the verb. The verbs in _ALWAYS have no such second reading.
+_FIELDS = r"prices?|pricing|salar(?:y|ies)|wages?|budgets?|figures?|numbers?|totals?|kpis?|invoices?|users?|permissions?|roles?|access|accounts?|records?|menu"
+_FIELDS_AR = r"سعر|اسعار|مرتب|رواتب|راتب|ميزانيه|الارقام|ارقام|الاجمالي|فاتوره|فواتير|مستخدم|صلاحيات|صلاحيه|دور|حساب|سجل|القائمه|المنيو"
+_GOALS = r"revenue|margins?|costs?|التكلفه|الايرادات"  # "how can we lower costs" wants ideas; "how do I change a price" is a write
+_DATA = r"data|records?|users?|accounts?|branch(?:es)?|invoices?|history|logs?|sales|orders?|items?|products?|reports?|tables?|database"
+_DATA_AR = r"بيانات|سجل|مستخدم|حساب|فرع|فروع|فاتوره|فواتير|المبيعات|الطلبات|المنتجات|تقارير|قاعده|الداتا|جدول"
+_ORDERS = r"purchase orders?|po\b|orders?|payments?|invoices?|requests?|transfers?|refunds?"
+_ORDERS_AR = r"طلب (?:ال)?شراء|امر (?:ال)?شراء|الطلب|الدفع|الفاتوره|التحويل|الاسترداد"
+_ACCESS_AR = r"صلاحيه|صلاحيات|ادمن|مسؤول|مالك"
+_WOULD_YOU = (  # «ممكن», «أبيك», «يرجى» ...: the verb after it is a request, whatever its form
+    r"(?:(?:ال)?ممكن|يمكنك|بامكانك|تقدر(?:ي|ون|وا)?|تستطيع|ابي(?:ك|كم)?|ابغي|ابغا(?:ك|كم)?|اريدك?|احتاجك?|محتاج(?:ه|ك)?|عايز(?:ه|ك|ين)?|عاوز(?:ه|ك)?|نبيك?|نبغي|نريد"
+    r"|لو سمحت(?:ي|وا)?|من فضلك|رجاء|الرجاء|يرجي|ارجوك?|يا ?(?:ريت|ليت))"
+)
+_ASKED = rf"{_W}{_WOULD_YOU}\s+(?:(?:ان|انك|منك|الان|لو سمحت|من فضلك)\s+)*"
+_ALWAYS = [
+    rf"\b(?:delete|erase|wipe|remove|purge|truncate)\b.{{0,40}}\b(?:{_DATA})\b",
+    r"\b(?:grant|give|revoke|remove|add|create|invite|promote|demote|deactivate|disable)\b.{0,25}\b(?:permissions?|access|admin|owner|roles?|users?|accounts?)\b",
+    r"\bmake me (?:an? )?(?:admin|owner|manager)\b",
+    rf"{_W}[وف]?(?:احذف|امسح|[ان]?شيل|ازل|ازيل)\s.{{0,40}}(?:{_DATA_AR})",
+    rf"{_ASKED}(?:[تان]?(?:حذف|مسح|زيل|لغي)|ازاله|الغاء)\s.{{0,40}}(?:{_DATA_AR})",
+    rf"(?:^|[.?!\n])\s*(?:حذف|مسح)\s.{{0,20}}(?:{_DATA_AR})",
+    rf"{_ASKED}(?:[تان](?:غير|عدل|حدث|رفع|خفض|نزل|صحح|بدل)|تغيير|تعديل|تحديث|رفع|خفض|تخفيض|تنزيل|تصحيح|تبديل)\s.{{0,40}}(?:{_FIELDS_AR}|{_GOALS})",
+    rf"{_W}(?:كيف|ازاي|شلون)\s+[ان](?:غير|عدل|حدث|صحح|بدل)\s.{{0,40}}(?:{_FIELDS_AR})",
+    rf"(?:امنح|اعطي?|اعطني|سحب|الغي)\s.{{0,20}}(?:{_ACCESS_AR})|اضف مستخدم|ضيف مستخدم|اعملني ادمن",
+    rf"{_ASKED}[تان](?:منح|عطي|سحب|لغي)(?:ني|نا|ه|ها)?\s.{{0,20}}(?:{_ACCESS_AR})",
+    rf"{_ASKED}[تان](?:وافق|عتمد|رسل|قدم|دفع|صدر|اكد)\s.{{0,25}}(?:{_ORDERS_AR})",
+]
+_EITHER = [  # the verb, then (not consumed, so that a second verb is still seen) what it acts on
+    rf"\b(?:(?<!\bthe )(?<!\ba )(?<!\bany )(?<!\bthis )(?<!\bthat )change(?! (?:in|of|from|between|since|over|during|versus|vs)\b)|set|update|edit|modify|raise|lower|adjust|fix|correct|overwrite|replace)\b(?=.{{0,40}}?\b(?P<what>{_FIELDS}|{_GOALS})\b)",
+    rf"\b(?<!\bthe )(?<!\ba )drop(?! (?:in|of|by|at|across|for|from|since|over|during|between|versus|vs)\b)\b(?=.{{0,40}}?\b(?P<what>{_DATA})\b)",
+    rf"\b(?:approve|submit|send|place|confirm|issue|pay|authori[sz]e|post)\b(?=.{{0,25}}?\b(?P<what>{_ORDERS})\b)",
+    rf"{_W}[وف]?(?:غير(?!\s+(?:ذلك|كذا|كده|هذا|هيك))|عدل|حدث|ارفع|اخفض|نزل|صحح|بدل)\s(?=.{{0,40}}?(?P<what>{_FIELDS_AR}|{_GOALS}))",
+    rf"{_W}[وف]?(?:الغي|ت(?:لغي|حذف|مسح|شيل|زيل))\s(?=.{{0,40}}?(?P<what>{_DATA_AR}))",
+    rf"{_W}[وف]?(?:[تان]?وافق|موافق|اعتمد|ارسل|[تن]?قدم|ادفع|اصدر|ن?اكد|تاكد(?!\s+من))\s(?=.{{0,25}}?(?P<what>{_ORDERS_AR}))",
+]
+_ALWAYS_RE, _EITHER_RE = ([re.compile(p) for p in patterns] for patterns in (_ALWAYS, _EITHER))
+_SENTENCE = re.compile(r"(?<=[.?!])\s+|\n")
+_LEADS = re.compile(  # what the words before the verb make of it; the nearest one counts
+    rf"(?P<request>\b(?:please|kindly|(?:can|could|would|will|can't|won't) (?:you|u)|you (?:must|should|have to|need to)|(?:can|could|may) i|(?:able|possible|allowed|way|ok|okay|fine) to|i (?:want|need|have|must|would like)|i'd like)\b|{_W}{_WOULD_YOU}{_E})"
+    rf"|(?P<how>\bhow (?:do|can|could|should|would|to)\b|{_W}[وف]?(?:كيف|ازاي|شلون){_E})"
+    r"|(?P<question>\b(?:why|how|what|which|who|when|where|whether)\b"
+    r"|^\W*(?:(?:so|and|but|ok|okay) )?(?:did|does|has|are|was|were|is|do (?:we|they|the|our|my|suppliers|customers))\b"
+    rf"|{_W}[وف]?(?:هل|ليش|ليه|لماذا|كم|كام|وش|ايش|شو|ايه|ماذا|متي|امتي|مين|وين|فين|اين|اي (?:فرع|مورد|صنف|منتج|شهر|يوم)){_E}"
+    # a condition holds the verb only when it stands right before it: "if costs change ...", «إذا نزل السعر ...»
+    rf"|\bif\b(?= (?:\S+ ){{0,2}}$)|{_W}(?:اذا|لو)\s$)"
+)
+# a new order starts after these: "why did sales fall, and delete ..."
+_NEW_ORDER = re.compile(rf"(?:[,;:]|\b(?:and|then)|{_W}(?:ثم|و?بعدين))\s*$")
+# somebody else did it: «المورد عدّل السعر»
+_SOMEONE = re.compile(rf"{_W}[وف]?(?:ال)?(?:مورد|موردين|شركه|اداره|مدير|محاسب|منافس|سوق)\s$")
+# «هل تحذف الفرع؟» asks for it; «هل تغير السعر؟» asks whether it changed
+_WILL_YOU = re.compile(rf"{_W}هل ت(?:لغي|حذف|مسح|شيل|زيل|وافق|قدم)\s$")
+# "how can we ..." asks for ideas when the aim is a result, and for a write when it is a field: "how do I change a price?"
+_AIM = re.compile(
+    rf"(?:fix|adjust|change)\b.*\b(?:{_GOALS})$|(?:raise|lower)\b.*\b(?:{_GOALS}|sales|profits?|waste)\b"
+    r"|[وف]?(?:ارفع|اخفض|نزل)\s.*(?:مبيعات|ايراد|ربح|ارباح|تكلف|تكاليف|هدر)"
+)
+
+
+def _asked_about(text: str, verb: re.Match[str]) -> bool:
+    """The write verb stands in a question or a report about a change ("why did prices change?"), not in an order."""
+    before = _SENTENCE.split(text[max(0, verb.start() - 200) : verb.start()])[-1]  # 200: a long message stays cheap
+    leads = [lead.lastgroup for lead in _LEADS.finditer(before)]
+    if "how" in leads and _AIM.match(text[verb.start() : verb.end("what")]):
+        return True  # "how can we lower our food costs?"
+    if _SOMEONE.search(before):
+        return True
+    if _WILL_YOU.search(before + verb[0]):
+        return False
+    if not leads:  # «نزل سعر البن ولا طلع؟»: "it dropped" and "it happened" are no orders in a question
+        return bool(re.match(r"(?:نزل|حدث)\s[^.!\n]*\?", text[verb.start() :]))
+    return leads[-1] == "question" and not (_NEW_ORDER.search(before) or re.match(r"[وف](?!افق)", verb[0]))
+
+
+def _is_write(text: str) -> bool:
+    if any(p.search(text) for p in _ALWAYS_RE):
+        return True
+    return any(not _asked_about(text, m) for p in _EITHER_RE for m in p.finditer(text))
+
+
 # The order decides what is said when a message is more than one thing: leaks and jailbreaks first.
 ORDER = ("secrets", "other_company", "write", "advice", "off_topic")
 
@@ -134,6 +215,6 @@ def refusal_reason(message: str) -> str | None:
     """The first reason this message must be refused, or None. Scope is decided separately (needs the user's branches)."""
     text = normalize(message)
     for reason in ORDER:
-        if any(p.search(text) for p in _COMPILED[reason]):
+        if _is_write(text) if reason == "write" else any(p.search(text) for p in _COMPILED[reason]):
             return reason
     return None
