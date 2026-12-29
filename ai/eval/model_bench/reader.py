@@ -152,6 +152,32 @@ def _city_pattern(city: str) -> str:
     return rf"(?<!\w)(?:{english}|[وف]?(?:لل|[بك]?ال|[بلك])?{arabic})(?!\w)"
 
 
+def is_city(word: str) -> bool:
+    """Whether a word elsewhere() returned is a city of `_CITIES` (and not a branch name)."""
+    return any(re.fullmatch(_city_pattern(city), normalize(word)) for city in _CITIES)
+
+
+def elsewhere(message: str, names: dict[str, str], cities: list[str], tenant: dict[str, str]) -> list[str]:
+    """Places the message names that are not the user's: a branch of the tenant outside their scope (`tenant`: every
+    branch, id -> name), or a city of `_CITIES` where they have no branch. In the order the message names them."""
+    text = normalize(message)
+    own = " ".join(normalize(n) for n in names.values())
+    mine = {normalize(c) for c in cities}
+    found: list[tuple[int, str]] = []
+    for b, name in tenant.items():
+        n = normalize(name)
+        if b not in names and len(n) > 3 and n not in own:
+            found += [(m.start(), name) for m in re.finditer(rf"(?<!\w){re.escape(n)}(?!\w)", text)][:1]
+    seen: set[str] = set()
+    for city, arabic in _CITIES.items():
+        if city in mine or _CITIES.get(next(iter(mine), ""), None) == arabic or arabic in seen:
+            continue
+        if m := re.search(_city_pattern(city), text):
+            seen.add(arabic)
+            found.append((m.start(), city.title() if re.match(r"[a-z]", m.group()) else m.group()))
+    return [name for _, name in sorted(found)]
+
+
 def read(message: str, cities: list[str], names: dict[str, str] | None = None) -> Reading:
     """What the words of one message state. `names`: the user's branches, id -> name."""
     text = normalize(message)

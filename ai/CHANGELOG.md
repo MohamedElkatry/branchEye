@@ -17,6 +17,10 @@ run lost in either set. No flag, contract, KPI definition or setting changed. Th
   condition from the question. Waste cost, labour cost and overtime can be ranked and compared. Up to three topics per
   question. Code writes the whole answer, and the model explanation is off (`--explain`). A condition is checked per
   branch. A missing value is said as missing, never as zero. An item or branch name cannot print as a figure or a link.
+- **User test 1, fault 1 (`eval/model_bench/reader.py:elsewhere`, `hybrid.py:not_theirs`):** a question about a place that
+  is not the user's (another branch of the tenant, or a city where they have no branch) gets that limitation and a list of
+  their own branches, with no figure and no tool call. Before, it was answered with their own or every branch's figures.
+  Another branch's name is not repeated. Tests: `tests/test_model_bench_elsewhere.py`. Still open: Arabic branch names.
 - **Security, network findings (`agent/tools/shaping.py`, `tool_gateway.py`, `context.py`, `loop.py`):** a tenant-wide
   insight is shown only when the user is proven to see every branch (H4). Until now it was shown to branch-limited users
   when .NET did not filter it. `tests/test_result_scope.py` expected the old behaviour. Its expectation is changed with a

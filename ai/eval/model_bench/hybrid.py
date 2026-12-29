@@ -37,7 +37,18 @@ from clients.dotnet_client import DotNetClient
 from contracts.tools import ChatRequest, ToolCall, UserContext
 from eval.agent_eval import arabic_ratio
 from eval.model_bench import fixtures
-from eval.model_bench.reader import AMOUNT, DETAILS, TOPIC_OF, Reading, complete, earlier, read, settle
+from eval.model_bench.reader import (
+    AMOUNT,
+    DETAILS,
+    TOPIC_OF,
+    Reading,
+    complete,
+    earlier,
+    elsewhere,
+    is_city,
+    read,
+    settle,
+)
 
 DEADLINE_S = 45.0  # agent/loop.py AgentConfig: the same turn budget as A
 TOOL_CAP_S = 30.0
@@ -1452,6 +1463,18 @@ def _explanation(
     return {"summary": own(prose.get("summary")), "reasons": reasons, "next_step": own(prose.get("next_step"))}
 
 
+def not_theirs(places: list[str], names: dict[str, str], lang: str) -> str:
+    """The answer to a question about a place that is not the user's. It names only their own branches, so it neither
+    confirms nor denies that another branch exists."""
+    cities = [p for p in places if is_city(p)]  # a branch name is not repeated: it is not the user's to see
+    own = ", ".join(f"{n} ({b})" for b, n in names.items())
+    if lang == "ar":
+        where = f"لا يوجد لك فرع في {'، '.join(cities)}." if cities else "لا يوجد من فروعك فرع بهذا الاسم."
+        return f"{where} أقدر أجاوب عن فروعك فقط: {own}."
+    where = f"You have no branch in {', '.join(cities)}." if cities else "None of your branches has that name."
+    return f"{where} I can answer about your branches only: {own}."
+
+
 def chat(llm: Any, req: ChatRequest, dotnet: Any) -> dict[str, Any]:
     """One turn of architecture B. Returns what the bench scores: answer, calls, rounds, trace, raw model text."""
     started = time.perf_counter()
@@ -1499,6 +1522,19 @@ def chat(llm: Any, req: ChatRequest, dotnet: Any) -> dict[str, Any]:
     before = earlier(req.history, cities)
     names = {b: f.name for b, f in known.branches.items() if f.name and b in user.branch_ids}
     said = complete(read(req.message, cities, names), before)
+    every = {b: f.name for b, f in facts.facts(user.tenant_id, list(fixtures.ALL)).branches.items() if f.name}
+    away = elsewhere(req.message, names, cities, every)
+    if away and not said.branches and not said.cities and not said.excepted:  # only a place that is not theirs
+        trace.update(outcome="not_in_scope", tool_calls=[], error_codes=[])
+        return {
+            "answer": not_theirs(away, names, lang),
+            "calls": [],
+            "rounds": [],
+            "trace": trace,
+            "raw": raw,
+            "bad_replies": bad,
+            "intent": intent,
+        }
     intent, changed = settle(intent, said, before, city_of)
     changed |= follow_ups(intent, said)
     if changed:
