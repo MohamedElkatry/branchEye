@@ -33,6 +33,8 @@ Every AI part tested as a user would, against numbers worked out from the raw ro
 - **Weekly summary 0.1.1, recommendations 0.1.1 (C-072).** The biggest loss is the top alert and the first card (a loss is
   a negative number and came last); every branch with a critical alert is counted; stock, staffing and labour cards are
   not buried by menu ideas.
+- **Supplier prices 0.1.1 (C-072).** A price of 0 is a price nobody filled in, not the cheapest one; a saving is 0 only
+  when every purchase could be compared.
 - **Metrics.** A percentage of zero net sales is unknown (it was infinite, which is not valid JSON); labour cost and
   labour % are unknown until .NET declares `labour_account_codes` (they were 0).
 

@@ -941,6 +941,9 @@ is added, removed or retyped**; what a value means in a corner case changes. .NE
 - **weekly-summaries**, **strategic-assessments**: `top_alert` is the one with the most money, lost or gained (a loss of
   9,000 came after 120 of extra cost); `attention_branches.count` counts every branch with a critical alert, `refs`
   still names five.
+- **supplier-prices**: `estimated_saving` is null when nothing to save is known and part of the purchases came from a
+  supplier without a fresh price (it was 0); a `unit_cost` of 0 or less is left out and counted in `run.warnings` (it was
+  "the cheapest supplier").
 - **recommendations**: `score` = size of the impact x confidence, so the biggest loss is first (it was negative and came
   last); at the same confidence stock, staffing and labour come before menu ideas.
 

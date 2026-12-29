@@ -1127,7 +1127,8 @@ class ItemPriceComparison(Contract):
     options: list[SupplierOption]
     history: list[PricePoint] = []  # every price change per supplier, oldest first, up to the snapshot's last day
     # the saving at the window's purchases if everything had been bought at the cheapest price: money, an estimate;
-    # null when there is no purchase data for the item (never a guess)
+    # null when there is no purchase data for the item, or when nothing is found and part of it came from a supplier
+    # without a fresh price (never a guess)
     estimated_saving: float | None = None
 
 
