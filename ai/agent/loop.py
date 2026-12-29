@@ -509,6 +509,7 @@ class Agent:
                 )
             },
             drafts=turn.drafts,
+            tenant_branches=turn.context.facts.tenant_branch_ids,
         )
 
     def refusal_for(self, turn: Turn) -> str | None:

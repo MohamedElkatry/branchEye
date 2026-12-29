@@ -17,6 +17,10 @@ run lost in either set. No flag, contract, KPI definition or setting changed. Th
   condition from the question. Waste cost, labour cost and overtime can be ranked and compared. Up to three topics per
   question. Code writes the whole answer, and the model explanation is off (`--explain`). A condition is checked per
   branch. A missing value is said as missing, never as zero. An item or branch name cannot print as a figure or a link.
+- **Security, network findings (`agent/tools/shaping.py`, `tool_gateway.py`, `context.py`, `loop.py`):** a tenant-wide
+  insight is shown only when the user is proven to see every branch (H4). Until now it was shown to branch-limited users
+  when .NET did not filter it. `tests/test_result_scope.py` expected the old behaviour. Its expectation is changed with a
+  dated note, and the case is kept. New: `tests/test_assistant_isolation.py` (28 tests).
 - **First day of the week (owner, 29 Dec):** Sunday (default), Saturday or Monday. `hybrid.WEEK_STARTS`, `span`, `covers`
   and `previous_period` take it, and the bench has `--week-start`. An unknown day is an error, never a silent pass. Tests:
   `tests/test_model_bench_week_start.py` (14 passed, 0 failed, 0 skipped, one of them a Hypothesis property over every

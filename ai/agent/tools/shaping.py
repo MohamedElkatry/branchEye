@@ -97,20 +97,25 @@ def _branch_summary(b: dict[str, Any]) -> dict[str, Any]:
 INSIGHT_FIELDS = ("kind", "title_key", "params", "scope", "period", "expected_impact")
 
 
-def _insights(args: dict[str, Any], data: Any, user: UserContext) -> Shaped:
+def _insights(
+    args: dict[str, Any], data: Any, user: UserContext, tenant_branches: frozenset[str] | None = None
+) -> Shaped:
     """Insights are the one channel for anomaly and product findings. A read holds every published run (oldest first,
-    like the mock) and every branch: keep the latest run, the user's branches and tenant-wide rows, and the asked
-    branch and kind."""
+    like the mock) and every branch: keep the latest run, the user's branches, and the asked branch and kind. A
+    tenant-wide row (no branch in its scope) sums every branch, so it is kept only when `tenant_branches` proves the
+    user sees them all (ENGINES_PRODUCTION_AUDIT H4); unknown is not proof."""
     items = data.get("items") if isinstance(data, dict) else data
     if not isinstance(items, list) or not all(isinstance(i, dict) for i in items):
         return Shaped(error=ErrorCode.BAD_RESULT)
     if items and all(isinstance(i.get("items"), list) for i in items):  # published runs: {"run_id", "items"}
         items = items[-1]["items"]
     allowed = frozenset(user.branch_ids)
-    _, foreign = scope_scan(items, allowed, user.tenant_id)
+    others, foreign = scope_scan(items, allowed, user.tenant_id)
     if foreign:
         return Shaped(error=ErrorCode.SCOPE_VIOLATION)
     wanted = str(args["branch_id"]) if args.get("branch_id") else None
+    # a row of a branch the user may not see disproves "sees every branch", whatever the facts say
+    sees_all = tenant_branches is not None and tenant_branches <= allowed and not others
     rows, dropped = [], 0
     for item in items:
         if not isinstance(item, dict):
@@ -120,6 +125,9 @@ def _insights(args: dict[str, Any], data: Any, user: UserContext) -> Shaped:
             dropped += 1
             continue
         branch = (item.get("scope") or {}).get("branch_id")
+        if branch is None and not sees_all:
+            dropped += 1
+            continue
         if wanted is not None and branch not in (None, wanted):
             continue
         if args.get("kind") and item.get("kind") != args["kind"]:
@@ -270,6 +278,7 @@ def shape(
     now: datetime | None = None,
     stale_after_hours: float = 48.0,
     max_bytes: int | None = None,
+    tenant_branches: frozenset[str] | None = None,
 ) -> Shaped:
     if tool == "get_forecast":
         out = _forecast(args, data, user)
@@ -281,7 +290,7 @@ def shape(
     if tool == "get_calendar_context":
         return _calendar(data, user, max_bytes)
     if tool == "get_insights":
-        out = _insights(args, data, user)
+        out = _insights(args, data, user, tenant_branches)
         ends = [
             str(r["period"]["end"])
             for r in (out.data or {}).get("insights", [])

@@ -38,6 +38,15 @@ with the user's token must return only that tenant's and that user's branches' r
 thing between a user and another company's data. The audit line is emitted by the AI side; .NET stores it (who, tool,
 branch, when, outcome, refusal reason). See `docs/dotnet/CONTRACTS_CHANGELOG.md` C-030..C-036.
 
+**Network findings (29 Dec 2026).** A tenant-wide insight (no branch in its scope) sums every branch, so the gateway shows it
+only when the user is proven to see every branch: the tenant's branch list in the latest snapshot is inside the user's
+branches, and the document has no row of a branch the user may not see. When that is not known, the row is hidden (rule H4
+in `docs/review/ENGINES_PRODUCTION_AUDIT.md`). Until this date a branch-limited user was shown such rows whenever .NET did
+not filter them out. Tests: `tests/test_assistant_isolation.py` (also hostile .NET, a model that obeys the message, history
+from another conversation, two users in one process, Arabic and English bypass attempts). Still on .NET (C-034): a summary
+field with no branch id, such as a network total or a rank among every branch inside another tool's result, cannot be told
+apart in code. .NET must recompute such fields from the user's branches.
+
 Eval records use synthetic data only. Not logged by default: the AI side has no switch that turns content logging on.
 
 ## 3. Testing before launch
