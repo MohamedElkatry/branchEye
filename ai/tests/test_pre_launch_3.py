@@ -121,7 +121,7 @@ def test_the_codes_are_a_closed_set() -> None:
     odd = RuntimeError("x")
     odd.code = "NOT_A_CODE"  # type: ignore[attr-defined]
     assert failures.code_of(odd, "ENGINE_FAILED") == "ENGINE_FAILED"
-    assert len(failures.FAILURE_CODES) == 14
+    assert len(failures.FAILURE_CODES) == 15  # 14 + RESULT_SUPERSEDED (C-055, 28 Dec 2026)
 
 
 # ---------------------------------------------------------------- one branch fails

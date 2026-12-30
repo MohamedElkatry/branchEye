@@ -97,9 +97,10 @@ class WeeklySummaryEngine(Engine):
 
     def _alert_lines(
         self, alerts: list[dict[str, Any]], docs: dict[str, dict[str, Any]], currency: str,
-        status: str = "no_alerts", missing: int = 0,
+        status: str = "not_evaluated", missing: int = 0,
     ) -> list[SummaryLine]:  # fmt: skip
-        """`status` is the alerts document's coverage of the scope: the all-clear line needs `no_alerts`."""
+        """`status` is the alerts document's coverage of the scope: the all-clear line needs `no_alerts` (or
+        `alerts_found`); with no status given nothing says the alerts were checked, so the lines say so."""
         if not alerts:
             if status in FULL:
                 return [SummaryLine(kind="no_alerts", text_key="summary.no_alerts", source_kind="alerts")]

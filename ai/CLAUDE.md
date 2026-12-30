@@ -9,7 +9,7 @@ This file covers `ai/` (Python AI service, the agent's scope). The rest of the r
 - `contracts/` Pydantic v2 contracts shared with .NET (`extra="forbid"`); `scripts/export_contracts.py` writes `docs/dotnet/`
 - `clients/` the only data path to .NET (`dotnet_client.py`), LLM adapters (local Qwen default, Anthropic optional)
 - `data/` snapshot (parquet + fingerprint), quality gate, marts
-- `engines/` 12 engines; real today: `metrics`, `forecast` (F0-F5), `anomaly` and `product_performance` (M3), plus `connect/insight_builder.py` (texts: `connect/i18n.py`). The other 7 are `PlannedEngine`
+- `engines/` 22 engines in `engines/registry.py`; 17 are real, 5 are `PlannedEngine` (`patterns`, `inventory`, `recipe_bom`, `labour`, `recommendations`: they return `skipped`). `connect/insight_builder.py` builds the insights (texts: `connect/i18n.py`)
 - `connect/` DAG orchestrator, SQLite signal store, insight builder
 - `agent/` one tool-calling agent (`loop.py`), Tool Gateway, tool catalog, prompts (ar/en). Approved target (ADR-0003, `docs/plans/ASSISTANT_AGENTS.md`): code router + code orchestrator + 3 bounded specialists, with a direct single-agent path
 - `mock_dotnet/` fake .NET backend: `demo-coffee-chain` (token `dev-service-token`), `demo-multi-pos` (`multi-pos-token`), Rossmann (`rossmann-token`, Kaggle files git-ignored)
@@ -20,7 +20,8 @@ This file covers `ai/` (Python AI service, the agent's scope). The rest of the r
 uv venv -p 3.12 .venv && source .venv/bin/activate
 uv sync --locked --extra dev --extra ml   # from uv.lock; ml is REQUIRED for the forecast (add --extra notebooks for Jupyter)
 ruff check . && ruff format --check . && mypy
-pytest                             # 772 tests, about 5 min on an M5 Pro without the git-ignored data (23 Dec 2026); BE_STRICT_SKIPS=1 as in CI
+pytest                             # about 2,070 tests, about 16 min on an M5 Pro without the git-ignored data; BE_STRICT_SKIPS=1 as in CI
+                                   # 28 Dec 2026, full run: 2053 passed, 2 failed, 16 skipped (the 2 were fixed afterwards and re-run alone: 19 passed)
 uvx pre-commit run --all-files     # from the repo root: ruff, gitleaks, hadolint
 docker build -t brancheye-ai . && docker run --rm brancheye-ai python -m scripts.container_smoke --in-container
 make contracts                     # after any change in contracts/; commit docs/dotnet

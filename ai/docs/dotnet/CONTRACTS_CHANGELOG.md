@@ -409,6 +409,7 @@ Examples:
 | `DEPENDENCY_MISSING` | a package an engine needs is missing or cannot load (a deployment error; `/internal/health` names it) |
 | `ENGINE_FAILED` | another unexpected error in an engine; that engine is `failed`, the others go on |
 | `PUBLISH_FAILED` | a result could not be delivered to you (your HTTP status, or "no answer") |
+| `RESULT_SUPERSEDED` | you answered 409 `older_result`: you already hold a newer result of that scope (C-055). Not a failure: nothing is retried and the engine stays `completed`; it is a run warning only |
 
 **.NET:** nothing to build. Show `reasons` and engine `warnings` only to operators or tenant admins, never in a chat
 answer. If you match on the old texts, match on the code: the list can only grow, and a code keeps its meaning.
@@ -772,7 +773,7 @@ result had no envelope at all, `period` was null on metrics and forecasts.
 | `period` | the DATA window the run analysed (the snapshot's); lines carry their own windows. Never null now |
 | `data_as_of` | the snapshot's last business day |
 | `contract_version` | the result's contract (metrics: its `metric_version`; insights: `insights.v1`) |
-| `result_version` | microseconds since the epoch of `created_at`: strictly increasing per scope |
+| `result_version` | microseconds since the epoch of `created_at`, forced strictly increasing within the AI process (`max(last + 1, now)`), so two results never tie and a clock step back never lowers it. **Across several AI containers it is only as good as their clocks: keep them on NTP** (a skew larger than the gap between two runs of one scope can order them wrongly) |
 | `input_result_ids`, `inputs[{engine, kind, run_id, input_snapshot_id, engine_version, data_as_of, period}]` | the results this one consumed |
 | `coverage {status, branches, inputs_missing[{kind, reason}]}` | `partial` when a declared input was not available (`not_run`, `skipped`, `failed`, `not_delivered`, `other_snapshot`, `other_period`) |
 
@@ -783,7 +784,8 @@ result had no envelope at all, `period` was null on metrics and forecasts.
 - **Monotonic publishing (.NET MUST).** Store a result for `(tenant_id, kind, target)` only if `(run.data_as_of,
   run.result_version)` is greater than or equal to the stored one; otherwise refuse it with `409` `{"error": "older_result"}`.
   An identical repeat (same Idempotency-Key, C-022) is answered, not stored twice. A slow retry or a second container can therefore
-  never overwrite a newer result. A result without these fields (an older AI) is accepted as before. The mock implements it.
+  never overwrite a newer result. We read `{"error": "older_result"}` (or `{"detail": {"error": "older_result"}}`) as `RESULT_SUPERSEDED` (C-029),
+  not as a failed publish; any other 409 (an Idempotency-Key reused for another payload) stays `PUBLISH_FAILED`. Your body is never echoed. A result without these fields (an older AI) is accepted as before. The mock implements it.
 - **Isolation.** `tenant_id` is in every envelope and `.NET` already scopes by it (C-022 scope: tenant, kind, key); two tenants
   with the same branch ids never share a document, a key or an order.
 

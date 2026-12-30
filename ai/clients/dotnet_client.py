@@ -12,6 +12,8 @@ from typing import Any
 import hashlib
 import json
 from collections.abc import Mapping
+import re
+
 import httpx
 import pandas as pd
 
@@ -28,13 +30,36 @@ def result_key(kind: str, payload: Mapping[str, Any]) -> str:
     return hashlib.sha256(f"{kind}\n{body}".encode()).hexdigest()[:32]
 
 
+def _error_code(r: httpx.Response) -> str | None:
+    """The token in {"error": ...} or {"detail": {"error": ...}}, only if it looks like one (a-z and _, at most 40)."""
+    try:
+        body = r.json()
+    except ValueError:
+        return None
+    if not isinstance(body, dict):
+        return None
+    detail = body.get("detail")  # a string or null detail beside a top-level token must not hide it
+    code = detail.get("error") if isinstance(detail, dict) and "error" in detail else body.get("error")
+    return code if isinstance(code, str) and re.fullmatch(r"[a-z_]{1,40}", code) else None
+
+
 class DotNetError(RuntimeError):
     """A call to .NET that failed: an HTTP error, no answer (network failure, timeout) or a body that is not JSON.
     The message may quote .NET's answer (fine for logs and the run endpoint, which .NET itself reads); the assistant
     uses only `status` and `kind` (agent/errors.py), never the text."""
 
-    def __init__(self, message: str, status: int | None = None, sent: bool = True, kind: str = "http") -> None:
+    def __init__(
+        self,
+        message: str,
+        status: int | None = None,
+        sent: bool = True,
+        kind: str = "http",
+        error_code: str | None = None,
+    ) -> None:
         super().__init__(message)
+        self.error_code = (
+            error_code  # .NET's own short token (`detail.error` or `error`, e.g. older_result); never free text
+        )
         self.status = status  # the HTTP status; None when no answer came back
         self.sent = sent  # False when the request never left (connection refused, connect or pool timeout)
         self.kind = kind  # http (an error status) | timeout | transport | bad_response
@@ -114,7 +139,9 @@ class DotNetClient:
                 f"{method} {path}: network failure ({type(exc).__name__}: {exc})", kind="transport"
             ) from exc
         if r.status_code >= 400:
-            raise DotNetError(f"{method} {path} -> {r.status_code}: {r.text[:300]}", status=r.status_code)
+            raise DotNetError(
+                f"{method} {path} -> {r.status_code}: {r.text[:300]}", status=r.status_code, error_code=_error_code(r)
+            )
         try:
             return r.json()
         except ValueError as exc:
