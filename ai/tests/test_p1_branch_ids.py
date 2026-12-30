@@ -133,3 +133,13 @@ def test_a_result_row_with_an_odd_branch_id_is_out_of_scope(odd):
     gw = ToolGateway(HostileDotNet({"branches": [{"branch_id": odd, "net_sales": 900.0}]}), _user(["2"]))
     res = gw.execute(ToolCall(id="1", name="get_kpis", arguments={"period": "this_month"}))
     assert not res.ok and "900" not in repr(res.data)
+
+
+def test_an_insight_with_an_int_branch_id_answers_the_asked_branch() -> None:
+    """Graphify review of PR #5 (30 Dec 2026): .NET may send ints (C-075); the asked branch is text."""
+    from agent.tools.shaping import _insights
+    from tests.test_agent import user
+
+    d = [{"items": [{"insight_id": "i", "kind": "anomaly", "scope": {"branch_id": 3}}]}]
+    s = _insights({"branch_id": "3"}, d, user(branch_ids=["3"]))
+    assert s.status == "ok" and len(s.data["insights"]) == 1

@@ -169,6 +169,7 @@ def _insights(
             dropped += 1
             continue
         branch = (item.get("scope") or {}).get("branch_id")
+        branch = None if branch is None else branch_id(branch)  # .NET may send ints (C-075); scope_scan passed it
         if branch is None and not sees_all:
             dropped += 1
             continue
