@@ -201,6 +201,7 @@ class Orchestrator:
                             *report.warnings[name],
                             f"{engine.result_kind} result not stored: {error}",
                         ]
+                        ctx.unpublished.add(name)  # .NET holds a newer one: later engines must not build on this
                         error = None
                     elif error is not None:  # computed but not delivered: recorded, and the other engines go on
                         log.error("engine %s: result %s not published: %s", name, engine.result_kind, error)
