@@ -36,8 +36,10 @@ def _error_code(r: httpx.Response) -> str | None:
         body = r.json()
     except ValueError:
         return None
-    body = body.get("detail", body) if isinstance(body, dict) else None
-    code = body.get("error") if isinstance(body, dict) else None
+    if not isinstance(body, dict):
+        return None
+    detail = body.get("detail")  # a string or null detail beside a top-level token must not hide it
+    code = detail.get("error") if isinstance(detail, dict) and "error" in detail else body.get("error")
     return code if isinstance(code, str) and re.fullmatch(r"[a-z_]{1,40}", code) else None
 
 
