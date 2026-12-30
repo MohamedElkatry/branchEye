@@ -1369,6 +1369,10 @@ class Workflows:
                 self.section.lead.append(self.say("no_total", metric=name, period=now, branches=missing))
             else:
                 value = self.r.value({"t": ref}, "t", pct=metric not in ADDITIVE)  # the currency is the data's own
+                if self.said.bar:  # "did total sales exceed 1m?"
+                    side, size = self.said.bar
+                    v = float(self.run.ledger.entries[ref].value)
+                    self.section.lead.append(self.t["bar_yes" if (v > size if side == ">" else v < size) else "bar_no"])
                 self.section.lead.append(
                     self.say("summed", metric=name, whose=self.whose(scope), period=now, value=value)
                 )
@@ -1478,7 +1482,8 @@ class Workflows:
         if asked:
             names = [str(r.get("name") or "") for _, r in rows]
             picked = items_named(self.said.items, names)
-            rows = [rows[i] for i in picked] if picked else [ir for ir in rows if ir[1].get("status") not in SAFE]
+            risky = [ir for ir in rows if ir[1].get("status") not in SAFE]
+            rows = [rows[i] for i in picked] if picked else risky or rows  # none at risk: the list says so
         if res is not None and not rows and not asked:
             # nothing at risk, no stock data at all, or the item asked about is not at risk: the whole list tells
             (res,) = self.run.batch([self.call("get_inventory_status", {}, scope)])
@@ -1928,6 +1933,7 @@ def _chat(llm: Any, req: ChatRequest, dotnet: Any) -> dict[str, Any]:
     before = earlier(req.history, areas, {b: n for b, n in names.items() if n}, today=now)
     whole = all(f.name and f.city for f in mine.values())
     said = read(req.message, areas, names, now, whole)
+    own_measures = bool(said.measures or said.topics)  # its own, before the earlier question fills them in
     own_place = bool(said.branches or said.cities or said.excepted)  # what this message names, before complete()
     said = complete(said, before)
     every = {b: f.name for b, f in facts.facts(user.tenant_id, list(fixtures.ALL)).branches.items() if f.name}
@@ -1957,7 +1963,7 @@ def _chat(llm: Any, req: ChatRequest, dotnet: Any) -> dict[str, Any]:
     split = said.split and not {"waste", "labour", "supplier_prices", "inventory"} & set(said.topics)
     if split and todo[0]["workflow"] in ("kpi", "compare_branches", "biggest_change_detail", "unsupported"):
         limit = "split"
-    elif said.about and not said.measures and not said.topics:
+    elif said.about and not own_measures:
         limit = "about"  # "who are you?", «وش تقدر تسوي؟»: from the list of what it can do
     elif intent["workflow"] == "unsupported" and not said.measures:
         limit = "unsupported"

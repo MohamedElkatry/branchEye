@@ -63,9 +63,12 @@ _TOPICS = {
     "supplier_prices": r"\bsuppliers?\b|\bvendors?\b|مورد",
     "inventory": r"\bstock\b|\binventory\b|\brun(?:s|ning)? out\b|\bstock-?outs?\b|مخزون|نواقص"
     r"|(?<!\w)[وف]?(?:[بح]?[يت]خلص|خلصت|نفد|نفدت|[يت]نفد|نفاد)(?!\w)"  # «بيخلص», «ينفد»; «خلص» alone is "done"
-    r"|(?<!\w)كم (?:باقي )?عندنا (?:من )?(?:ال)?(?:" + "|".join(ARABIC) + r")(?!\w)",  # «كم عندنا حليب»
+    r"|(?<!\w)كم (?:باقي )?عندنا (?:(?:من )?(?:ال)?(?:" + "|".join(ARABIC) + r")(?!\w)|من (?!(?:ال)?(?:فروع|فرع|موظف)))"
+    r"|\bhow (?:much|many) (?!(?:branch|store|location|outlet|restaurant|shop|staff|employee|people|order|customer)\w*)"
+    r"\w+(?: \w+)? (?:do|does) (?:we|i|they) have\b",  # «كم عندنا حليب», "how much milk do we have"
 }
 _FORM_UNIT = {"today": "day", "this_week": "week", "last_week": "week", "this_month": "month", "last_month": "month"}
+_BAR_KPIS = {"net_sales", "operating_profit", "cost_of_sales_pct", "waste_pct", "labour_pct", "orders", "aov"}
 _FIGURES = ("kpi", "compare_branches", "biggest_change_detail", "profit_drivers")
 DETAILS = ["waste", "labour", "supplier_prices"]  # what can be shown for the branch whose measure moved most
 _CITIES = {  # the English name a branch record carries -> the Arabic one a question uses, without its article
@@ -123,9 +126,11 @@ _CLAUSE_END = re.compile(r"[,.](?!\d)|[;؛?:\n]")
 _FILLER = r"(?:\s+(?:in|the|my|our|all|branch(?:es)?|في|فرع|فروع|فرعي|فروعي|مدينه|حق))*\s+"
 _CHANGE = "|".join(_CHANGES.values())
 _BAR = re.compile(  # a bar a figure is held against: "more than 240k", «فوق 33٪»; the number is needed
-    r"(?:(?P<up>\b(?:more than|over|above|greater than|higher than|exceed(?:s|ed|ing)?|at least)\b|اكثر من|اعلي من|فوق|[يت]?تجاوز)"
-    r"|(?P<down>\b(?:less than|under|below|lower than|fewer than|at most)\b|اقل من|تحت|دون))"
+    r"(?:(?P<up>\b(?:more than|over|above|greater than|higher than|exceed(?:s|ed|ing)?|at least)\b|(?<!\w)(?:اكثر من|اعلي من|فوق|[يت]?تجاوز)(?!\w))"
+    r"|(?P<down>\b(?:less than|under|below|lower than|fewer than|at most)\b|(?<!\w)(?:اقل من|تحت|دون)(?!\w)))"
     r"\s*(?:sar\s*|ريال\s*)?(?P<num>\d[\d,]*(?:\.\d+)?)\s*(?P<unit>k\b|m\b|الف|الاف|مليون)?"
+    r"(?!\s*(?:days?|weeks?|months?|years?|hours?|branch\w*|stores?|items?|orders?|times?|ايام|يوم|اسابيع|اسبوع|شهور"
+    r"|اشهر|ساعات|ساعه|فروع|فرع|طلبات|مرات)\b)"  # "over 7 days" is a span, not a bar
 )
 
 
@@ -144,11 +149,13 @@ _ABOUT = re.compile(  # about the assistant itself: who it is, what it can do
     r"|(?<!\w)(?:مين|من) (?:انت|انتي|حضرتك)(?!\w)|(?<!\w)(?:وش|ايش|ايه|شو|ماذا) (?:تقدر|تقدري|يمكنك|بتعمل|تسوي)"
     r"|(?<!\w)(?:وش|ايش|ايه) (?:الاشياء|الحاجات)? ?(?:اللي|الي) (?:تقدر|تعرف)"
 )
+_DAYS = r"(?:yesterday|today|monday|tuesday|wednesday|thursday|friday|saturday|sunday|امس|اليوم|النهارده)"
+_CHOICE = re.compile(rf"(?<!\w){_DAYS}(?!\w)[^.?!؟]*(?:\bor\b|(?<!\w)(?:ولا|او)(?!\w))[^.?!؟]*(?<!\w){_DAYS}(?!\w)")
 _EVERY = re.compile(
     r"\b(?:all (?:(?:of )?(?:my|our|the) )?branch(?:es)?|every branch)\b|(?<!\w)(?:كل|جميع) (?:ال)?فروع"
 )
 _CAUSE = re.compile(
-    r"\b(?:why|reasons?|caus\w*|driv\w*|behind|explain\w*|problems?|issues?|wrong|hurt\w*)\b|مشاكل|مشكله|(?<!\w)(?:ليش|ليه|لماذا|لمَ)(?!\w)|سبب|اسباب"
+    r"\b(?:why|reasons?|caus\w*|driv\w*|behind|explain\w*|problems?|issues?|wrong|hurt\w*|happen\w*|going on)\b|مشاكل|مشكله|(?<!\w)(?:صار|حصل|جري)(?!\w)|(?<!\w)(?:ليش|ليه|لماذا|لمَ)(?!\w)|سبب|اسباب"
 )
 _TOTAL = re.compile(  # a total over branches: "total sales", «إجمالي المبيعات», «كل الفروع مع بعض»
     r"\b(?:total|overall|altogether|combined|sum)\b|اجمالي|مجموع|مجمل|(?<!\w)(?:مع|علي) بعض(?!\w)"
@@ -166,8 +173,7 @@ _HERE = re.compile(
 _SPLIT = re.compile(
     r"\b(?:peak|busiest|busy|rush) (?:hours?|times?|days?)\b|\b(?:by|per|each|every) (?:hour|day|weekday|item|customer|cashier|employee)\b|\b(?:hourly|daily)\b"
     r"|\bproducts?\b|\bitems\b|\bmenu\b|\bbest-? ?sell\w*|\bcategor(?:y|ies)\b|\bchannels?\b|\bdelivery\b|\btake-?away\b|\bdine-?in\b|\bcustomers?\b|\bguests?\b"
-    r"|\bwhich (?:days?|hours?|weekdays?)\b(?![^.?!]*\b(?:yesterday|today|monday|tuesday|wednesday|thursday|friday|"
-    r"saturday|sunday)\b)[^.?!]{0,25}\b(?:best|busiest|worst|highest|lowest|most|least)\b"  # "which day was best"
+    r"|\bwhich (?:days?|hours?|weekdays?|time of day)\b[^.?!]{0,25}\b(?:best|better|busiest|worst|highest|lowest|most|least)\b"
     r"|(?<!\w)[وف]?(?:اي|انهي|ايش) (?:ال)?(?:يوم|ايام|ساعه|ساعات)(?!\w)[^.؟?!]{0,20}(?:افضل|احسن|اعلي|اكثر|اسوا|اقل|ذروه)"
     r"|ذروه|زحمه|(?:حسب|كل|لكل|بال) ?(?:ال)?(?:ساعه|يوم)(?!\w)|(?<!\w)يوميا(?!\w)|منتج|(?:ال)?(?:صنف|اصناف)(?!\w)|منيو|توصيل|(?<!\w)(?:ال)?(?:قناه|قنوات)(?!\w)|عملاء|زبا[يئ]ن"
 )
@@ -423,7 +429,7 @@ def read(
         excepted=bool(re.search(_EXCEPT, text)),
         group=bool(_GROUP.search(text)),
         condition=bool(first),
-        bar=None if first else _bar(text),
+        bar=None if first or turns or _CAUSE.search(text) or re.search(_CHANGE, text) else _bar(text),
         about=bool(_ABOUT.search(text)),
         otherwise=other < len(text),
         test=test,
@@ -435,7 +441,7 @@ def read(
         move=turns[0] if len(turns) == 1 else None,
         most_moved=bool(_MOST_MOVED.search(text)),
         here=bool(_HERE.search(text)),
-        split=bool(_SPLIT.search(text)),
+        split=bool(_SPLIT.search(text)) and not _CHOICE.search(text),
         total=bool(_TOTAL.search(text)),
         share=bool(_SHARE.search(rest)),
         cause=bool(_CAUSE.search(text)),
@@ -544,13 +550,12 @@ def settle(
             form["condition"] = {**form["condition"], "test": said.test, "op": said.op}
     elif len(measures) == 1:
         put("metric", measures[0])
-    if said.bar and len(measures) == 1 and form.get("workflow") in ("conditional", "food_cost", "labour", "waste",
-                                                                    "profit_drivers"):  # fmt: skip
+    if said.bar and len(measures) == 1 and measures[0] in _BAR_KPIS and not (said.cause or said.changed or said.move) and form.get("workflow") in ("conditional", "food_cost", "labour", "waste", "profit_drivers"):  # fmt: skip
         put("workflow", "kpi")  # "which branches have food cost over 33%?": the levels against the bar
         put("metric", measures[0])
     if form.get("workflow") == "unsupported" and set(said.topics) == {"inventory"}:
         put("workflow", "inventory")  # «في شي بيخلص؟»: the model gave up on words it has no example of
-    if form.get("workflow") == "profit_drivers" and said.leans and not (said.changed or said.move or said.cause):
+    if form.get("workflow") == "profit_drivers" and not (said.changed or said.move or said.cause):
         put("workflow", "kpi")  # "and profit?" after the levels: the levels, not only the branches whose profit fell
     if form.get("workflow") == "compare_branches" and said.most_moved:
         put("workflow", "biggest_change_detail")
