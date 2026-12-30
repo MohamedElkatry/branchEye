@@ -118,7 +118,13 @@ _REST = re.compile(r"\b(?:others?|rest)\b|باقي|بقيه|الثاني(?:ه|ي
 _CLAUSE_END = re.compile(r"[,.](?!\d)|[;؛?:\n]")
 _FILLER = r"(?:\s+(?:in|the|my|our|all|branch(?:es)?|في|فرع|فروع|فرعي|فروعي|مدينه|حق))*\s+"
 _CHANGE = "|".join(_CHANGES.values())
-_TOTAL = re.compile(r"\b(?:total|overall|altogether|combined|sum)\b|اجمالي|مجموع|مجمل")
+_TOTAL = re.compile(  # a total over branches: "total sales", «إجمالي المبيعات», «كل الفروع مع بعض»
+    r"\b(?:total|overall|altogether|combined|sum)\b|اجمالي|مجموع|مجمل|(?<!\w)(?:مع|علي) بعض(?!\w)"
+)
+_SHARE = re.compile(  # each branch's part of the total; read where no measure took the words ("waste share")
+    r"\bshares?\b|\bportion\b|\bper ?cent(?:age)? of (?:the )?total\b"
+    r"|(?<!\w)[وف]?(?:ما )?(?:نسبه|حصه) (?:كل |ال)?(?:فرع|فروع)|(?<!\w)[وف]?(?:ال)?حصه(?!\w)"
+)
 # "this branch": the one on the user's screen
 _HERE = re.compile(
     r"\b(?:this|my|the|our) (?:branch|store|outlet|restaurant|shop|location)\b(?! (?:with|that)\b)|\bhere\b|(?<!\w)(?:هنا|هني)(?!\w)"
@@ -145,7 +151,7 @@ _OTHERWISE = re.compile(
 )
 _CONNECTIVE = re.compile(
     r"\W*(?:(?:and|so|then|also|ok|okay|what about|how about|same)\b"
-    r"|(?:طيب|طب|تمام|اوكي|ماذا عن|وش عن|ايش عن|كمان|نفس)(?!\w)|و(?:ال|في|ب|ل|عن|ماذا|كم|كيف|هل|قارن|فرع|فروع|جده|مكه))"
+    r"|(?:طيب|طب|تمام|اوكي|ماذا عن|وش عن|ايش عن|كمان|نفس)(?!\w)|و(?:ال|في|ب|ل|عن|ماذا|ما(?!\w)|وش|ايش|كم|كيف|هل|قارن|فرع|فروع|جده|مكه))"  # «وما نسبة…»: "and what…"
 )
 
 
@@ -242,6 +248,7 @@ class Reading:
     here: bool = False  # "this branch"
     split: bool = False  # by product, hour, day, channel or customer
     total: bool = False  # over all of the branches
+    share: bool = False  # each branch's part of that total: «نسبة كل فرع منها»
     left_out: list[str] = field(default_factory=list)  # "all branches except Jeddah"
     excepted: bool = False  # it leaves something out, maybe a branch by its name
     percent: bool = False  # a percent sign that no measure above took: "labour over 25%"
@@ -384,6 +391,7 @@ def read(
         here=bool(_HERE.search(text)),
         split=bool(_SPLIT.search(text)),
         total=bool(_TOTAL.search(text)),
+        share=bool(_SHARE.search(rest)),
         leans=bool(_CONNECTIVE.match(text)) or len(text.split()) <= 4,
         versus=bool(when.against),  # "compare it with last month": the period before beside this one
     )
@@ -428,6 +436,7 @@ def complete(said: Reading, before: Reading) -> Reading:
         said.period = before.period
     said.end, said.move = said.end or before.end, said.move or before.move
     said.versus = said.versus or before.versus
+    said.total = said.total or (before.total and not said.share)  # "and last month?" after a total is a total again
     if not (said.branches or said.cities or said.left_out or said.excepted):  # it names no place: the one before holds
         said.branches, said.cities, said.left_out, said.group = (
             before.branches,

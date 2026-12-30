@@ -641,8 +641,10 @@ def test_no_change_has_no_sign():
         ("كم إجمالي المبيعات لكل الفروع هذا الشهر؟", "ar"),
     ],
 )
-def test_a_total_nobody_sent_is_said_to_be_missing(message, lang):
+def test_a_total_over_the_users_branches_is_summed_by_code(message, lang):
+    """Owner's choice, 30 Dec 2026 ("the code sums"), replacing Q13's "the data has no total": the sum of each branch's
+    own figure, over the user's branches; one branch asked about is its own figure, with no total line."""
     answer, _ = ask(message, {"workflow": "kpi", "metric": "net_sales"}, lang)
-    assert ("no total" in answer) if lang == "en" else ("رقم إجمالي" in answer), answer
+    assert round(sum(sales(b, "this_month") for b in w.NAMES)) in w.numbers(answer), answer
     one, _ = ask(message, OLAYA, lang)
-    assert ("no total" not in one) and ("رقم إجمالي" not in one), one
+    assert not re.search(r"Total|إجمالي", one) and w.numbers(one) == [sales("R1", "this_month")], one

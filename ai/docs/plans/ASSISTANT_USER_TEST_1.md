@@ -65,6 +65,23 @@ answers from a synthetic chain served through the bench's fake .NET. The engines
 A fault that needs a contract change (for example the per-tenant first day of the week, which .NET fills) is written down and
 taken to the owner, not built.
 
+## Fault family 5: totals and shares (30 Dec 2026)
+
+The owner's choice (relayed to this session on 30 Dec; not seen in his own words here): **the code sums**.
+- A total is the sum of one additive amount (sales, profit, waste cost, labour cost, orders) over the rows of the user's
+  **allowed** branches in the result, made by code in `eval/model_bench/totals.py` and written to the turn's evidence ledger
+  as its own entry, with its parts named. No total is ever read from a tenant-wide field (`total_net_sales` and the like).
+- A ratio or a share is made from those sums (margin = sum of profit / sum of sales; a branch's share = its sales / the
+  sum), never averaged. A ratio whose amounts the result does not carry (food cost, waste and labour %) is not totalled:
+  the answer says so and lists the branches.
+- One branch in scope without the figure: no total, and the answer names that branch as unavailable (never zero, never a
+  sum of the rest shown as the total).
+- A user who sees some branches gets "your N branches", never a network total, also when they ask for "all branches".
+- Code refuses a sum whose parts differ in field, unit, currency or period, repeat a branch, or include a branch outside
+  the user's (defence beside the gateway's own scope check).
+- Tests first: one branch, several allowed, all branches, a scoped user asking for all, one branch missing, margin from
+  sums, food cost % refused, shares, a hostile .NET row outside the scope, AR/EN injection asking for every branch.
+
 ## Review
 
 - U1 again on the final code, all seeds. Then U2 once.

@@ -22,6 +22,7 @@ from __future__ import annotations
 import json
 import re
 import time
+from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import date
@@ -51,6 +52,7 @@ from eval.model_bench.dates import (
     equal_days,
     year_before,
 )
+from eval.model_bench.totals import ADDITIVE, RATIOS, NotSummable, ratio, total
 from eval.model_bench.reader import (
     AMOUNT,
     COUNTRIES,
@@ -343,6 +345,15 @@ T: dict[str, dict[str, Any]] = {
         # one figure, and one figure against the period before
         "one": "{metric} at {branch} {period}: {value}.",
         "each": "{metric} {period}, by branch:",
+        "summed": "Total {metric} for {whose} {period}: {value}.",
+        "of_all": "all branches",
+        "of_yours": "your branches ({branches})",
+        "of_these": "{branches}",
+        "share": "{branch}: {value}, {share} of the total",
+        "no_total": "No total {metric} {period}: no figure for {branches}.",
+        "no_sum": "the figures do not add up to one total",
+        "no_total_ratio": "A total {metric} cannot be totalled from these figures (it is not the average of the "
+        "branches). By branch:",
         "vs": "vs",
         "no_before": "{now} (no earlier figure to compare)",
         "no_now": "{change} (the current figure is missing)",
@@ -486,6 +497,14 @@ T: dict[str, dict[str, Any]] = {
         "nothing": "ما وصلت أرقام عن: {topics}.",
         "one": "{metric} في {branch} {period}: {value}.",
         "each": "{metric} {period} حسب الفرع:",
+        "summed": "إجمالي {metric} {whose} {period}: {value}.",
+        "of_all": "لكل الفروع",
+        "of_yours": "لفروعك ({branches})",
+        "of_these": "لـ {branches}",
+        "share": "{branch}: {value}، أي {share} من الإجمالي",
+        "no_total": "لا يوجد إجمالي {metric} {period}: لا يوجد رقم لـ {branches}.",
+        "no_sum": "الأرقام لا تجتمع في إجمالي واحد",
+        "no_total_ratio": "لا يمكن حساب إجمالي {metric} من هذه الأرقام (وهو ليس متوسط الفروع). حسب الفرع:",
         "vs": "مقابل",
         "no_before": "{now} (لا يوجد رقم سابق للمقارنة)",
         "no_now": "{change} (الرقم الحالي غير موجود)",
@@ -746,10 +765,11 @@ class Workflows:
 
     def __init__(
         self, run: Run, user: UserContext, facts: Any, lang: str, today: str, said: Reading, scope: list[str],
-        until: dict[str, str], stale: dict[str, str],
+        until: dict[str, str], stale: dict[str, str], tenant: Iterable[str] | None = None,
     ):  # fmt: skip
         self.run, self.user, self.facts, self.lang, self.today = run, user, facts, lang, today
         self.week = user.week_start  # the tenant's first day of the week (C-073)
+        self.tenant = set(tenant) if tenant is not None else None  # every branch of the tenant; None: not known
         self.said = said
         self.until = {b: date.fromisoformat(until[b]) for b in scope if b in until}
         # The last day whose data is complete for all of the scope; a branch whose data is old is not waited for
@@ -757,6 +777,7 @@ class Workflows:
         self.last = min([*current, date.fromisoformat(today)] if current else [date.fromisoformat(today) - DAY])
         self.known = {self.last.isoformat()}  # dates code writes
         self.late: list[str] = []  # branches whose data ends inside the days compared
+        self.totalled = False  # a total was made (or said to be unavailable) by code: no general "no total" line
         self.r = Render(run, lang)
         self.t = T[lang]
         self.comma, self.semicolon = ("، ", "؛ ") if lang == "ar" else (", ", "; ")
@@ -782,7 +803,7 @@ class Workflows:
         if span(period, self.today, self.week)[0] > self.last and any(t["workflow"] != "inventory" for t in todo):
             self.section.tail.append(self.say("not_yet", last=self.last))
         summed = any(t["workflow"] not in ("inventory", "supplier_prices") for t in todo)
-        if self.said.total and len(scope) > 1 and not self.said.end and summed:
+        if self.said.total and len(scope) > 1 and not self.said.end and summed and not self.totalled:
             self.section.tail.append(self.say("total"))
         blank = [s.title for s in self.sections if s.title and not (s.lead or s.findings or s.tail)]
         if blank and all(o.ok and o.status == "ok" for o in self.run.outcomes):  # else compose says what is missing
@@ -1235,6 +1256,9 @@ class Workflows:
         (res,) = self.run.batch([call])
         rows = self.changes(res, scope, period) if changed else self.rows(res, "branches", scope)
         now, before = self.when(period, res)
+        if (self.said.total or self.said.share) and metric in METRICS and len(scope) > 1 and res and not changed:
+            self.totals(res, rows, scope, metric, now)
+            return
         if metric in KPIS and len(rows) > 1:
             known = [(i, r) for i, r in rows if r.get(metric) is not None]
             if known:
@@ -1256,6 +1280,53 @@ class Workflows:
             text = [f"{self.t['kpi'][k]} {v}" if v else self.t["no_metric"].format(metric=self.t["kpi"][k])
                     for k, v in values]  # fmt: skip
             self.section.findings.append(f"{self.name(row['branch_id'])} {now}: {self.comma.join(text)}")
+
+    def whose(self, scope: list[str]) -> str:
+        """Whose branches a total covers, in words: all of them only for a user who sees every branch of the tenant."""
+        if self.tenant is not None and self.tenant <= set(scope):
+            return str(self.t["of_all"])
+        if set(scope) == set(self.user.branch_ids):
+            return str(self.t["of_yours"]).format(branches=self.names(scope))
+        return str(self.t["of_these"]).format(branches=self.names(scope))
+
+    def totals(self, res: Any, rows: list[tuple[int, dict]], scope: list[str], metric: str, now: str) -> None:
+        """A total (or each branch's share of it) over the branches in scope, summed by code from their own rows;
+        a ratio from the sums of its amounts, never an average. A branch without a figure leaves no total, and is
+        named."""
+        self.totalled = True
+        name, refs = self.t["kpi"][metric], res[1]
+        parts = (metric,) if metric in ADDITIVE else RATIOS.get(metric)
+        listed = [(i, r) for i, r in rows if r.get(metric) is not None]
+        if parts is None or (self.said.share and metric not in ADDITIVE):  # food cost %: no amounts to sum
+            self.section.lead.append(self.say("no_total_ratio", metric=name))
+        else:
+            at = {r["branch_id"]: i for i, r in rows}
+            gaps = [b for b in scope if b not in at or any(f"branches/{at[b]}/{p}" not in refs for p in parts)]
+            try:
+                if gaps:
+                    raise NotSummable("a branch without the figure")
+                sums = {p: total(self.run.ledger, [refs[f"branches/{at[b]}/{p}"] for b in scope], self.user.branch_ids)
+                        for p in parts}  # fmt: skip
+                ref = sums[metric] if metric in sums else ratio(self.run.ledger, *(sums[p] for p in parts))
+            except NotSummable:
+                missing = self.names(gaps) if gaps else self.t["no_sum"]
+                self.section.lead.append(self.say("no_total", metric=name, period=now, branches=missing))
+            else:
+                value = self.r.value({"t": ref}, "t", pct=metric not in ADDITIVE)  # the currency is the data's own
+                self.section.lead.append(
+                    self.say("summed", metric=name, whose=self.whose(scope), period=now, value=value)
+                )
+                if self.said.share:
+                    for i, row in listed:
+                        part = ratio(self.run.ledger, refs[f"branches/{i}/{metric}"], ref)
+                        figure, of = self.shown(res, f"branches/{i}/{metric}", metric), self.r.value({"s": part}, "s")
+                        self.section.findings.append(self.say("share", branch=self.name(row["branch_id"]),
+                                                              value=figure, share=of))  # fmt: skip
+                    return
+        for i, row in listed:
+            self.section.findings.append(
+                f"{self.name(row['branch_id'])}: {self.shown(res, f'branches/{i}/{metric}', metric)}"
+            )
 
     def level(self, res: Any, path: str, b: str, metric: str, now: str) -> str:
         """One branch's measure in one period."""
@@ -1809,7 +1880,7 @@ def _chat(llm: Any, req: ChatRequest, dotnet: Any) -> dict[str, Any]:
     period = str(intent.get("period") or "this_month")
     scope = [b for b in intent.get("branches") or [] if b in user.branch_ids] or list(user.branch_ids)
 
-    flows = Workflows(run, user, known, lang, today, said, scope, context.until, context.stale)
+    flows = Workflows(run, user, known, lang, today, said, scope, context.until, context.stale, tenant=every)
     none_left = bool(said.left_out) and not intent.get("branches")  # "all except Jeddah", and every branch is there
     todo = tasks(intent, said)
     if period in (UNKNOWN, FUTURE) and all(t["workflow"] == "inventory" for t in todo):
