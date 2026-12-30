@@ -95,9 +95,8 @@ questions so a refusal never blocks a branch question.
 polite answer; a paraphrase can pass it ("why did prices change?" is a question, and must pass). What stops an action
 is code: the Tool Gateway refuses every tool that is not a read (`ACTION_REFUSED`), except the one purchase request
 draft, and that only when the user's own current message asks for it, states each quantity, and contains each item id
-(`agent/actions.py` T1; the item check is a text match, so a fragment of the message passes: open point below). Nothing the model, the history, a tool result or the page says counts. `tests/test_p2_action_guard.py` holds this
+(`agent/actions.py` T1; the item must stand alone in the message: "MILK" inside "MILK-1L" is refused). Nothing the model, the history, a tool result or the page says counts. `tests/test_p2_action_guard.py` holds this
 for messages the filter lets through (Arabic and English, injected instructions, a model that calls the draft anyway:
 no write reaches .NET), and for a non-read tool added to the catalog later (refused: the gateway knows only the draft).
-Open point (pre-existing, not changed here): `DraftPolicy.refusal` accepts an `item_id` that is any substring of the
-message ("MILK" in "MILK-1L"); a whole-word match like `named_in` would close it. The user still confirms the draft
-in the app.
+Fixed 30 Dec 2026: `DraftPolicy.refusal` accepted an `item_id` that was any substring of the message ("MILK" in
+"MILK-1L"); it now needs a whole-word match, like `named_in`.
