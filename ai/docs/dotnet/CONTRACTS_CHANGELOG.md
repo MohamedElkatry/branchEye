@@ -960,3 +960,12 @@ carry its ids as integers too: the AI reads them as the text it published.
 
 **What the AI sends back is unchanged:** every published result, signal and evidence item carries `branch_id` as a
 **string** (`"7"`). .NET compares it with its int id as text, or parses it.
+
+---
+
+## C-076: `/internal/health` details need the internal key (30 Dec 2026, branch `fix/p1-isolation`, not merged)
+
+**Security (P2-7 of the 30 Dec review).** `GET /internal/health` still needs no key and answers `200 {"status": "ok"}`
+or `503 {"status": "not_ready"}`. The `missing` and `errors` fields of a 503 (package names and exception text, which
+can name a library path or a file) are now sent only with a valid `X-Internal-Key`. **.NET or the deploy's monitor:**
+send the key if you log the reason; a probe that reads only the status code changes nothing.

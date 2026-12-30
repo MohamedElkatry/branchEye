@@ -172,14 +172,24 @@ def test_the_container_is_unhealthy_with_a_missing_or_invalid_overrides_file(tmp
 
     import app.main as service
 
+    from app.settings import DEV_INTERNAL_KEY, Settings, get_settings
+
+    KEY = {"X-Internal-Key": DEV_INTERNAL_KEY}  # noqa: N806
+    # pinned settings: a local .env with its own key must not change what this test sees (P2-7 review)
+    pinned = Settings(environment="dev", internal_api_key=DEV_INTERNAL_KEY, cache_dir=str(tmp_path))
+    monkeypatch.setitem(service.app.dependency_overrides, get_settings, lambda: pinned)  # undone after the test
     monkeypatch.setattr(service, "import_errors", lambda engines: {})
     client = TestClient(service.app)
     assert client.get("/internal/health").status_code == 200
     monkeypatch.setenv(cal.CONFIG_OVERRIDES_ENV, str(tmp_path / "absent.csv"))
-    r = client.get("/internal/health")
+    r = client.get(
+        "/internal/health", headers=KEY
+    )  # P2-7 (30 Dec 2026): details need the key; this case was written before, without one
     assert r.status_code == 503 and "no such file" in r.json()["errors"]["calendar_overrides"]
     _config(tmp_path, monkeypatch, "eid,1452,2030-02-04,2030-02-03T20:00:00+03:00,x")
-    r = client.get("/internal/health")
+    r = client.get(
+        "/internal/health", headers=KEY
+    )  # P2-7 (30 Dec 2026): details need the key; this case was written before, without one
     assert r.status_code == 503 and "unknown event" in r.json()["errors"]["calendar_overrides"]
 
 

@@ -465,9 +465,10 @@ Please:
 - Send `X-Contract-Version: 1.0.0` on data responses. We will refuse a major version we don't know.
 - Errors: standard HTTP status codes plus `{"detail": "..."}`.
 - Health: `GET /health` on your side and `GET /internal/health` on ours. Ours answers `200 {"status": "ok"}` when ready
-  and `503 {"status": "not_ready", "missing": {...}, "errors": {...}}` when an engine's packages are missing or cannot
-  load (C-001), or the moon-sighting overrides file is missing or invalid (`errors.calendar_overrides`, C-028):
-  treat 503 as unhealthy.
+  and `503 {"status": "not_ready"}` when an engine's packages are missing or cannot load (C-001), or the moon-sighting
+  overrides file is missing or invalid (C-028): treat 503 as unhealthy. It needs no key. Send `X-Internal-Key` to also
+  get `"missing": {...}` and `"errors": {...}` (`errors.calendar_overrides`) with a 503; without a valid key those are
+  left out, because the error text can name a library path or a file (C-076).
 
 ---
 

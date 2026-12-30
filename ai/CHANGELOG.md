@@ -29,6 +29,8 @@ Three P1 findings of the 30 Dec read-only review: tenant/branch isolation and se
   negative, empty and text with a space or comma are refused. Results read back may carry ints. A tool result row whose
   branch id cannot be read counts as out of scope (fail closed). Results still send text. New:
   `tests/test_p1_branch_ids.py`.
+- **Health details need the key (`app/main.py`, C-076; P2-7):** without a valid `X-Internal-Key`, `/internal/health`
+  says the status only; `missing` and `errors` (exception text) come with the key. Test: `tests/test_p2_health.py`.
 
 ## Branch `fix/pre-launch-3` (26 Dec 2026, from `fix/pre-launch-2` de91b2a; local commits, not pushed)
 

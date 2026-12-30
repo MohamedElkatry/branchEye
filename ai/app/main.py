@@ -14,6 +14,7 @@ Run:  uvicorn app.main:app --port 8000 --reload
 
 from __future__ import annotations
 
+import hashlib
 import hmac
 import logging
 import re
@@ -60,13 +61,19 @@ async def _invalid_body(request: Request, exc: RequestValidationError) -> JSONRe
 STREAM_GRACE_S = 5.0
 
 
+def same_key(sent: str, expected: str) -> bool:
+    """Constant time, whatever the lengths: compare_digest on raw keys of different lengths answers at once, so the time
+    could tell the key's length; digests always have the same length (P2-7 review, 30 Dec 2026)."""
+    return hmac.compare_digest(hashlib.sha256(sent.encode()).digest(), hashlib.sha256(expected.encode()).digest())
+
+
 def require_internal_key(
     x_internal_key: str | None = Header(default=None), settings: Settings = Depends(get_settings)
 ) -> None:
     expected = settings.internal_api_key
     if expected == DEV_INTERNAL_KEY and settings.environment != "dev":  # never the built-in key outside dev
         raise HTTPException(status_code=503, detail="internal key not configured")
-    if x_internal_key is None or not hmac.compare_digest(x_internal_key.encode(), expected.encode()):
+    if x_internal_key is None or not same_key(x_internal_key, expected):
         raise HTTPException(status_code=401, detail="invalid internal key")
 
 
@@ -111,19 +118,34 @@ def tenant_client(settings: Settings, tenant_id: str, token: str | None = None) 
     return DotNetClient(settings.dotnet_base_url, run_token(settings, token), settings.page_size, tenant_id=tenant_id)
 
 
+def has_internal_key(x_internal_key: str | None, settings: Settings) -> bool:
+    """require_internal_key's test, without refusing: the built-in key counts only in dev."""
+    expected = settings.internal_api_key
+    if x_internal_key is None or (expected == DEV_INTERNAL_KEY and settings.environment != "dev"):
+        return False
+    return same_key(x_internal_key, expected)
+
+
 @app.get("/internal/health")
-def health() -> JSONResponse:
-    """200 {"status": "ok"}, or 503 {"status": "not_ready", "missing": {engine: [packages]},
-    "errors": {package: "ErrorType: message"}} when a package cannot be imported (F-01, N-01), or with
-    errors.calendar_overrides when the moon-sighting overrides file is missing or invalid (C-028)."""
+def health(
+    x_internal_key: str | None = Header(default=None), settings: Settings = Depends(get_settings)
+) -> JSONResponse:
+    """200 {"status": "ok"}, or 503 {"status": "not_ready"} when a package cannot be imported (F-01, N-01) or the
+    moon-sighting overrides file is missing or invalid (C-028). Needs no key (the container's probe has none), so
+    without a valid X-Internal-Key the answer is the status only; with it, a 503 adds "missing": {engine: [packages]}
+    and "errors": {package or "calendar_overrides": "ErrorType: message"} (P2-7, 30 Dec 2026: the message can name a
+    library path or a file)."""
     errors = import_errors(all_engines())
     missing = {engine: sorted(packages) for engine, packages in errors.items()}
     detail = {pkg: why for packages in errors.values() for pkg, why in packages.items()}
     if calendar := calendar_config_error():
         detail["calendar_overrides"] = calendar
-    if detail:
-        return JSONResponse(status_code=503, content={"status": "not_ready", "missing": missing, "errors": detail})
-    return JSONResponse(content={"status": "ok"})
+    if not detail:
+        return JSONResponse(content={"status": "ok"})
+    content: dict[str, Any] = {"status": "not_ready"}
+    if has_internal_key(x_internal_key, settings):
+        content |= {"missing": missing, "errors": detail}
+    return JSONResponse(status_code=503, content=content)
 
 
 def calendar_config_error() -> str | None:
