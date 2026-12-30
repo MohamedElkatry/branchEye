@@ -1013,3 +1013,8 @@ first"), so nothing is ordered twice; its stockout signal has confidence 0.5 and
 is `null` with `params.safety_stock_unknown: true` when demand comes from the forecast and the item has no usage history
 to measure its spread; `reorder_point` is then the lead-time demand only (a lower bound), an `ok` says so
 (`inventory.ok_no_safety_stock`) and a recommendation card lists it in `assumptions`. Show both as unknown, never as 0.
+
+## C-070 addendum: an unknown weekday (30 Dec 2026, branch `test/ai-full-check`, not merged)
+
+A forecast day whose weekday has no history has no hourly shape: `StaffDay.understaffed_hours` and
+`overstaffed_hours` are `null` (unknown), never 0. Show "no history for this weekday". Engine off (`BE_LABOUR`).

@@ -17003,14 +17003,28 @@
               "type": "number"
             },
             "understaffed_hours": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
               "default": 0,
-              "title": "Understaffed Hours",
-              "type": "integer"
+              "title": "Understaffed Hours"
             },
             "overstaffed_hours": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
               "default": 0,
-              "title": "Overstaffed Hours",
-              "type": "integer"
+              "title": "Overstaffed Hours"
             },
             "peak_hour": {
               "anyOf": [
@@ -17155,14 +17169,28 @@
               "type": "number"
             },
             "understaffed_hours": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
               "default": 0,
-              "title": "Understaffed Hours",
-              "type": "integer"
+              "title": "Understaffed Hours"
             },
             "overstaffed_hours": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
               "default": 0,
-              "title": "Overstaffed Hours",
-              "type": "integer"
+              "title": "Overstaffed Hours"
             },
             "peak_hour": {
               "anyOf": [
@@ -17378,14 +17406,28 @@
           "type": "number"
         },
         "understaffed_hours": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
           "default": 0,
-          "title": "Understaffed Hours",
-          "type": "integer"
+          "title": "Understaffed Hours"
         },
         "overstaffed_hours": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
           "default": 0,
-          "title": "Overstaffed Hours",
-          "type": "integer"
+          "title": "Overstaffed Hours"
         },
         "peak_hour": {
           "anyOf": [

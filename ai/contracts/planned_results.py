@@ -182,8 +182,8 @@ class StaffDay(Contract):
     date: Day
     dow: int = Field(ge=0, le=6)
     expected_orders: float
-    understaffed_hours: int = 0
-    overstaffed_hours: int = 0
+    understaffed_hours: int | None = 0  # None: no history for this weekday, so the hours cannot be judged
+    overstaffed_hours: int | None = 0
     peak_hour: int | None = Field(default=None, ge=0, le=23)
     hours: list[StaffHour] = []
 

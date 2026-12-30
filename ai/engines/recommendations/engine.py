@@ -166,7 +166,7 @@ class RecommendationsEngine(Engine):
         for br in (doc or {}).get("branches", []):
             if br.get("status") != "available":
                 continue
-            short = sum(int(d.get("understaffed_hours", 0)) for d in br.get("days", []))
+            short = sum(int(d.get("understaffed_hours") or 0) for d in br.get("days", []))  # None: unknown, no card
             if short > 0:
                 out.append(_card(
                     "labour", str(br["branch_id"]), "labour", f"labour:{br['branch_id']}", float(short), "count",

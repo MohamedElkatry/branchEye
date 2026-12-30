@@ -117,8 +117,9 @@ class LabourEngine(Engine):
             peak = max(hours, key=lambda x: x.expected_orders).hour if hours else None
             days.append(StaffDay(
                 date=pd.Timestamp(day).date(), dow=dow, expected_orders=_round(orders, 1) or 0.0, peak_hour=peak,
-                understaffed_hours=sum(1 for x in hours if x.gap is not None and x.gap <= -UNDER_GAP),
-                overstaffed_hours=sum(1 for x in hours if x.gap is not None and x.gap >= OVER_GAP),
+                # a weekday with no history has no hourly shape: unknown, never "0 hours short" (review of PR #6)
+                understaffed_hours=sum(1 for x in hours if x.gap is not None and x.gap <= -UNDER_GAP) if hours else None,
+                overstaffed_hours=sum(1 for x in hours if x.gap is not None and x.gap >= OVER_GAP) if hours else None,
                 hours=hours,
             ))  # fmt: skip
         return LabourBranch(branch_id=b, status="available", orders_per_staff_hour=_round(target, 2),
