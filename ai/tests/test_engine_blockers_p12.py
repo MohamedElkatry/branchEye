@@ -198,3 +198,39 @@ def test_hostile_names_reach_no_result_as_markup() -> None:
     names = pd.DataFrame([{"supplier_id": s, "name": HOSTILE} for s in ("a", "b", "c")])
     res2, _ = _items(replace(sup, tables={**sup.tables, "suppliers": names}))
     assert all(o.name and len(o.name) <= MAX_NAME and "<" not in o.name for i in res2.items for o in i.options)
+
+
+MARKS = r"[<>\x00-\x08\x0b-\x1f\x7f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]"
+HOSTILE_UNIT = "<b>kg</b>\u202e\u2067\ufeff"
+
+
+def _hostile_items(snap):
+    items = snap.tables["items"].copy()
+    items.loc[items["item_id"] == "milk", ["name", "unit"]] = [HOSTILE, HOSTILE_UNIT]
+    return replace(snap, tables={**snap.tables, "items": items})
+
+
+def test_hostile_inventory_item_names_and_units_reach_no_result_as_markup(monkeypatch) -> None:
+    """P1-4 (30 Dec 2026 review): the inventory engine copied item `name` and `unit` from the tenant's data as they
+    came; like every other engine (P1-12) it now passes them through clean_text."""
+    from contracts.planned_results import InventoryResult
+    from tests import test_inventory_engine as ti
+
+    monkeypatch.setenv("BE_INVENTORY", "1")
+    _, out = ti._run(_hostile_items(ti._snap(ti.full_snapshot(), [("B1", "milk", 100.0, 5)])))
+    milk = [i for i in InventoryResult.model_validate(out.result).items if i.item_id == "milk"]
+    assert milk and all(i.unit == "kg" for i in milk)
+    for i in milk:
+        assert i.name and "Latte" in i.name and len(i.name) <= MAX_NAME and not re.search(MARKS, i.name), i.name
+
+
+def test_hostile_item_units_reach_no_recipe_bom_result_as_markup(monkeypatch) -> None:
+    """The same items table feeds recipe_bom's ItemDemand.unit (code-review of P1-4, 30 Dec 2026)."""
+    from contracts.planned_results import RecipeBomResult
+    from tests import test_recipe_bom_engine as tr
+
+    monkeypatch.setenv("BE_RECIPE_BOM", "1")
+    snap = _hostile_items(tr.full_snapshot())
+    _, out = tr._run(snap, tr._forecast(snap))
+    milk = [i for i in RecipeBomResult.model_validate(out.result).items if i.item_id == "milk"]
+    assert milk and all(i.unit == "kg" for i in milk)

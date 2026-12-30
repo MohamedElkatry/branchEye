@@ -6,6 +6,10 @@ Changes to `.NET`-facing contracts are recorded separately in `docs/dotnet/CONTR
 
 Every AI part tested as a user would, against numbers worked out from the raw rows (plan and the list of faults:
 `docs/plans/AI_FULL_CHECK.md`; tests `tests/test_truth_*.py` on the hand-countable tenant `tests/mini_tenant.py`).
+- **Inventory item names are plain text (30 Dec 2026, P1-4 of the review):** `engines/inventory/engine.py` copied an
+  item's `name` and `unit` as the tenant wrote them, and `engines/recipe_bom/engine.py` its `unit`; they now pass
+  through `clean_text` like the other engines' names (P1-12). Tests: `tests/test_engine_blockers_p12.py` (inventory and
+  recipe_bom guards). The same code is on `feat/engines-five`. Still open: `params.item` is the raw `item_id`.
 - **Data gate and marts.** A normal client is no longer refused: no waste, purchases or suppliers rows or module, only
   urgent purchases, an unlisted supplier, recipes of products not sold, or an optional column left out. Refused by name
   instead of crashing: a number sent as text, a day with a time of its own, a missing or misnamed date column. A day

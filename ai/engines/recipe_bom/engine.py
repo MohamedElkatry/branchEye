@@ -22,6 +22,7 @@ import os
 
 import pandas as pd
 
+from connect.text import clean_text
 from contracts.common import Period
 from contracts.planned_results import ItemDemand, RecipeBomResult
 from contracts.results import EngineRun
@@ -103,7 +104,7 @@ class RecipeBomEngine(Engine):
                 status, risk = "waste_risk", on_hand - per_day * shelf
             exact.append(per_day)
             items.append(ItemDemand(
-                branch_id=b, item_id=item, unit=None if unit is None or pd.isna(unit) else str(unit),
+                branch_id=b, item_id=item, unit=clean_text(unit),  # tenant text is plain text (P1-12, P1-4)
                 horizon_days=h, expected_qty=_round(expected, 3) or 0.0, per_day=_round(per_day, 3) or 0.0,
                 recent_per_day=_round(row.usage_qty / max(int(days[b]), 1), 3) or 0.0,
                 unit_cost=_round(cost, UNIT_COST_DP), expected_cost=_round(None if cost is None else cost * expected),

@@ -30,6 +30,7 @@ from typing import Any
 
 import pandas as pd
 
+from connect.text import clean_text
 from contracts.common import Period, Scope
 from contracts.planned_results import InventoryResult, StockPosition
 from contracts.results import EngineRun
@@ -138,8 +139,9 @@ class InventoryEngine(Engine):
         shelf = int(shelf_raw) if shelf_raw is not None and pd.notna(shelf_raw) else None
         assumed = lead_raw is None or bool(pd.isna(lead_raw))
         lead = DEFAULT_LEAD_DAYS if lead_raw is None or pd.isna(lead_raw) else int(lead_raw)
-        base: dict[str, Any] = dict(branch_id=b, item_id=item, name=None if name is None or pd.isna(name) else str(name),
-                    unit=None if unit is None or pd.isna(unit) else str(unit), on_order=_round(on_order, 3) or 0.0,
+        # tenant-written text is plain text (P1-12; P1-4 of the 30 Dec review): clean_text maps None and NaN to None
+        base: dict[str, Any] = dict(branch_id=b, item_id=item, name=clean_text(name), unit=clean_text(unit),
+                    on_order=_round(on_order, 3) or 0.0,
                     lead_time_days=lead, shelf_life_days=shelf, demand_basis=basis)  # fmt: skip
         if on_hand is None or pd.isna(on_hand):
             return StockPosition(**base, status="no_count", daily_demand=_round(per_day, 3),
