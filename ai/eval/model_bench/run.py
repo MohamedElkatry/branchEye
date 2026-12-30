@@ -1109,7 +1109,7 @@ def main() -> None:
     from eval.model_bench import hybrid
 
     hybrid.EXPLAIN = a.explain
-    hybrid.WEEK_START = a.week_start
+    hybrid.WEEK_START = fixtures.WEEK_START = a.week_start  # the bench user's tenant setting (C-073)
     out, seeds = Path(a.out), tuple(int(s) for s in a.seeds.split(","))
     only = [x for x in a.only.split(",") if x] or None
     out.mkdir(parents=True, exist_ok=True)

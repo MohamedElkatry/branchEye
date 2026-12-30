@@ -21069,6 +21069,16 @@
         "user_token": {
           "title": "User Token",
           "type": "string"
+        },
+        "week_start": {
+          "default": "sunday",
+          "enum": [
+            "saturday",
+            "sunday",
+            "monday"
+          ],
+          "title": "Week Start",
+          "type": "string"
         }
       },
       "required": [
@@ -21213,6 +21223,16 @@
             },
             "user_token": {
               "title": "User Token",
+              "type": "string"
+            },
+            "week_start": {
+              "default": "sunday",
+              "enum": [
+                "saturday",
+                "sunday",
+                "monday"
+              ],
+              "title": "Week Start",
               "type": "string"
             }
           },

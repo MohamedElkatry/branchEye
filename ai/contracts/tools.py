@@ -17,6 +17,9 @@ class UserContext(Contract):
     permissions: list[str]
     language: Literal["ar", "en"] = "ar"
     user_token: str  # forwarded to .NET so .NET re-checks every tool call
+    # the tenant's first day of the week (C-073, pending .NET confirmation);
+    # .NET resolves this_week and last_week with it
+    week_start: Literal["saturday", "sunday", "monday"] = "sunday"
 
 
 class PageContext(Contract):

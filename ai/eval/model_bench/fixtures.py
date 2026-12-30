@@ -19,7 +19,7 @@ Faults, per case (`faults` in cases.json):
 from __future__ import annotations
 
 from datetime import date, datetime, timezone
-from typing import Any
+from typing import Any, Literal
 
 from agent.context import BranchFacts, StaticFacts
 from clients.dotnet_client import DotNetError
@@ -115,6 +115,10 @@ def facts() -> StaticFacts:
     )
 
 
+# the bench tenant's first day of the week (C-073); run.py --week-start sets it
+WEEK_START: Literal["saturday", "sunday", "monday"] = "sunday"
+
+
 def user(lang: str, branches: list[str] | None = None, deny: list[str] | None = None) -> UserContext:
     return UserContext(
         tenant_id=TENANT,
@@ -124,6 +128,7 @@ def user(lang: str, branches: list[str] | None = None, deny: list[str] | None = 
         permissions=[p for p in PERMISSIONS if p not in (deny or [])],
         language="en" if lang == "en" else "ar",
         user_token="bench-jwt",
+        week_start=WEEK_START,
     )
 
 

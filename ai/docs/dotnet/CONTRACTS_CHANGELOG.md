@@ -922,3 +922,18 @@ No schema change. **Pending .NET / frontend acknowledgement.**
 - A turn that runs out of time answers with what is already checked and ends with "I ran out of time: this is only part of
   the answer…"; with the C-031 fields, `status` is `partial` and `error_code` is `turn_deadline`. `/internal/chat/stream`
   always ends with an `answer` event.
+
+## C-073 (proposed, pending .NET confirmation): the tenant's first day of the week (30 Dec 2026, branch `feat/assistant-model-bench`, not merged)
+
+Approved by Mohamed on 29 Dec 2026. A tenant can start its week on Saturday, Sunday or Monday. Sunday is the default.
+(C-067 to C-071 are taken on `feat/engines-five`, and C-072 is used by uncommitted work in another worktree.)
+- **New field `UserContext.week_start`:** `"saturday"` \| `"sunday"` \| `"monday"`, optional, default `"sunday"`. It is
+  sent with every chat request, like `branch_ids`, from the tenant's setting. A request without it is read as Sunday, so
+  nothing breaks before .NET sends it.
+- **.NET resolves `this_week` and `last_week` with the same setting**, in every tool that takes a `period`. The assistant
+  sends the names, not dates. Both sides must agree, or a "this week" figure covers other days than the answer says.
+- **AI side:** the Hybrid planner (`eval/model_bench/hybrid.py`) reads `week_start` for its own date checks (`span`,
+  `covers`, `previous_period`) and for the dates it may print. The product agent sends the period names unchanged.
+  Tests: `tests/test_model_bench_week_start.py` (all three days, the default, an unknown day refused).
+- **Asked of .NET:** where the setting lives (tenant settings), who can change it (owner or admin), and confirmation that
+  `/ai/tools/*` resolve week periods with it.

@@ -74,3 +74,33 @@ def test_week_properties(today: date, start: str) -> None:
     last_first, last_end = span("last_week", today.isoformat(), start)
     assert last_end == first - timedelta(days=1) and (last_end - last_first).days == 6
     assert last_first.weekday() == WEEK_STARTS[start]
+
+
+# ---------------------------------------------------------------- C-073: the tenant's setting, sent by .NET per request
+def test_the_user_context_carries_the_tenants_first_day_with_sunday_when_missing() -> None:
+    from pydantic import ValidationError
+
+    from contracts.tools import UserContext
+
+    base = dict(tenant_id="t", user_id="u", role="r", branch_ids=["R1"], permissions=[], user_token="jwt")
+    assert UserContext(**base).week_start == "sunday"
+    for day in ("saturday", "sunday", "monday"):
+        assert UserContext(**base, week_start=day).week_start == day
+    with pytest.raises(ValidationError):
+        UserContext(**base, week_start="friday")
+
+
+@pytest.mark.parametrize(
+    ("day", "first"), [("saturday", "2026-12-26"), ("sunday", "2026-12-27"), ("monday", "2026-12-28")]
+)
+def test_the_planner_uses_the_users_first_day_not_the_module_default(day: str, first: str) -> None:
+    from eval.model_bench import fixtures
+
+    usr = fixtures.user("en").model_copy(update={"week_start": day})
+    flows = hybrid.Workflows(None, usr, fixtures.facts(), "en", "2026-12-28")  # type: ignore[arg-type]
+    own = f"{first}..2026-12-28"
+    assert flows.when("this_week", [{"period": own}])[0] == flows.t["periods"]["this_week"]  # its own week: "this week"
+    other = "2026-12-20..2026-12-28"
+    assert (
+        flows.when("this_week", [{"period": other}])[0] != flows.t["periods"]["this_week"]
+    )  # another span: by its dates

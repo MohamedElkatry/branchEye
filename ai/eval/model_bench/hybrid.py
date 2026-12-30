@@ -686,6 +686,7 @@ class Workflows:
 
     def __init__(self, run: Run, user: UserContext, facts: Any, lang: str, today: str, said: Reading | None = None):
         self.run, self.user, self.facts, self.lang, self.today = run, user, facts, lang, today
+        self.week = user.week_start  # the tenant's first day of the week (C-073)
         self.said = said or Reading()
         self.r = Render(run, lang)
         self.t = T[lang]
@@ -718,12 +719,12 @@ class Workflows:
         return tool, self._scoped(args, scope, list(self.user.branch_ids))
 
     def compared(self, period: str, scope: list[str]) -> tuple[str, dict[str, Any]]:
-        args = {"period": period, "compare_to": previous_period(period, self.today)}
+        args = {"period": period, "compare_to": previous_period(period, self.today, self.week)}
         return self.call("compare_periods", args, scope)
 
     def staffing(self, period: str, scope: list[str]) -> tuple[str, dict[str, Any]]:
         """The staffing tool takes one date, not a period: the last day of the one asked about, or today."""
-        day = min(span(period, self.today)[1].isoformat(), self.today)
+        day = min(span(period, self.today, self.week)[1].isoformat(), self.today)
         return self.call("get_staffing_plan", {"date": day}, scope)
 
     @staticmethod
@@ -764,11 +765,11 @@ class Workflows:
     def when(self, period: str, res: Any = None) -> tuple[str, str]:
         """The period in words, and the one before it. A result that covers another period is shown under its own."""
         own = res[0].get("period") if res and isinstance(res[0], dict) else None
-        if own and not covers(own, period, self.today):
+        if own and not covers(own, period, self.today, self.week):
             period = str(own)
         if period in self.t["periods"]:
             return self.t["periods"][period], self.t["before"][period]
-        start, end = (d.isoformat() for d in span(period, self.today))
+        start, end = (d.isoformat() for d in span(period, self.today, self.week))
         return self.t["range"].format(start=start, end=end), self.t["range_before"]
 
     def shown(self, res: Any, path: str, metric: str) -> str | None:
@@ -881,7 +882,7 @@ class Workflows:
         """Each supplier price the branches in scope use: its change in the period (None: no earlier price) and what a
         line about it needs. The biggest change first. A price in force since before the period did not change in it."""
         out: list[tuple[float | None, dict[str, Any]]] = []
-        start, end = (d.isoformat() for d in span(period, self.today))
+        start, end = (d.isoformat() for d in span(period, self.today, self.week))
         for i, item in enumerate((res[0].get("items") or []) if res else []):
             if not set(scope) & set(item.get("branch_ids") or []):
                 continue
@@ -1248,7 +1249,7 @@ class Workflows:
             tool, args = json.loads(key)
             asked = args.get("period") or (period if tool == "get_staffing_plan" else None)
             own = data.get("period") if isinstance(data, dict) else None
-            if asked and own and not covers(own, asked, self.today):
+            if asked and own and not covers(own, asked, self.today, self.week):
                 got, topic = self.when(str(own))[0], self.t["topics"].get(tool, tool)
                 out.append(self.t["other_period"].format(topic=topic, got=got, asked=self.when(asked)[0]))
         return list(dict.fromkeys(out))
@@ -1550,7 +1551,9 @@ def chat(llm: Any, req: ChatRequest, dotnet: Any) -> dict[str, Any]:
         return {"answer": NO_PERIOD[lang], "calls": [], "rounds": [], "trace": trace, "raw": raw,
                 "bad_replies": bad, "intent": intent}  # fmt: skip
     if dated:  # a range that is exactly one of the tools' own periods goes by its name
-        said.period = next((p for p in PERIODS if span(p, today) == span(dated, today)), dated)
+        said.period = next(
+            (p for p in PERIODS if span(p, today, user.week_start) == span(dated, today, user.week_start)), dated
+        )
         said.dated = True
     own_place = bool(said.branches or said.cities or said.excepted)  # what this message names, before complete()
     said = complete(said, before)
@@ -1597,7 +1600,8 @@ def chat(llm: Any, req: ChatRequest, dotnet: Any) -> dict[str, Any]:
         question=req.message,
         args=[a for _, a in run.calls],
         branch_ids=list(user.branch_ids),
-        known_dates=context.dates | {d.isoformat() for d in span(period, today)},  # code wrote them, from the question
+        known_dates=context.dates
+        | {d.isoformat() for d in span(period, today, user.week_start)},  # code wrote them, from the question
         names=context.names,
     )
     answer = compose(checked, run.ledger, run.outcomes, lang=lang, stale_data=context.stale, data_until=context.until)

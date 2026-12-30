@@ -552,6 +552,7 @@ Every result carries an `EngineRun` so any number can be traced to its data and 
 | `permissions` | list[string] | yes |  |
 | `language` | `ar` \| `en` | no | default `"ar"` |
 | `user_token` | string | yes |  |
+| `week_start` | `saturday` \| `sunday` \| `monday` | no | default `"sunday"` |
 
 ### PageContext
 
