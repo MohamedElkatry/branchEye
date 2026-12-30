@@ -10,7 +10,14 @@ Three P1 findings of the 30 Dec read-only review: tenant/branch isolation and se
   insight is shown only when the user is proven to see every branch (H4). Until now it was shown to branch-limited users
   when .NET did not filter it. `tests/test_result_scope.py` expected the old behaviour. Its expectation is changed with a
   dated note, and the case is kept. New: `tests/test_assistant_isolation.py` (28 tests). Cherry-picked from
-  `feat/assistant-model-bench` 6fe6cd8 (code identical; this changelog entry moved to its own section).
+  `feat/assistant-model-bench` 6fe6cd8 (code identical; this changelog entry moved to its own section). The Hybrid
+  end-to-end tests of that file need the bench planner (`eval/model_bench`), which is not on this base: they stay on the
+  bench branch.
+- **Security, every other tool path (`agent/tools/shaping.py`):** the generic shape (alerts, root causes, products,
+  inventory, waste, labour, KPIs, rankings, breakdowns, investigations, calendar) refuses a result with a tenant-wide
+  part (`branch_id: null`, a `scope` word other than "branch", a scope without a branch) for a user not proven to see
+  every branch, and
+  reads `by_branch` keys as branch rows. New: `tests/test_assistant_isolation_paths.py`.
 
 ## Branch `fix/pre-launch-3` (26 Dec 2026, from `fix/pre-launch-2` de91b2a; local commits, not pushed)
 

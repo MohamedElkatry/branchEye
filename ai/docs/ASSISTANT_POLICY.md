@@ -47,6 +47,15 @@ from another conversation, two users in one process, Arabic and English bypass a
 field with no branch id, such as a network total or a rank among every branch inside another tool's result, cannot be told
 apart in code. .NET must recompute such fields from the user's branches.
 
+**Every other tool (30 Dec 2026, P1-6).** The same rule now holds for each result the gateway shows whole (alerts, root
+causes, products, inventory, waste, labour, KPIs, rankings, breakdowns, investigations, calendar): for a user not proven
+to see every branch, a result is refused whole (`scope_violation`) when any part of it may cover more than one branch: an
+explicit `branch_id: null`, a `scope` word other than `"branch"` (any case: `"network"` today, an open set), a
+`"branch"` scope that names no branch, or a `scope` object with no branch. A map keyed by branch id (such
+as `AlertsSummary.by_branch`) is read as rows: a key outside the user's branches refuses the result too. Tests:
+`tests/test_assistant_isolation_paths.py`. Still on .NET (C-034, C-040): a total that carries no such mark (for example
+an alerts `summary.total` whose `by_branch` was left out) cannot be told apart in code.
+
 Eval records use synthetic data only. Not logged by default: the AI side has no switch that turns content logging on.
 
 ## 3. Testing before launch
