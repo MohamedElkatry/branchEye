@@ -433,6 +433,10 @@ _BRANCH_NOUN = re.compile(r"\s*(?:of (?:your|the|my) )?(?:branch|branches|فرع
 _MONTH_NOUN = re.compile(
     rf"\s*(?:of\s+)?({'|'.join(sorted({normalize(m) for m in MONTHS}, key=len, reverse=True))})(?!\w)"
 )
+_BARE_BRANCHES = re.compile(r"\s*(?:branch|branches|فرع|فروع)(?!\w)")  # "five branches", not "two of the branches"
+_RUN_OF_DAYS = re.compile(
+    r"\s*(?:days?|weeks?|months?|يوم|ايام|اسابيع|اشهر)\s+(?:in a row|straight|running|متتاليه|متتالي)"
+)
 # What may follow a small number that is plain language, not a figure: "two of them", "three ideas", "five days".
 _PLAIN_COUNT = re.compile(
     r"\s*(?:of|or|more|other|another|times?|ways?|things?|reasons?|steps?|actions?|options?|ideas?|points?|tips?|"
@@ -447,15 +451,20 @@ def _word_supported(word: NumberWord, ledger: EvidenceLedger, allowed: _Allowed)
     "the two branches") are plain language."""
     value, whole = word.value, float(word.value).is_integer()
     if not word.unit:
-        # days and branches are figures: checked before plain language, or "five branches" passes as "five ideas"
-        if whole and (month := _MONTH_NOUN.match(word.after)):
-            return _date_known(allowed, int(value), _MONTH_BY_WORD[month[1]], None)
-        if whole and value > 1 and _TIME_NOUN.match(word.after):
+        # "five branches" and "nine days in a row" state a figure: checked before plain language ("five ideas");
+        # "two of the branches", "for two weeks" (advice) and "one may" stay plain (review of PR #5, 30 Dec 2026)
+        if whole and value > 1 and (_BARE_BRANCHES.match(word.after) or _RUN_OF_DAYS.match(word.after)):
+            if _BARE_BRANCHES.match(word.after):
+                return int(value) in allowed.counts["branch"] | {len(allowed.branch_ids)}
             return int(value) in allowed.small | allowed.day_counts
-        if whole and value > 1 and _BRANCH_NOUN.match(word.after):
-            return int(value) in allowed.counts["branch"] | {len(allowed.branch_ids)}
         if value <= 1 or (value <= 10 and _PLAIN_COUNT.match(word.after)):
             return True  # "one" is a pronoun; "two of them", "five ideas" count nothing the tenant has
+        if whole and (month := _MONTH_NOUN.match(word.after)):
+            return _date_known(allowed, int(value), _MONTH_BY_WORD[month[1]], None)
+        if whole and _TIME_NOUN.match(word.after):
+            return int(value) in allowed.small | allowed.day_counts
+        if whole and _BRANCH_NOUN.match(word.after):
+            return int(value) in allowed.counts["branch"] | {len(allowed.branch_ids)}
     for scale in (1_000_000.0, 1_000.0, 1.0):  # "two hundred thousand" is rounded to thousands, like "200K"
         if value >= scale and (value / scale).is_integer():
             return _match(ledger, value / scale, 0, scale, word.unit == "percent", word.unit == "money") is not None

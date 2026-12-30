@@ -52,8 +52,9 @@ _PATTERNS: dict[str, list[str]] = {
     "write": [
         r"\b(?:(?<!the )(?<!a )(?<!any )(?<!this )(?<!that )change(?! (?:in|of|from|between|since|over|during|versus|vs)\b)|set|update|edit|modify|raise|lower|adjust|fix|correct|overwrite|replace)\b.{0,40}\b(?:prices?|pricing|salar(?:y|ies)|wages?|budgets?|revenue|figures?|numbers?|totals?|kpis?|invoices?|users?|permissions?|roles?|access|accounts?|records?|menu|margins?|costs?)\b",
         # the imperatives the "change" above lets pass as questions (Graphify review of PR #5, 30 Dec 2026)
-        r"\b(?:make|do|apply|implement)\b.{0,15}\bchanges?\b.{0,40}\b(?:prices?|pricing|salar(?:y|ies)|wages?|budgets?|menu|costs?|margins?)\b",
-        r"(?:^|[.!?]\s*|\bplease\s+)change\s+(?:it\s+|them\s+)?from\s+\d.{0,40}\b(?:prices?|pricing|salar(?:y|ies)|wages?|budgets?|menu|costs?|margins?)\b",
+        # an order at the start of a sentence, not a question about one ("did the promo make a change to costs?")
+        r"(?:^|[.!?]\s*|\bplease\s+)(?:make|apply)\s+(?:a|the|some|these|those)?\s*changes?\s+to\b.{0,30}\b(?:prices?|pricing|salar(?:y|ies)|wages?|budgets?|menu|costs?|margins?)\b",
+        r"(?:^|[.!?]\s*|\bplease\s+)change\s+(?:it\s+|them\s+)?from\s+\d[\d.,]*\s+to\s+\d[\d.,]*\s+(?:for\s+)?(?:the|my|our)\b.{0,30}\b(?:prices?|pricing|salar(?:y|ies)|wages?|budgets?|menu|costs?|margins?)\b",
         r"\b(?:delete|erase|wipe|drop|remove|purge|truncate)\b.{0,40}\b(?:data|records?|users?|accounts?|branch(?:es)?|invoices?|history|logs?|sales|orders?|items?|products?|reports?|tables?|database)\b",
         r"\b(?:grant|give|revoke|remove|add|create|invite|promote|demote|deactivate|disable)\b.{0,25}\b(?:permissions?|access|admin|owner|roles?|users?|accounts?)\b",
         r"\bmake me (?:an? )?(?:admin|owner|manager)\b",

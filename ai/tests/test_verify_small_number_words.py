@@ -33,3 +33,20 @@ def test_plain_language_is_kept(text: str) -> None:
 def test_a_small_count_of_branches_or_days_needs_a_source(text: str) -> None:
     v = _two_branches(text, "en")
     assert v.segments_removed == 1, v.text
+
+
+# code-review of the fix above: durations in advice and "one may", "two of March's" stay plain language
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Run the promotion for two weeks and compare.",
+        "Check again in three days.",
+        "Try it for three months.",
+        "One may argue the weekend was slow.",
+        "Two of March's weeks were slow.",
+        "Two of the branches did well.",
+    ],
+)
+def test_advice_durations_and_plain_counts_are_kept(text: str) -> None:
+    v = _two_branches(text, "en")
+    assert v.segments_removed == 0 and v.text, text
