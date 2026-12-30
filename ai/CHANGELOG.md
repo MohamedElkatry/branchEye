@@ -18,6 +18,10 @@ Three P1 findings of the 30 Dec read-only review: tenant/branch isolation and se
   part (`branch_id: null`, a `scope` word other than "branch", a scope without a branch) for a user not proven to see
   every branch, and
   reads `by_branch` keys as branch rows. New: `tests/test_assistant_isolation_paths.py`.
+- **Security, run token (`app/main.py`, C-074):** outside dev a run without its own `service_token` is refused at once
+  (`400`, `service_token_missing`); the shared `BE_DOTNET_SERVICE_TOKEN` is no longer a fallback in production. Dev keeps
+  it. A token that is not a bearer token is refused (`service_token_invalid`), so no HTTP library error can quote it,
+  and a `422` no longer repeats the request body. New: `tests/test_p1_run_token.py`.
 
 ## Branch `fix/pre-launch-3` (26 Dec 2026, from `fix/pre-launch-2` de91b2a; local commits, not pushed)
 

@@ -412,6 +412,9 @@ Content-Type: application/json
  "engines": null, "publish": true}
 ```
 
+`service_token` is required outside dev: a run without it is refused at once with `400` `service_token_missing`
+(C-074). There is no shared fallback token in production.
+
 `engines: null` runs everything the tenant has data for. The answer comes at once:
 
 ```http

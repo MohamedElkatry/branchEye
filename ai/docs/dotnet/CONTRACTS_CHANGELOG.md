@@ -922,3 +922,21 @@ No schema change. **Pending .NET / frontend acknowledgement.**
 - A turn that runs out of time answers with what is already checked and ends with "I ran out of time: this is only part of
   the answer…"; with the C-031 fields, `status` is `partial` and `error_code` is `turn_deadline`. `/internal/chat/stream`
   always ends with an `answer` event.
+
+---
+
+## C-074: a run needs its own `service_token` outside dev (30 Dec 2026, branch `fix/p1-isolation`, not merged)
+
+**Security (P1-1 of the 30 Dec review); no change for a scheduler that already follows `DOTNET_INTEGRATION.md` §7.**
+`POST /internal/runs` without its own `service_token` (missing, null, empty or blank) is now answered at once, outside
+`BE_ENVIRONMENT=dev`, with **`400`** and `detail` starting with the closed code **`service_token_missing:`**. Nothing is
+queued or fetched. Until now the AI fell back to one shared `BE_DOTNET_SERVICE_TOKEN` for every tenant. In dev only that
+fallback stays (local runs against the fake .NET). A token is trimmed and must be a bearer token (RFC 6750 token68:
+letters, digits and `-._~+/`, then `=` padding; every JWT fits). Anything else (a line break, a space, a non-ASCII
+letter) is refused in every environment with `400` **`service_token_invalid:`**. Closed run refusal codes:
+`service_token_missing`, `service_token_invalid` (`app/main.py` `RUN_REFUSALS`). No answer or log line repeats a token.
+
+**Every `422` (all endpoints):** `detail` keeps `loc`, `msg` and `type` for each error and no longer carries FastAPI's
+`input` (or `ctx`/`url`): the input could be the whole request body, a `service_token` or a user's token included.
+
+**.NET must:** send a short-lived token for the tenant with every run, as §7 already says. Nothing else changes.
