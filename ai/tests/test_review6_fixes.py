@@ -40,3 +40,10 @@ def test_patterns_leave_out_a_branch_with_no_hourly_rows_and_say_so(monkeypatch)
     assert out.status == "completed"
     assert "B" not in {s["branch_id"] for s in out.result["scopes"]}
     assert any("B" in w and "hourly" in w for w in out.result["run"]["warnings"])
+
+
+def test_the_two_stock_cards_say_different_things() -> None:
+    from connect.i18n import MESSAGES
+
+    for lang in ("en", "ar"):
+        assert MESSAGES["rec.stock.stockout_risk"][lang] != MESSAGES["rec.stock.reorder_now"][lang]

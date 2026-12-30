@@ -763,8 +763,8 @@ MESSAGES: dict[str, dict[str, str]] = {
     },
     "rec.stock.stockout_risk.title": {"en": "Order before it runs out", "ar": "اطلب قبل النفاد"},
     "rec.stock.stockout_risk": {
-        "en": "Order about {qty} of {item}: about {days} days of stock left.",
-        "ar": "اطلب نحو {qty} من {item}: المخزون يكفي نحو {days} يومًا.",
+        "en": "Order about {qty} of {item} now: about {days} days of stock left, less than a delivery takes.",
+        "ar": "اطلب نحو {qty} من {item} الآن: المخزون يكفي نحو {days} يومًا، أقل من مدة التوريد.",
     },
     "rec.stock.reorder_now.title": {"en": "Reorder", "ar": "أعد الطلب"},
     "rec.stock.reorder_now": {
