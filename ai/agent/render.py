@@ -22,8 +22,8 @@ LABEL_AR = {"DEMO DATA — NOT PRODUCTION VALIDATED": "بيانات تجريبي
 
 
 def plain(value: float) -> str:
-    """The exact value with grouped thousands: 182450.0 -> "182,450", 29.81 -> "29.81"."""
-    text = f"{Decimal(repr(float(value))):,f}"
+    """The exact value with grouped thousands: 182450.0 -> "182,450", 29.81 -> "29.81", -0.0 -> "0"."""
+    text = f"{Decimal(repr(float(value) + 0.0)):,f}"
     return text.rstrip("0").rstrip(".") if "." in text else text
 
 

@@ -8,14 +8,28 @@ Why: on the 195 bench runs the model read "sales" as profit and left the city ou
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass, field
+from datetime import date
+from difflib import SequenceMatcher
 from typing import Any
 
-from agent.router import MONTHS, METRICS, periods_named
+from agent.router import METRICS, MONTHS
 from agent.words import normalize
+from eval.model_bench.dates import FUTURE, UNKNOWN, WEEKDAYS, times
 
 # Patterns read normalize()d text. The first pattern that matches takes its words: "food cost" is not "cost" again below.
 _MEASURES: list[tuple[str, str]] = [
+    (
+        "aov",
+        r"\baov\b|\b(?:average|avg|mean) (?:order|ticket|basket|check|bill|transaction)(?: (?:value|size))?\b|\b(?:order|ticket|basket) (?:value|size)\b"
+        r"|(?:متوسط|معدل) (?:قيمه |سعر )?(?:ال)?(?:طلب|طلبات|طلبيه|فاتوره|فواتير|سله)(?!\w)|قيمه الطلب(?!\w)",
+    ),
+    (
+        "orders",
+        r"(?<!purchase )(?<!supplier )\borders\b(?! (?:from|to)\b)|\border count\b|(?:عدد|كم|كام) (?:ال)?(?:طلب|طلبات|فاتوره|فواتير)(?!\w)(?! (?:ال)?(?:شراء|مورد))"
+        r"|(?<!\w)[وب]?(?:ال)?طلبات(?!\w)(?! (?:ال)?(?:شراء|مورد))",
+    ),
     (
         "waste_pct",
         r"\bwaste (?:cost )?(?:%|pct\b|percent(?:age)?\b|share\b|ratio\b|rate\b)|(?:نسبه|معدل) (?:تكلفه )?(?:ال)?هدر",
@@ -38,6 +52,7 @@ _BARE = 2  # the last two: the topic's bare word, read as the share when branche
 AMOUNT = {"waste_pct": "waste_cost", "labour_pct": "labour_cost"}  # "how is waste?" asks about the cost and its items
 # What a measure is about, and the topics that are not measures
 TOPIC_OF = {
+    "orders": "orders", "aov": "orders",
     "net_sales": "sales", "operating_profit": "profit", "operating_margin_pct": "margin", "cost_of_sales_pct": "food_cost",
     "waste_pct": "waste", "waste_cost": "waste", "labour_pct": "labour", "labour_cost": "labour", "overtime_hours": "labour",
 }  # fmt: skip
@@ -46,12 +61,21 @@ _TOPICS = {
     "supplier_prices": r"\bsuppliers?\b|\bvendors?\b|مورد",
     "inventory": r"\bstock\b|\binventory\b|\brun(?:s|ning)? out\b|\bstock-?outs?\b|مخزون|نواقص",
 }
+_FORM_UNIT = {"today": "day", "this_week": "week", "last_week": "week", "this_month": "month", "last_month": "month"}
+_FIGURES = ("kpi", "compare_branches", "biggest_change_detail", "profit_drivers")
 DETAILS = ["waste", "labour", "supplier_prices"]  # what can be shown for the branch whose measure moved most
-_CITIES = {  # the English name a branch record carries -> the Arabic one a question uses
+_CITIES = {  # the English name a branch record carries -> the Arabic one a question uses, without its article
     "riyadh": "رياض", "jeddah": "جده", "makkah": "مكه", "mecca": "مكه", "madinah": "مدينه المنوره", "medina": "مدينه المنوره",
     "dammam": "دمام", "khobar": "خبر", "al khobar": "خبر", "dhahran": "ظهران", "jubail": "جبيل", "taif": "طائف", "tabuk": "تبوك",
     "abha": "ابها", "khamis mushait": "خميس مشيط", "buraidah": "بريده", "hail": "حائل", "yanbu": "ينبع", "najran": "نجران",
-    "jazan": "جازان", "al ahsa": "احساء", "hofuf": "هفوف",
+    "jazan": "جازان", "al ahsa": "احساء", "hofuf": "هفوف", "dubai": "دبي", "abu dhabi": "ابو ?ظبي", "sharjah": "شارقه",
+    "ajman": "عجمان", "doha": "دوحه", "manama": "منامه", "muscat": "مسقط", "amman": "عمان", "beirut": "بيروت",
+    "cairo": "قاهره", "alexandria": "اسكندريه", "giza": "جيزه", "mansoura": "منصوره", "tanta": "طنطا",
+}  # fmt: skip
+COUNTRIES = {  # the ISO code a branch record carries -> the names a question uses
+    "SA": ("saudi arabia|saudi|ksa", "سعوديه"), "AE": ("uae|united arab emirates|emirates", "امارات"), "EG": ("egypt", "مصر"),
+    "KW": ("kuwait", "كويت"), "QA": ("qatar", "قطر"), "BH": ("bahrain", "بحرين"), "OM": ("oman", "عمان"),
+    "JO": ("jordan", "اردن"), "LB": ("lebanon", "لبنان"), "US": ("usa|united states|america", "امريكا"),
 }  # fmt: skip
 _EXCEPT = r"(?:\b(?:except|excluding|besides|other than|apart from|but not|not counting)\b(?: for)?|(?<!\w)(?:(?:ما ?)?عدا|باستثناء|بدون|غير|الا)(?!\w))"
 _ENDS = {  # the end of a ranking; best and worst depend on the measure
@@ -86,20 +110,26 @@ _NOT = re.compile(  # the size is a ceiling, or the change did not happen: left 
     r"\b(?:not|no (?:more|less)|at most|up to|or less)\b|n't\b|او اقل|علي الاكثر|(?<!\w)[وف]?(?:لم|ما|مو|مش|لا)(?!\w)"
 )
 _PERCENT = re.compile(r"[%٪]|\b(?:per ?cent|percentage|pct)\b|نسبه|(?:بال|في ال)(?:مئه|مائه|ميه)(?!\w)")
-_TIME = re.compile(  # any word for a time, whole words: «عام» (year) is in «طعام» (food)
-    rf"\b(?:today|yesterday|days?|weeks?|months?|quarters?|years?|20\d\d|{'|'.join(m for m in MONTHS if m != 'may')})\b"
-    r"|(?<!\w)[وف]?(?:لل|[بك]?ال|هال|[بلك])?(?:يوم|امس|امبارح|البارح|اسبوع|شهر|سنه|عام|ربع|ايام|اسابيع|شهور|اشهر)(?:ين)?(?!\w)"
-)
-_AGO = r"(?:اللي )?(?:فات|راح|الماضي|الفايت|السابق)"
-_BASELINE = re.compile(  # "down versus last month" asks about this month; the other one is what it is compared with
-    r"\b(?:versus|vs\.?|against|than|compared (?:to|with)|compare\b[^.?!]{0,60} (?:to|with)) (?:the )?last (?:week|month)\b"
-    rf"|(?:مقابل |مقارنه (?:ب|مع |ل)|(?<!\w)(?:و|ن)?قارن[^.?!]{{0,60}} (?:ب|مع )|(?:{_CHANGES['fall']}|{_CHANGES['rise']}|اكثر|اقل|اعلي)\w*(?: \w+){{0,3}}? عن )"
-    rf"(?:ال)?(?:شهر|اسبوع) {_AGO}"
+_AHEAD = re.compile(  # asks for a forecast, with or without the days
+    r"forecast|predict|projection|توقع|\b(?:how\s+(?:much|many)|what|which|when)\b[^.?!]{0,40}\b(?:will|going\s+to)\b|^\W*will\b(?!\s+you)"
+    r"|(?<!\w)(?:[هح]|س|(?:راح|رح)\s+)[نيت](?:بيع|كون|زيد|نزل|رتفع|نخفض|وصل)"
 )
 _REST = re.compile(r"\b(?:others?|rest)\b|باقي|بقيه|الثاني(?:ه|ين)|الاخري")
 _CLAUSE_END = re.compile(r"[,.](?!\d)|[;؛?:\n]")
 _FILLER = r"(?:\s+(?:in|the|my|our|all|branch(?:es)?|في|فرع|فروع|فرعي|فروعي|مدينه|حق))*\s+"
 _CHANGE = "|".join(_CHANGES.values())
+_TOTAL = re.compile(r"\b(?:total|overall|altogether|combined|sum)\b|اجمالي|مجموع|مجمل")
+# "this branch": the one on the user's screen
+_HERE = re.compile(
+    r"\b(?:this|my|the|our) (?:branch|store|outlet|restaurant|shop|location)\b(?! (?:with|that)\b)|\bhere\b|(?<!\w)(?:هنا|هني)(?!\w)"
+    r"|(?:(?:هذا|هذي) ال|(?<!\w)[بل]?هال)(?:فرع|محل|مطعم)(?!\w)|(?<!\w)(?:[بل]?ال|لل)(?:فرع|محل|مطعم)(?!\w)(?! (?:ال(?!حالي)|اللي))"
+)
+# what the figures are not split by here (get_sales_breakdown and get_product_matrix have no workflow yet)
+_SPLIT = re.compile(
+    r"\b(?:peak|busiest|busy|rush) (?:hours?|times?|days?)\b|\b(?:by|per|each|every) (?:hour|day|weekday|item|customer|cashier|employee)\b|\b(?:hourly|daily)\b"
+    r"|\bproducts?\b|\bitems\b|\bmenu\b|\bbest-? ?sell\w*|\bcategor(?:y|ies)\b|\bchannels?\b|\bdelivery\b|\btake-?away\b|\bdine-?in\b|\bcustomers?\b|\bguests?\b"
+    r"|ذروه|زحمه|(?:حسب|كل|لكل|بال) ?(?:ال)?(?:ساعه|يوم)(?!\w)|(?<!\w)يوميا(?!\w)|منتج|(?:ال)?(?:صنف|اصناف)(?!\w)|منيو|توصيل|(?<!\w)(?:ال)?(?:قناه|قنوات)(?!\w)|عملاء|زبا[يئ]ن"
+)
 _MOST_MOVED = re.compile(  # "fell the most", "the biggest drop": ranked by the change, not by the figure
     rf"(?:{_ENDS['high']})(?:\s+\w+){{0,2}}\s+(?:{_CHANGE})|(?:{_CHANGE})\w*(?:\s+(?!and\b|و)\w+){{0,4}}\s+(?:{_ENDS['high']})"
 )
@@ -119,14 +149,99 @@ _CONNECTIVE = re.compile(
 )
 
 
+# ---- a name in a branch's place that is none of the user's. Case tells a name in English, so it is read from the message
+_NAME = r"[A-Z][\w-]*(?: [A-Z][\w-]*)*"
+_SHOP = r"(?:[Bb]ranch|[Ss]tore|[Oo]utlet|[Rr]estaurant|[Ss]hop|[Ll]ocation)"
+_AT = re.compile(
+    rf"\bat (?:the |my |our )?({_NAME})|({_NAME}) {_SHOP}\b|\b{_SHOP} (?:number |no\.? ?)?#?({_NAME}|\d+)(?!\w)"
+)
+_NAMED = re.compile(  # about figures alone these are places too; about prices or stock they can be an item or a supplier
+    rf"\b(?:in|for|from|near|with|and|vs\.?|versus|than|between|about|is|are|did|does|was|has) (?:the )?({_NAME})|({_NAME})(?='s\b)"
+)
+_NUMBERED = rf"(?:{_SHOP}|فرع) (?:number |no\.? ?|رقم )?#?"
+_ITEMS = re.compile(r"\bprices?\b|\bstock\b|سعر|اسعار|مخزون")
+_ARABIC_BRANCH = re.compile(
+    r"(?<!\w)(?<!اي )(?<!كل )(?<!انهي )(?<!وش )(?<!ايش )(?:[بل]?ال|لل|[وبل])?فرع (?:رقم )?#?(\d+|ال(?!لي(?!\w)|ي(?!\w)|ذي|تي)\w+)"
+)
+_TITLE = re.compile(
+    r"(?<=\s)(?:At|In|For|The|This|Of|And|Is|Are|Was|Were|Did|My|Last|By|To)\b"
+)  # What Were Sales At ...
+_NO_NAME = set(
+    "i a an the al my our your this that these those last next past each every any all one both new main top best worst highest lowest total net gross"
+    " what which how why when where who whose it there here let show compare give tell list rank find get is are was were do does did has have can"
+    " could please about arabic english excel pdf branch branches store stores outlet outlets restaurant restaurants shop shops location locations"
+    " day days week weeks month months quarter year years today yesterday tomorrow time ramadan eid hajj national founding christmas summer winter"
+    " riyal riyals dirham dirhams pound pounds sept sales profit cost costs".split()
+) | {*MONTHS, *WEEKDAYS}  # fmt: skip
+
+
+def _sound(word: str) -> str:
+    """A name without what its spellings differ in: Malqa, Malga, Malka; Corniche, Kornish."""
+    text = re.sub(r"[aeiouyw]|h$", "", re.sub(r"[qgc]", "k", re.sub(r"[cs]h", "s", word)))
+    return re.sub(r"(.)\1+", r"\1", text)
+
+
+def _same(a: str, b: str) -> bool:
+    """Two spellings of one name. Two consonants say little by themselves: Road is not Riyadh."""
+    alike, sound = SequenceMatcher(None, a, b).ratio(), _sound(a)
+    return alike >= 0.85 or (alike >= (0.6 if len(sound) > 2 else 0.7) and sound == _sound(b))
+
+
+def _strangers(raw: str, text: str, measured: str, own: list[str]) -> tuple[list[str], list[str]]:
+    """Names in a branch's place that are not like any of the user's own (`own`: names, ids, places): those that surely
+    stand for a place, and those that do when the question is about figures. `measured`: the text without its measures."""
+    known = {word for name in own for word in re.findall(r"\w+", normalize(name))} - _NO_NAME
+
+    def strange(m: re.Match[str]) -> Iterator[str]:
+        at = next(i for i in range(1, len(m.groups()) + 1) if m[i])
+        words = [
+            w[0]
+            for w in re.finditer(r"[\w-]+", m[at])
+            if "\x00" not in measured[m.start(at) + w.start() : m.start(at) + w.end()]
+            and normalize(w[0]) not in _NO_NAME
+            and not re.fullmatch(r"[A-Z]+|(?:Q|H|W|FY)\d+", w[0])  # SAR, KPI, Q3
+        ]
+        if words and not any(_same(normalize(w), k) for w in words for k in known):
+            yield " ".join(words)
+
+    named_in_english = all(re.search(r"[A-Za-z]", name) for name in own)
+    if len(raw) != len(text) or not named_in_english or not own or _TITLE.search(raw) or raw.isupper():
+        sure, maybe = [], []
+    else:
+        sure = [x for m in _AT.finditer(raw) for x in strange(m)]
+        maybe = [x for m in _NAMED.finditer(raw) for x in strange(m)] if not _ITEMS.search(text) else []
+    ends = "|".join(_ENDS.values())
+    for m in _ARABIC_BRANCH.finditer(measured):
+        word = m[1]
+        bare = word.removeprefix("ال")
+        if word.isdigit() and not any(re.search(rf"(?<!\d){word}(?!\d)", name) for name in own):
+            sure.append(word)
+        elif not word.isdigit() and not (bare in _TIME_WORDS or re.fullmatch(ends, word) or any(bare in k for k in known)):  # fmt: skip
+            maybe.append(raw[m.start(1) : m.end(1)] if len(raw) == len(text) else word)
+    return list(dict.fromkeys(sure)), list(dict.fromkeys(x for x in maybe if x not in sure))
+
+
+_TIME_WORDS = {"يوم", "اسبوع", "شهر", "سنه", "عام", "ربع", "نهارده", "حالي", "ماضي", "فايت", *MONTHS, *WEEKDAYS}
+
+
 @dataclass
 class Reading:
     measures: list[str] = field(default_factory=list)  # as in hybrid.MEASURES, in the order of the question
     bare: set[str] = field(default_factory=set)  # measures named by their topic alone: "waste", not "waste %"
     topics: list[str] = field(default_factory=list)  # values of TOPIC_OF and keys of _TOPICS, in the same order
-    period: str | None = None  # the one period named, in the tools' format
-    dated: bool = False  # it names a time, also one the tools' format has no word for: "yesterday"
-    cities: list[str] = field(default_factory=list)
+    period: str | None = None  # the one period named, in the tools' format; UNKNOWN or FUTURE (dates.py)
+    both: list[str] = field(default_factory=list)  # two periods named side by side, the earlier first
+    against: str | None = None  # what the period is compared with
+    implied: bool = False  # only that is named: "and compared with last year?"
+    changed: bool = False  # it asks how a figure moved, not only what it is
+    dated: bool = False  # it names a time, also one that is not read
+    left: set[str] = field(default_factory=set)  # the units of the time words that are not read
+    cities: list[str] = field(default_factory=list)  # and countries, by their ISO code
+    strange: list[str] = field(default_factory=list)  # places named that are none of the user's, in the user's words
+    unsure: list[str] = field(default_factory=list)  # names that are one if the question is about figures
+    here: bool = False  # "this branch"
+    split: bool = False  # by product, hour, day, channel or customer
+    total: bool = False  # over all of the branches
     left_out: list[str] = field(default_factory=list)  # "all branches except Jeddah"
     excepted: bool = False  # it leaves something out, maybe a branch by its name
     percent: bool = False  # a percent sign that no measure above took: "labour over 25%"
@@ -146,14 +261,41 @@ class Reading:
 
 
 def _city_pattern(city: str) -> str:
-    english, arabic = re.escape(normalize(city)), _CITIES.get(normalize(city))
+    """A city or, by its ISO code, a country, as a question names it."""
+    english, arabic = COUNTRIES.get(city) or (re.escape(normalize(city)), _CITIES.get(normalize(city)))
     if not arabic:
-        return rf"(?<!\w){english}(?!\w)"
-    return rf"(?<!\w)(?:{english}|[وف]?(?:لل|[بك]?ال|[بلك])?{arabic})(?!\w)"
+        return rf"(?<!\w)(?:{english})(?!\w)"
+    return rf"(?<!\w)(?:{english}|[وف]?(?:لل|[بك]?ال|[بلك])?(?:{arabic}))(?!\w)"
 
 
-def read(message: str, cities: list[str], names: dict[str, str] | None = None) -> Reading:
-    """What the words of one message state. `names`: the user's branches, id -> name."""
+def _known_strangers(raw: str, text: str, cities: list[str], names: str) -> list[str]:
+    """Cities and countries code knows, named in the question and none of the user's. `names`: the user's branch names."""
+    arabic = {(COUNTRIES.get(c) or ("", _CITIES.get(normalize(c))))[1] for c in cities} - {None}
+    out = []
+    for place in sorted([*_CITIES, *COUNTRIES], key=len, reverse=True):
+        in_arabic = COUNTRIES[place][1] if place in COUNTRIES else _CITIES[place]
+        if place in COUNTRIES and not COUNTRIES.keys() & set(cities):
+            continue  # the user's own countries are not known
+        if place in cities or in_arabic in arabic or place in map(normalize, cities):
+            continue
+        if (m := re.search(_city_pattern(place), text)) and m[0] not in names:
+            shown = raw[m.start() : m.end()] if len(raw) == len(text) else m[0]
+            shown = re.sub(r"^[وف]?(?:لل|[بك]ال)(?=\w{3})", "ال", shown)
+            out.append(shown if shown.isascii() or shown.startswith("ال") else re.sub(r"^[وفبلك]+(?=\w{3})", "", shown))
+            text = text[: m.start()] + "\x01" * len(m[0]) + text[m.end() :]
+    return out
+
+
+def read(
+    message: str,
+    cities: list[str],
+    names: dict[str, str] | None = None,
+    today: date | None = None,
+    whole: bool = True,
+) -> Reading:
+    """What the words of one message state. `cities`: of the user's branches, and their countries' ISO codes. `names`:
+    the user's branches, id -> name. `whole`: every one has a name and a city, so that a place that is none of them is
+    not the user's."""
     text = normalize(message)
     found: list[tuple[int, str]] = []
     rest, plain = text, set[str]()
@@ -165,10 +307,9 @@ def read(message: str, cities: list[str], names: dict[str, str] | None = None) -
             rest = rest[: m.start()] + "\x00" * (m.end() - m.start()) + rest[m.end() :]
     topics = [(at, TOPIC_OF[name]) for at, name in found]
     topics += [(m.start(), name) for name, pattern in _TOPICS.items() for m in re.finditer(pattern, text)]
-    base = _BASELINE.search(text)
-    periods = list(dict.fromkeys(periods_named(text[: base.start()] + " " + text[base.end() :] if base else text)))
-    if base and not periods:
-        periods = ["this_week" if "week" in base[0] or "اسبوع" in base[0] else "this_month"]
+    when = times(text, today or date.today(), [*(names or {}).values(), *cities])
+    unclear = next((p for p in (UNKNOWN, FUTURE) if p in when.asked or p == when.against), None)
+    unclear = UNKNOWN if len(when.asked) > 2 else FUTURE if _AHEAD.search(text) else unclear
     ends = [name for name, pattern in _ENDS.items() if re.search(pattern, text)]
     turns = [name for name, pattern in _MOVES.items() if re.search(pattern, text)]
     first = _CONDITION.search(text)
@@ -188,8 +329,13 @@ def read(message: str, cities: list[str], names: dict[str, str] | None = None) -
         measures=list(dict.fromkeys(name for _, name in places)),
         bare=plain,
         topics=list(dict.fromkeys(name for _, name in sorted(topics))),
-        period=periods[0] if len(periods) == 1 and periods[0] != "?" else None,
-        dated=bool(periods) or bool(_TIME.search(text)),
+        period=unclear or (when.asked[0] if len(when.asked) == 1 else None),
+        both=when.asked if len(when.asked) == 2 and not unclear else [],
+        against=when.against,
+        implied=when.implied,
+        changed=not first and bool(when.against or len(when.asked) == 2 or re.search(_CHANGE, text)),
+        dated=bool(when.asked or when.left),
+        left=when.left,
         percent=bool(_PERCENT.search(rest)),
         excepted=bool(re.search(_EXCEPT, text)),
         group=bool(_GROUP.search(text)),
@@ -203,11 +349,20 @@ def read(message: str, cities: list[str], names: dict[str, str] | None = None) -
         end=ends[0] if len(ends) == 1 else None,
         move=turns[0] if len(turns) == 1 else None,
         most_moved=bool(_MOST_MOVED.search(text)),
+        here=bool(_HERE.search(text)),
+        split=bool(_SPLIT.search(text)),
+        total=bool(_TOTAL.search(text)),
         leans=bool(_CONNECTIVE.match(text)) or len(text.split()) <= 4,
     )
     if not out.excepted and not _REST.search(text):
         known = {b: normalize(name) for b, name in (names or {}).items() if len(name) > 3}
-        out.branches = [b for b, name in known.items() if re.search(rf"(?<!\w){re.escape(name)}(?!\w)", text)]
+        said = {b: name for b, name in known.items() if re.search(rf"(?<!\w){re.escape(name)}(?!\w)", text)}
+        # a code; one that is a number needs the word before it: "branch 3", «فرع رقم 3»
+        codes = [
+            b for b in names or {}
+            if re.search((_NUMBERED if b.isdigit() else r"(?<!\w)") + re.escape(normalize(b)) + r"(?!\w)", text)
+        ]  # fmt: skip
+        out.branches = [b for b in names or {} if b in said or b in codes]
     some_city = "|".join(map(_city_pattern, cities)) or r"(?!)"
     listed = (
         rf"{_EXCEPT}{_FILLER}(?:{some_city})(?:\s*(?:,|&|\band\b|\bor\b|(?<!\w)(?:و|او)(?!\w))*\s*(?:{some_city}))*"
@@ -218,6 +373,12 @@ def read(message: str, cities: list[str], names: dict[str, str] | None = None) -
             out.left_out.append(city)
         elif re.search(_city_pattern(city), text):
             out.cities.append(city)
+    if names and whole and not out.excepted:  # what is left out need not be there
+        raw = "".join(c for c in message if normalize(c))  # as long as the text, so that places in one are in the other
+        out.strange = _known_strangers(raw, text, cities, normalize(" ".join(names.values())))
+        own = [*names.values(), *names, *(COUNTRIES[c][0] if c in COUNTRIES else c for c in cities)]
+        sure, out.unsure = _strangers(raw, text, rest, own)
+        out.strange += [x for x in sure if not any(x in y or y in x for y in out.strange)]
     return out
 
 
@@ -228,24 +389,28 @@ def complete(said: Reading, before: Reading) -> Reading:
     if not said.measures:
         said.measures, said.bare = before.measures, before.bare
     if not said.dated:
-        said.period, said.dated = before.period, before.dated
+        said.period, said.both, said.dated, said.left = before.period, before.both, before.dated, before.left
+        said.against, said.changed = before.against, said.changed or before.changed
+    elif said.implied and before.period:
+        said.period = before.period
     said.end, said.move = said.end or before.end, said.move or before.move
     return said
 
 
-def earlier(history: list[dict[str, Any]], cities: list[str]) -> Reading:
+def earlier(history: list[dict[str, Any]], cities: list[str], today: date | None = None) -> Reading:
     """The reading of the user's previous question, itself completed by the ones it leans on."""
     before = Reading()
     for message in (str(m.get("content", "")) for m in history if m.get("role") == "user"):
-        before = complete(read(message, cities), before)
+        before = complete(read(message, cities, today=today), before)
     return before
 
 
 def settle(
-    intent: dict[str, Any], said: Reading, before: Reading, city_of: dict[str, str]
+    intent: dict[str, Any], said: Reading, before: Reading, places: dict[str, set[str]], page: dict[str, str]
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """The model's form with the words' reading over it, and what that changed: field -> [the model's, the words']. `said`
-    is complete()d; `before` is the reading of the user's previous question. `city_of`: the user's branches."""
+    is complete()d; `before` is the reading of the user's previous question. `places`: the user's branches, each with its
+    city and country. `page`: the screen, checked against the user's scope (agent/context.py safe_page)."""
     form, changed = dict(intent), dict[str, Any]()
 
     def put(name: str, value: Any) -> None:
@@ -285,14 +450,27 @@ def settle(
         ranked = TOPIC_OF[form.get("metric") or "operating_profit"]
         if detail := next((t for t in said.topics if t in DETAILS and t != ranked), None):
             put("detail", detail)  # "... then show its waste": of the branch found, not of all of them
-    if said.period:
-        put("period", said.period)
+    if said.period or said.both:
+        put("period", said.period or said.both[1])
     elif not said.dated:
-        put("period", "this_month")
+        put("period", page.get("period") or "this_month")
+    elif (units := said.left - {"day"}) and _FORM_UNIT.get(str(form.get("period"))) not in units:
+        put("period", UNKNOWN)  # a quarter, say, in words nobody reads: the form has no such period to guess
+    if form.get("workflow") == "unsupported" and len(measures) == 1 and form["period"] not in _FORM_UNIT:
+        put("workflow", "kpi")  # dates the form has no word for: that is why the model gave up on the question
+    if measures and TOPIC_OF[measures[0]] == "orders" and form.get("workflow") not in (*_FIGURES, "conditional", *said.topics):  # fmt: skip
+        put("workflow", "kpi")  # the form has no such measure
 
-    named = [b for b in form.get("branches") or [] if b in city_of]
-    here = [b for b, c in city_of.items() if c in (said.cities or city_of.values()) and c not in said.left_out]
-    if said.left_out:
+    named = [b for b in form.get("branches") or [] if b in places]
+    about_figures = form.get("workflow") in (*_FIGURES, "labour", "unsupported")
+    said.strange += [x for x in said.unsure if about_figures and (x.isascii() or not named)]
+    # "Riyadh, Saudi Arabia" is the city
+    wide = {c for at in places.values() if at & (set(said.cities) - COUNTRIES.keys()) for c in at if c in COUNTRIES}
+    areas, left_out = set(said.cities) - wide, set(said.left_out)
+    here = [b for b, at in places.items() if (not said.cities or at & areas) and not at & left_out]
+    if said.strange:
+        put("branches", [b for b in places if b in said.branches or (said.cities and b in here)])
+    elif said.left_out:
         if not named or not set(named) <= set(
             here
         ):  # else the model left out what the words do, and maybe a branch too
@@ -304,5 +482,7 @@ def settle(
             put("branches", here)
     elif not named and form.get("city"):
         # the model's own city, so not a difference from the words
-        form["branches"] = [b for b, c in city_of.items() if c == form["city"]]
+        form["branches"] = [b for b, at in places.items() if form["city"] in at]
+    elif said.here and page.get("branch_id") in places and (not named or len(named) == len(places)):
+        put("branches", [page["branch_id"]])
     return form, changed

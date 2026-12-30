@@ -154,10 +154,10 @@ def test_the_model_sees_directions_but_no_figure_code_or_pack_size(explained):
 def test_a_sentence_the_validator_rejects_goes_alone_and_the_figures_beside_it_stay(explained):
     llm = ScriptedJSON(
         {"workflow": "profit_drivers", "city": "Riyadh", "period": "this_month", "top_n": 3},
-        reasons=["Supplier prices squeezed the margin.", "Olaya's waste cost nearly doubled.", "Overtime piled up."],
+        reasons=["Supplier prices squeezed the margin.", "Olaya's waste cost nearly tripled.", "Overtime piled up."],
     )
     row = run.run_case_b(llm, CASES["key_profit_en"])
-    assert "waste cost 14,420 SAR" in row["answer"] and "nearly doubled" not in row["answer"]
+    assert "waste cost 14,420 SAR" in row["answer"] and "nearly tripled" not in row["answer"]
     assert "Overtime piled up." in row["answer"] and row["trace"]["prose_dropped"] == 1
     assert row["checks"]["top3"] and row["checks"]["grounded"], row["checks"]
 

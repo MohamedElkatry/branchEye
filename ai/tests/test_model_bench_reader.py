@@ -9,6 +9,7 @@ import pytest
 
 from contracts.tools import ChatRequest
 from eval.model_bench import fixtures, hybrid
+from eval.model_bench.dates import UNKNOWN
 from eval.model_bench.reader import earlier, read
 
 CITIES = ["Jeddah", "Riyadh"]
@@ -551,10 +552,19 @@ def test_a_fall_in_prices_is_still_a_fall():
     assert "Biggest price rise" not in ask("Which supplier prices fell?", {"workflow": "supplier_prices"})["answer"]
 
 
-@pytest.mark.parametrize("message", ["sales yesterday?", "وأمس؟", "and in November?"])
-def test_a_follow_up_with_its_own_time_does_not_take_the_old_one(message):
+@pytest.mark.parametrize(
+    "message, period",
+    [
+        ("sales yesterday?", "2026-12-27..2026-12-27"),
+        ("وأمس؟", "2026-12-27..2026-12-27"),
+        ("and in November?", "last_month"),
+        ("and last weekend?", UNKNOWN),
+    ],
+)
+def test_a_follow_up_with_its_own_time_does_not_take_the_old_one(message, period):
     before = [{"role": "user", "content": "What were sales at Olaya last week?"}]
-    assert earlier([*before, {"role": "user", "content": message}], CITIES).period is None
+    history = [*before, {"role": "user", "content": message}]
+    assert earlier(history, CITIES, fixtures.NOW.date()).period == period
 
 
 @pytest.mark.parametrize("message", ["وتكلفة الطعام؟", "and this branch?", "وجدة؟"])
