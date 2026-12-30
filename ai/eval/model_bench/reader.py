@@ -139,6 +139,11 @@ def _bar(text: str) -> tuple[str, float] | None:
     return (">" if m["up"] else "<"), float(m["num"].replace(",", "")) * times
 
 
+_ABOUT = re.compile(  # about the assistant itself: who it is, what it can do
+    r"\bwho are you\b|\bwhat (?:can|do) you (?:do|help)\b|\bwhat are you\b|\bhow can you help\b"
+    r"|(?<!\w)(?:مين|من) (?:انت|انتي|حضرتك)(?!\w)|(?<!\w)(?:وش|ايش|ايه|شو|ماذا) (?:تقدر|تقدري|يمكنك|بتعمل|تسوي)"
+    r"|(?<!\w)(?:وش|ايش|ايه) (?:الاشياء|الحاجات)? ?(?:اللي|الي) (?:تقدر|تعرف)"
+)
 _EVERY = re.compile(
     r"\b(?:all (?:(?:of )?(?:my|our|the) )?branch(?:es)?|every branch)\b|(?<!\w)(?:كل|جميع) (?:ال)?فروع"
 )
@@ -277,6 +282,7 @@ class Reading:
     every: bool = False  # "all branches", «كل الفروع»: no narrower scope from before
     items: set[str] = field(default_factory=set)  # words that can name an item (items.py)
     bar: tuple[str, float] | None = None  # "more than 240k": (">", 240000.0); not in a condition
+    about: bool = False  # "who are you?", «وش تقدر تسوي؟»
     dated: bool = False  # it names a time, also one that is not read
     left: set[str] = field(default_factory=set)  # the units of the time words that are not read
     cities: list[str] = field(default_factory=list)  # and countries, by their ISO code
@@ -418,6 +424,7 @@ def read(
         group=bool(_GROUP.search(text)),
         condition=bool(first),
         bar=None if first else _bar(text),
+        about=bool(_ABOUT.search(text)),
         otherwise=other < len(text),
         test=test,
         op=("<" if re.search(r"less|اقل", sizes[test]) else ">") if test else None,

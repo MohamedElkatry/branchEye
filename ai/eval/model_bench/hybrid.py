@@ -89,20 +89,28 @@ MEASURES = {m: "get_kpis" for m in METRICS} | {
     "overtime_hours": "get_staffing_plan",
 }
 KPIS = [*METRICS, "orders", "aov"]  # what the KPI tools carry; the last two are read from the words, not by the model
-WORKFLOWS = {
-    "profit_drivers": "why profit (or sales) changed: root causes, waste, labour, supplier prices, the top problems",
-    "kpi": "one or more KPIs (sales, profit, cost of sales %, waste %, labour %) for branches in a period",
-    "compare_branches": "rank or compare branches by one metric",
-    "biggest_change_detail": "find the branch whose metric changed most, then show its waste, labour or supplier "
-    "prices",
-    "waste": "waste cost and the most wasted items",
-    "labour": "labour cost, overtime hours, over- and understaffing",
-    "supplier_prices": "supplier price changes",
-    "food_cost": "food cost (cost of sales %) and what drives it: supplier prices and waste",
-    "inventory": "stock levels and stock-out risk",
-    "conditional": "if a metric meets a condition do one workflow, otherwise another",
-    "unsupported": "anything the workflows above do not cover",
-}
+# What the assistant can do: the one list. Each workflow: how the model is told about it, and how the user is (en, ar;
+# empty for the ones that are a way of asking, not a thing shown). The prompt and "what can you do?" are made from it.
+CAPABILITIES: dict[str, tuple[str, str, str]] = {
+    "profit_drivers": ("why profit (or sales) changed: root causes, waste, labour, supplier prices, the top problems",
+                       "why profit or sales changed", "سبب تغيّر الأرباح أو المبيعات"),
+    "kpi": ("one or more KPIs (sales, profit, cost of sales %, waste %, labour %) for branches in a period",
+            "sales, profit, orders and cost percentages by branch and period, with totals and shares",
+            "المبيعات والأرباح والطلبات ونِسب التكاليف حسب الفرع والفترة، مع الإجماليات والنِّسب"),
+    "compare_branches": ("rank or compare branches by one metric", "branch rankings", "ترتيب الفروع"),
+    "biggest_change_detail": ("find the branch whose metric changed most, then show its waste, labour or supplier "
+                              "prices", "the branch that changed most", "الفرع الأكثر تغيّرًا"),
+    "waste": ("waste cost and the most wasted items", "waste", "الهدر"),
+    "labour": ("labour cost, overtime hours, over- and understaffing", "labour and overtime", "العمالة والعمل الإضافي"),
+    "supplier_prices": ("supplier price changes", "supplier prices", "أسعار الموردين"),
+    "food_cost": ("food cost (cost of sales %) and what drives it: supplier prices and waste", "food cost",
+                  "تكلفة الأغذية"),
+    "inventory": ("stock levels and stock-out risk", "stock and what may run out", "المخزون وما قد ينفد"),
+    "conditional": ("if a metric meets a condition do one workflow, otherwise another", "", ""),
+    "unsupported": ("anything the workflows above do not cover", "", ""),
+}  # fmt: skip
+WORKFLOWS = {w: c[0] for w, c in CAPABILITIES.items()}
+CAN = {lang: [c[i] for c in CAPABILITIES.values() if c[i]] for i, lang in ((1, "en"), (2, "ar"))}
 NO_DIGITS = "^[^0-9\u0660-\u0669\u06f0-\u06f9]*$"
 # One word of the explanation: no digit in any script, no quote or backslash (the string stays valid JSON), no
 # whitespace but the single space between words (a model that wanted a digit cannot pad with spaces instead).
@@ -154,7 +162,10 @@ def intent_prompt(req: ChatRequest, facts: Any, today: str) -> str:
         f"- {b}: {f.name} ({f.city})" for b in req.user.branch_ids if (f := facts.branches.get(b)) is not None
     )
     flows = "\n".join(f"- {k}: {v}" for k, v in WORKFLOWS.items())
-    return f"""You route a restaurant manager's question to one analytics workflow. Reply with JSON only.
+    return f"""You read questions for BranchEye's assistant for restaurant and cafe chains in Saudi Arabia and the Gulf; users
+ask in Arabic (Saudi, Gulf, Egyptian or MSA) or English. Code, not you, answers from the chain's own data with the
+workflows below; it takes no actions and has no data beyond them. Route the question to one workflow. Reply with JSON
+only.
 
 Today is {today}. The user's branches:
 {branches}
@@ -441,8 +452,10 @@ T: dict[str, dict[str, Any]] = {
         "cond_stop": "The condition you set does not hold for {branches}.",
         "unchecked": "The condition could not be checked for {branches}: no {metric} figure.",
         "other_period": "Note: {topic} came back for {got}, not for {asked}.",
-        "unsupported": "I can answer questions about sales, orders, profit, costs, waste, labour, supplier prices and "
-        "stock. Could you ask about one of those?",
+        "unsupported": "I can answer questions about " + "; ".join(CAN["en"]) + ". Could you ask about one of those?",
+        "about": "I'm BranchEye's assistant for your branches. From your branches' data I can show: "
+        + "; ".join(CAN["en"])
+        + ". I can't change data or take actions, and I only see the branches you have access to.",
         "none_left": "Without the ones you left out, there is no branch of yours to show.",
         "partial": "Incomplete: {topic} came back only for {covered}; no data for {missing}.",
         "left_out": "Left out: {topics}. Please ask about it on its own.",
@@ -607,8 +620,10 @@ T: dict[str, dict[str, Any]] = {
         "cond_stop": "الشرط الذي حددته غير متحقق في {branches}.",
         "unchecked": "تعذر التحقق من الشرط في {branches}: لا يوجد رقم عن {metric}.",
         "other_period": "ملاحظة: {topic} وصلت عن {got}، وليس عن {asked}.",
-        "unsupported": "أقدر أجاوب عن المبيعات والطلبات والأرباح والتكاليف والهدر والعمالة وأسعار الموردين والمخزون. "
-        "ممكن تسأل عن واحد منهم؟",
+        "unsupported": "أقدر أجاوب عن " + "؛ ".join(CAN["ar"]) + ". ممكن تسأل عن واحد منهم؟",
+        "about": "أنا مساعد BranchEye لفروعك. من بيانات فروعك أقدر أعرض: "
+        + "؛ ".join(CAN["ar"])
+        + ". ما أقدر أغيّر البيانات أو أنفّذ إجراءات، وأشوف فقط الفروع المسموح لك بها.",
         "none_left": "بدون الفروع التي استثنيتها، لا يبقى أي فرع من فروعك لعرضه.",
         "partial": "غير مكتمل: {topic} وصلت فقط لـ {covered}؛ لا توجد بيانات لـ {missing}.",
         "left_out": "لم يدخل في الجواب: {topics}. اسأل عنه في سؤال وحده.",
@@ -1942,6 +1957,8 @@ def _chat(llm: Any, req: ChatRequest, dotnet: Any) -> dict[str, Any]:
     split = said.split and not {"waste", "labour", "supplier_prices", "inventory"} & set(said.topics)
     if split and todo[0]["workflow"] in ("kpi", "compare_branches", "biggest_change_detail", "unsupported"):
         limit = "split"
+    elif said.about and not said.measures and not said.topics:
+        limit = "about"  # "who are you?", «وش تقدر تسوي؟»: from the list of what it can do
     elif intent["workflow"] == "unsupported" and not said.measures:
         limit = "unsupported"
     if said.strange and (only_away or not intent.get("branches")) and limit != "unsupported":
