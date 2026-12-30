@@ -350,6 +350,7 @@ T: dict[str, dict[str, Any]] = {
         "of_yours": "your branches ({branches})",
         "of_these": "{branches}",
         "share": "{branch}: {value}, {share} of the total",
+        "no_share": "Shares are not shown: the total is not above zero, or a branch is below zero. By branch:",
         "no_total": "No total {metric} {period}: no figure for {branches}.",
         "no_sum": "the figures do not add up to one total",
         "no_total_ratio": "A total {metric} cannot be totalled from these figures (it is not the average of the "
@@ -502,6 +503,7 @@ T: dict[str, dict[str, Any]] = {
         "of_yours": "لفروعك ({branches})",
         "of_these": "لـ {branches}",
         "share": "{branch}: {value}، أي {share} من الإجمالي",
+        "no_share": "لا تظهر النسب: الإجمالي ليس فوق الصفر، أو أحد الفروع تحت الصفر. حسب الفرع:",
         "no_total": "لا يوجد إجمالي {metric} {period}: لا يوجد رقم لـ {branches}.",
         "no_sum": "الأرقام لا تجتمع في إجمالي واحد",
         "no_total_ratio": "لا يمكن حساب إجمالي {metric} من هذه الأرقام (وهو ليس متوسط الفروع). حسب الفرع:",
@@ -774,7 +776,7 @@ class Workflows:
         self.until = {b: date.fromisoformat(until[b]) for b in scope if b in until}
         # The last day whose data is complete for all of the scope; a branch whose data is old is not waited for
         current = [d for b, d in self.until.items() if b not in stale] or list(self.until.values())
-        self.last = min([*current, date.fromisoformat(today)] if current else [date.fromisoformat(today) - DAY])
+        self.last = min([*current, date.fromisoformat(today)])  # no data date at all: not a guessed last day
         self.known = {self.last.isoformat()}  # dates code writes
         self.late: list[str] = []  # branches whose data ends inside the days compared
         self.totalled = False  # a total was made (or said to be unavailable) by code: no general "no total" line
@@ -1316,9 +1318,13 @@ class Workflows:
                 self.section.lead.append(
                     self.say("summed", metric=name, whose=self.whose(scope), period=now, value=value)
                 )
-                if self.said.share:
-                    for i, row in listed:
-                        part = ratio(self.run.ledger, refs[f"branches/{i}/{metric}"], ref)
+                ledger = self.run.ledger.entries
+                parts_of = [refs[f"branches/{i}/{metric}"] for i, _ in listed]
+                if self.said.share and (ledger[ref].value <= 0 or any(ledger[p].value < 0 for p in parts_of)):
+                    self.section.lead.append(self.say("no_share"))  # a part of nothing, or of less than itself
+                elif self.said.share:
+                    for (i, row), p in zip(listed, parts_of, strict=True):
+                        part = ratio(self.run.ledger, p, ref)
                         figure, of = self.shown(res, f"branches/{i}/{metric}", metric), self.r.value({"s": part}, "s")
                         self.section.findings.append(self.say("share", branch=self.name(row["branch_id"]),
                                                               value=figure, share=of))  # fmt: skip

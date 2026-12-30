@@ -172,7 +172,13 @@ def _one_day(w: Words, today: date) -> Made:
 
 def _days(w: Words, today: date) -> Made:
     year, month = _year_month(w, today)
-    return _Time("days", date(year, month, int(w["day"])), date(year, month, int(w["until"])))
+    first, last = int(w["day"]), int(w["until"])
+    end = date(year, month, last)
+    try:  # "25 to 5 December": from 25 November
+        start = date(year, month, first) if first <= last else month_start(end, -1).replace(day=first)
+    except ValueError:  # "31 to 5 December" has no 31 November
+        return _Time(kind=UNKNOWN)
+    return _Time("days", start, end)
 
 
 def _numbers(w: Words, today: date) -> Made:
@@ -399,6 +405,8 @@ def _name(t: _Time, today: date) -> str:
     """The period as the tools take it, up to today."""
     if t.kind != "dates" or t.name or t.start is None or t.end is None:
         return t.name or t.kind
+    if t.start > t.end:
+        return UNKNOWN
     if t.start > today:
         return FUTURE
     days = (t.start, min(t.end, today))

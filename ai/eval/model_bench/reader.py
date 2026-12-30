@@ -111,7 +111,7 @@ _NOT = re.compile(  # the size is a ceiling, or the change did not happen: left 
 )
 _PERCENT = re.compile(r"[%٪]|\b(?:per ?cent|percentage|pct)\b|نسبه|(?:بال|في ال)(?:مئه|مائه|ميه)(?!\w)")
 _AHEAD = re.compile(  # asks for a forecast, with or without the days
-    r"forecast|predict|projection|توقع|\b(?:how\s+(?:much|many)|what|which|when)\b[^.?!]{0,40}\b(?:will|going\s+to)\b|^\W*will\b(?!\s+you)"
+    r"\b(?:forecast\w*|predict\w*|projections?)\b|(?<!\w)[وف]?(?:ال)?توقع(?:ات)?(?!\w)|\b(?:how\s+(?:much|many)|what|which|when)\b[^.?!]{0,40}\b(?:will|going\s+to)\b|^\W*will\b(?!\s+you)"
     r"|(?<!\w)(?:[هح]|س|(?:راح|رح)\s+)[نيت](?:بيع|كون|زيد|نزل|رتفع|نخفض|وصل)"
 )
 _REST = re.compile(r"\b(?:others?|rest)\b|باقي|بقيه|الثاني(?:ه|ين)|الاخري")
@@ -177,7 +177,8 @@ _NO_NAME = set(
     " what which how why when where who whose it there here let show compare give tell list rank find get is are was were do does did has have can"
     " could please about arabic english excel pdf branch branches store stores outlet outlets restaurant restaurants shop shops location locations"
     " day days week weeks month months quarter year years today yesterday tomorrow time ramadan eid hajj national founding christmas summer winter"
-    " riyal riyals dirham dirhams pound pounds sept sales profit cost costs".split()
+    " riyal riyals dirham dirhams pound pounds sept sales profit cost costs"
+    " hijri gregorian islamic lunar calendar".split()  # calendars are not places
 ) | {*MONTHS, *WEEKDAYS}  # fmt: skip
 
 
@@ -193,7 +194,9 @@ def _same(a: str, b: str) -> bool:
     return alike >= 0.85 or (alike >= (0.6 if len(sound) > 2 else 0.7) and sound == _sound(b))
 
 
-def _strangers(raw: str, text: str, measured: str, own: list[str]) -> tuple[list[str], list[str]]:
+def _strangers(
+    raw: str, text: str, measured: str, own: list[str], arabic: list[str] | None = None
+) -> tuple[list[str], list[str]]:
     """Names in a branch's place that are not like any of the user's own (`own`: names, ids, places): those that surely
     stand for a place, and those that do when the question is about figures. `measured`: the text without its measures."""
     known = {word for name in own for word in re.findall(r"\w+", normalize(name))} - _NO_NAME
@@ -222,7 +225,7 @@ def _strangers(raw: str, text: str, measured: str, own: list[str]) -> tuple[list
         bare = word.removeprefix("ال")
         if word.isdigit() and not any(re.search(rf"(?<!\d){word}(?!\d)", name) for name in own):
             sure.append(word)
-        elif not word.isdigit() and not (bare in _TIME_WORDS or re.fullmatch(ends, word) or any(bare in k for k in known)):  # fmt: skip
+        elif not word.isdigit() and not (bare in _TIME_WORDS or re.fullmatch(ends, word) or any(bare in k for k in [*known, *(arabic or [])])):  # fmt: skip
             maybe.append(raw[m.start(1) : m.end(1)] if len(raw) == len(text) else word)
     return list(dict.fromkeys(sure)), list(dict.fromkeys(x for x in maybe if x not in sure))
 
@@ -348,7 +351,8 @@ def read(
     topics += [(m.start(), name) for name, pattern in _TOPICS.items() for m in re.finditer(pattern, text)]
     when = times(text, today or date.today(), [*(names or {}).values(), *cities])
     unclear = next((p for p in (UNKNOWN, FUTURE) if p in when.asked or p == when.against), None)
-    unclear = UNKNOWN if len(when.asked) > 2 else FUTURE if _AHEAD.search(text) else unclear
+    past = [p for p in when.asked if p not in (UNKNOWN, FUTURE)]  # "the forecast last month" is about last month
+    unclear = UNKNOWN if len(when.asked) > 2 else FUTURE if _AHEAD.search(text) and not past else unclear
     ends = [name for name, pattern in _ENDS.items() if re.search(pattern, text)]
     turns = [name for name, pattern in _MOVES.items() if re.search(pattern, text)]
     first = _CONDITION.search(text)
@@ -418,7 +422,8 @@ def read(
         raw = "".join(c for c in message if normalize(c))  # as long as the text, so that places in one are in the other
         out.strange = _known_strangers(raw, text, cities, normalize(" ".join(names.values())))
         own = [*names.values(), *names, *(COUNTRIES[c][0] if c in COUNTRIES else c for c in cities)]
-        sure, out.unsure = _strangers(raw, text, rest, own)
+        arabic = [_CITIES[normalize(c)] for c in cities if normalize(c) in _CITIES]  # «فرع الرياض»: the user's city
+        sure, out.unsure = _strangers(raw, text, rest, own, arabic)
         out.strange += [x for x in sure if not any(x in y or y in x for y in out.strange)]
     return out
 
@@ -516,7 +521,8 @@ def settle(
 
     named = [b for b in form.get("branches") or [] if b in places]
     about_figures = form.get("workflow") in (*_FIGURES, "labour", "unsupported")
-    said.strange += [x for x in said.unsure if about_figures and (x.isascii() or not named)]
+    # a name that may be a place: only when the question names none of the user's branches beside it
+    said.strange += [x for x in said.unsure if about_figures and (x.isascii() or not named) and not said.branches]
     # "Riyadh, Saudi Arabia" is the city
     wide = {c for at in places.values() if at & (set(said.cities) - COUNTRIES.keys()) for c in at if c in COUNTRIES}
     areas, left_out = set(said.cities) - wide, set(said.left_out)
