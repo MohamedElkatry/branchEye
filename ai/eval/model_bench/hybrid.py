@@ -1457,15 +1457,17 @@ class Workflows:
             self.section.tail.append(self.say("no_buyers"))
 
     def inventory(self, scope: list[str]) -> None:
-        (res,) = self.run.batch([self.call("get_inventory_status", {"only_at_risk": True}, scope)])
+        asked = bool(self.said.items)  # it may name an item: the whole list, narrowed to those it names
+        (res,) = self.run.batch([self.call("get_inventory_status", {} if asked else {"only_at_risk": True}, scope)])
         rows = self.rows(res, "items", scope)
-        names = [str(r.get("name") or "") for _, r in rows]
-        if res is not None and (not rows or (self.said.items and not items_named(self.said.items, names))):
+        if asked:
+            names = [str(r.get("name") or "") for _, r in rows]
+            picked = items_named(self.said.items, names)
+            rows = [rows[i] for i in picked] if picked else [ir for ir in rows if ir[1].get("status") not in SAFE]
+        if res is not None and not rows and not asked:
             # nothing at risk, no stock data at all, or the item asked about is not at risk: the whole list tells
             (res,) = self.run.batch([self.call("get_inventory_status", {}, scope)])
             rows = self.rows(res, "items", scope)
-        if asked := items_named(self.said.items, [str(r.get("name") or "") for _, r in rows]):
-            rows = [rows[i] for i in asked]  # «كم عندنا حليب»: the milk, at risk or not
         safe = [ir for ir in rows if ir[1].get("status") in SAFE]
 
         def order(ir: tuple[int, dict]) -> tuple[bool, bool, float]:

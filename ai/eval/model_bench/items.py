@@ -23,7 +23,9 @@ _NOT_ITEMS = set(
 
 
 def _stem(word: str) -> str:
-    return re.sub(r"(?:es|s)$", "", word) if len(word) > 3 else word
+    if len(word) <= 3 or not word.endswith("s"):
+        return word
+    return word[:-2] if re.search(r"(?:ss|x|z|ch|sh)es$", word) else word[:-1]
 
 
 def words(message: str, common: set[str] | frozenset[str] = frozenset()) -> set[str]:

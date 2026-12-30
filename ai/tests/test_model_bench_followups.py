@@ -41,14 +41,6 @@ def test_a_question_about_a_change_or_its_cause_keeps_the_drivers(history: list,
     assert _settled(history, message, DRIVERS)["workflow"] == "profit_drivers"
 
 
-BASIS = "الأعلى: **Olaya (R1)** ...\nالأساس: الفروع R1, R2; هذا الشهر; البيانات حتى 2026-12-27."
-
-
-def test_a_follow_up_keeps_the_branches_the_last_answer_was_about() -> None:
-    form = {"workflow": "compare_branches", "period": "this_month", "metric": "operating_profit"}
-    assert _settled([("مين أحسن العليا ولا الملقا؟", BASIS)], "في الربح؟", form)["branches"] == ["R1", "R2"]
-
-
 @pytest.mark.parametrize(
     "basis",
     ["Basis: branches R1, R2, R3, J1, D1; this month.",  # all of them: nothing to keep

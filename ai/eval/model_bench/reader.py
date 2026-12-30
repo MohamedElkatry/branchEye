@@ -16,6 +16,7 @@ from typing import Any
 
 from agent.router import METRICS, MONTHS
 from agent.words import normalize
+from eval.model_bench.items import ARABIC
 from eval.model_bench.items import words as item_words
 from eval.model_bench.dates import FUTURE, UNKNOWN, WEEKDAYS, times
 
@@ -61,8 +62,8 @@ _TOPICS = {
     "labour": r"\bstaff(?:ing)?\b|\bshifts?\b|موظف|ورديات|شفتات",
     "supplier_prices": r"\bsuppliers?\b|\bvendors?\b|مورد",
     "inventory": r"\bstock\b|\binventory\b|\brun(?:s|ning)? out\b|\bstock-?outs?\b|مخزون|نواقص"
-    r"|\bhow (?:much|many)\b[^.?!]{1,30}\b(?:do|does) (?:we|i|they) have\b"  # "how much milk do we have"
-    r"|(?<!\w)[وف]?(?:[بح]?[يت]خلص|خلص|خلصت|نفد|نفدت|[يت]نفد|نفاد)(?!\w)|(?<!\w)كم (?:باقي )?عندنا(?!\w)",
+    r"|(?<!\w)[وف]?(?:[بح]?[يت]خلص|خلصت|نفد|نفدت|[يت]نفد|نفاد)(?!\w)"  # «بيخلص», «ينفد»; «خلص» alone is "done"
+    r"|(?<!\w)كم (?:باقي )?عندنا (?:من )?(?:ال)?(?:" + "|".join(ARABIC) + r")(?!\w)",  # «كم عندنا حليب»
 }
 _FORM_UNIT = {"today": "day", "this_week": "week", "last_week": "week", "this_month": "month", "last_month": "month"}
 _FIGURES = ("kpi", "compare_branches", "biggest_change_detail", "profit_drivers")
@@ -142,9 +143,8 @@ _EVERY = re.compile(
     r"\b(?:all (?:(?:of )?(?:my|our|the) )?branch(?:es)?|every branch)\b|(?<!\w)(?:كل|جميع) (?:ال)?فروع"
 )
 _CAUSE = re.compile(
-    r"\b(?:why|reasons?|caus\w*|driv\w*|behind|explain\w*)\b|(?<!\w)(?:ليش|ليه|لماذا|لمَ)(?!\w)|سبب|اسباب"
+    r"\b(?:why|reasons?|caus\w*|driv\w*|behind|explain\w*|problems?|issues?|wrong|hurt\w*)\b|مشاكل|مشكله|(?<!\w)(?:ليش|ليه|لماذا|لمَ)(?!\w)|سبب|اسباب"
 )
-_BASIS = re.compile(r"(?:Basis|الأساس|الاساس):\s*(?:branch(?:es)?|الفرع|الفروع)\s+([^;\n]+)")
 _TOTAL = re.compile(  # a total over branches: "total sales", «إجمالي المبيعات», «كل الفروع مع بعض»
     r"\b(?:total|overall|altogether|combined|sum)\b|اجمالي|مجموع|مجمل|(?<!\w)(?:مع|علي) بعض(?!\w)"
 )
@@ -161,8 +161,9 @@ _HERE = re.compile(
 _SPLIT = re.compile(
     r"\b(?:peak|busiest|busy|rush) (?:hours?|times?|days?)\b|\b(?:by|per|each|every) (?:hour|day|weekday|item|customer|cashier|employee)\b|\b(?:hourly|daily)\b"
     r"|\bproducts?\b|\bitems\b|\bmenu\b|\bbest-? ?sell\w*|\bcategor(?:y|ies)\b|\bchannels?\b|\bdelivery\b|\btake-?away\b|\bdine-?in\b|\bcustomers?\b|\bguests?\b"
-    r"|\bwhich (?:days?|hours?|weekdays?|time of day)\b(?! (?:is|was) (?:it|today))"  # "which day was best": by day
-    r"|(?<!\w)[وف]?(?:اي|انهي|ايش) (?:ال)?(?:يوم|ايام|ساعه|ساعات|وقت)(?!\w)"
+    r"|\bwhich (?:days?|hours?|weekdays?)\b(?![^.?!]*\b(?:yesterday|today|monday|tuesday|wednesday|thursday|friday|"
+    r"saturday|sunday)\b)[^.?!]{0,25}\b(?:best|busiest|worst|highest|lowest|most|least)\b"  # "which day was best"
+    r"|(?<!\w)[وف]?(?:اي|انهي|ايش) (?:ال)?(?:يوم|ايام|ساعه|ساعات)(?!\w)[^.؟?!]{0,20}(?:افضل|احسن|اعلي|اكثر|اسوا|اقل|ذروه)"
     r"|ذروه|زحمه|(?:حسب|كل|لكل|بال) ?(?:ال)?(?:ساعه|يوم)(?!\w)|(?<!\w)يوميا(?!\w)|منتج|(?:ال)?(?:صنف|اصناف)(?!\w)|منيو|توصيل|(?<!\w)(?:ال)?(?:قناه|قنوات)(?!\w)|عملاء|زبا[يئ]ن"
 )
 _MOST_MOVED = re.compile(  # "fell the most", "the biggest drop": ranked by the change, not by the figure
@@ -481,6 +482,7 @@ def complete(said: Reading, before: Reading) -> Reading:
     said.end, said.move = said.end or before.end, said.move or before.move
     said.versus = said.versus or before.versus
     said.cause = said.cause or before.cause
+    said.items = said.items or before.items  # "and last month?" after milk: milk
     said.total = said.total or (before.total and not said.share)  # "and last month?" after a total is a total again
     if not (said.branches or said.cities or said.left_out or said.excepted or said.every):  # no place: the one before
         said.branches, said.cities, said.left_out, said.group = (
@@ -498,15 +500,8 @@ def earlier(
 ) -> Reading:
     """The reading of the user's previous question, itself completed by the ones it leans on."""
     before = Reading()
-    for m in history:
-        if m.get("role") == "user":
-            before = complete(read(str(m.get("content", "")), cities, names, today=today), before)
-        elif m.get("role") == "assistant" and not (before.branches or before.cities or before.left_out or before.every):
-            # the branches the last answer was about, from the basis line code writes: «العليا ولا الملقا» is read by
-            # the model only. Kept when they are a strict part of the user's own (a forged history narrows, never widens)
-            basis = [b.strip() for m2 in _BASIS.finditer(str(m.get("content", ""))) for b in m2[1].split(",")]
-            if basis and set(basis) < set(names or {}) and not before.excepted:
-                before.branches = list(dict.fromkeys(basis))
+    for message in (str(m.get("content", "")) for m in history if m.get("role") == "user"):
+        before = complete(read(message, cities, names, today=today), before)
     return before
 
 
@@ -548,7 +543,7 @@ def settle(
         put("metric", measures[0])
     if form.get("workflow") == "unsupported" and set(said.topics) == {"inventory"}:
         put("workflow", "inventory")  # «في شي بيخلص؟»: the model gave up on words it has no example of
-    if form.get("workflow") == "profit_drivers" and not (said.changed or said.move or said.cause):
+    if form.get("workflow") == "profit_drivers" and said.leans and not (said.changed or said.move or said.cause):
         put("workflow", "kpi")  # "and profit?" after the levels: the levels, not only the branches whose profit fell
     if form.get("workflow") == "compare_branches" and said.most_moved:
         put("workflow", "biggest_change_detail")
