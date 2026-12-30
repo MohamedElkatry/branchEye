@@ -154,7 +154,9 @@ class RecommendationsEngine(Engine):
                     conf, f"stock.{it['status']}",
                     {"item": it["item_id"], "qty": it["suggested_qty"], "unit": it.get("unit"),
                      "days": it.get("days_of_cover")},
-                    ["lead time assumed"] if (it.get("params") or {}).get("lead_time_assumed") else [],
+                    [text for flag, text in (("lead_time_assumed", "lead time assumed"),
+                                             ("safety_stock_unknown", "no safety stock: no usage history yet"))
+                     if (it.get("params") or {}).get(flag)],
                 ))  # fmt: skip
         return out
 

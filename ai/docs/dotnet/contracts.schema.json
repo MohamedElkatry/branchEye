@@ -15716,9 +15716,16 @@
               "title": "On Hand"
             },
             "on_order": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
               "default": 0.0,
-              "title": "On Order",
-              "type": "number"
+              "title": "On Order"
             },
             "daily_demand": {
               "anyOf": [
@@ -15940,9 +15947,16 @@
           "title": "On Hand"
         },
         "on_order": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
           "default": 0.0,
-          "title": "On Order",
-          "type": "number"
+          "title": "On Order"
         },
         "daily_demand": {
           "anyOf": [

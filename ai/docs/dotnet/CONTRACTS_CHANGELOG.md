@@ -1001,3 +1001,15 @@ No schema change. **Pending .NET / frontend acknowledgement.**
 - A turn that runs out of time answers with what is already checked and ends with "I ran out of time: this is only part of
   the answer…"; with the C-031 fields, `status` is `partial` and `error_code` is `turn_deadline`. `/internal/chat/stream`
   always ends with an `answer` event.
+
+---
+
+## C-068 addendum: unknown is said in the inventory result (30 Dec 2026, branch `test/ai-full-check`, not merged)
+
+**P2-6 of the 30 Dec review; the engine is still off (`BE_INVENTORY`).** `StockPosition.on_order` may be `null`: the
+tenant sends no purchases table, so what is on order is unknown (`params.on_order_unknown: true` on every item). A
+reorder or stockout case then has `suggested_qty: null` and `text_key` `inventory.on_order_unknown` ("check open orders
+first"), so nothing is ordered twice; its stockout signal has confidence 0.5 and the flag in `details`. `safety_stock`
+is `null` with `params.safety_stock_unknown: true` when demand comes from the forecast and the item has no usage history
+to measure its spread; `reorder_point` is then the lead-time demand only (a lower bound), an `ok` says so
+(`inventory.ok_no_safety_stock`) and a recommendation card lists it in `assumptions`. Show both as unknown, never as 0.

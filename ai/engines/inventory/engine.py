@@ -88,8 +88,10 @@ class InventoryEngine(Engine):
                     type=kind, engine=self.name, engine_version=self.version, tenant_id=snap.tenant_id,
                     scope=Scope(branch_id=b, item_id=item), period=period, metric="days_of_cover",
                     observed=pos.days_of_cover, expected=pos.lead_time_days if kind == "stockout_risk" else pos.shelf_life_days,
-                    severity="high" if kind == "stockout_risk" else "medium", confidence=0.8,
-                    details={"on_hand": pos.on_hand, "daily_demand": pos.daily_demand, "suggested_qty": pos.suggested_qty},
+                    severity="high" if kind == "stockout_risk" else "medium",
+                    confidence=0.8 if pos.on_order is not None else 0.5,  # stock may already be on order (P2-6)
+                    details={"on_hand": pos.on_hand, "daily_demand": pos.daily_demand, "suggested_qty": pos.suggested_qty,
+                             **{k: True for k in ("on_order_unknown", "safety_stock_unknown") if pos.params.get(k)}},
                     input_snapshot_id=snap.snapshot_id,
                 ))  # fmt: skip
         counts: dict[str, int] = {}
@@ -140,19 +142,26 @@ class InventoryEngine(Engine):
         assumed = lead_raw is None or bool(pd.isna(lead_raw))
         lead = DEFAULT_LEAD_DAYS if lead_raw is None or pd.isna(lead_raw) else int(lead_raw)
         # tenant-written text is plain text (P1-12; P1-4 of the 30 Dec review): clean_text maps None and NaN to None
+        order_known = not pd.isna(on_order)  # P2-6: without a purchases table, on order is unknown, never 0
+        on_order = float(on_order) if order_known else 0.0  # judged as if nothing were on order, and flagged
+        unknown = {} if order_known else {"on_order_unknown": True}
         base: dict[str, Any] = dict(branch_id=b, item_id=item, name=clean_text(name), unit=clean_text(unit),
-                    on_order=_round(on_order, 3) or 0.0,
+                    on_order=(_round(on_order, 3) or 0.0) if order_known else None,
                     lead_time_days=lead, shelf_life_days=shelf, demand_basis=basis)  # fmt: skip
         if on_hand is None or pd.isna(on_hand):
             return StockPosition(**base, status="no_count", daily_demand=_round(per_day, 3),
-                                 text_key="inventory.no_count", params={"item": item})  # fmt: skip
+                                 text_key="inventory.no_count", params={"item": item, **unknown})  # fmt: skip
         if per_day is None:  # the caller knows why
             return StockPosition(**base, status="no_count", on_hand=_round(on_hand, 3), text_key="inventory.no_sales",
-                                 params={"item": item})  # fmt: skip
+                                 params={"item": item, **unknown})  # fmt: skip
         if per_day <= 0:
             return StockPosition(**base, status="no_demand", on_hand=_round(on_hand, 3), text_key="inventory.no_demand",
-                                 params={"item": item, "on_hand": _round(on_hand, 1)})  # fmt: skip
+                                 params={"item": item, "on_hand": _round(on_hand, 1), **unknown})  # fmt: skip
+        # no spread of past daily use (forecast demand, no usage history): safety stock is unknown, never a silent 0;
+        # the reorder point is then the lead-time demand only, and the flag says so (P2-6)
         safety = Z * (sd or 0.0) * math.sqrt(lead)
+        if sd is None:
+            unknown["safety_stock_unknown"] = True
         reorder = per_day * lead + safety
         target = per_day * (lead + REVIEW_DAYS) + safety
         if shelf is not None:
@@ -169,17 +178,24 @@ class InventoryEngine(Engine):
         if status != judge(max(0.0, on_hand - missing * per_day)):
             return StockPosition(**base, status="no_count", daily_demand=_round(per_day, 3),
                                  text_key="inventory.count_again",
-                                 params={"item": item, "missing_days": missing})  # fmt: skip
+                                 params={"item": item, "missing_days": missing, **unknown})  # fmt: skip
         suggested = max(0.0, target - (on_hand + on_order))
         cover = on_hand / per_day
         dp = 1 if suggested >= 1 else 3  # grams of a spice are not "0.0 kg"
-        published = (_round(suggested, dp) or 0.0) if status in ("reorder_now", "stockout_risk") else 0.0
+        to_order = status in ("reorder_now", "stockout_risk")
+        published: float | None = (_round(suggested, dp) or 0.0) if to_order else 0.0
+        text_key = f"inventory.{status}"
+        if to_order and not order_known:  # what is on order is unknown: no quantity, or it may be ordered twice
+            published, text_key = None, "inventory.on_order_unknown"
+        elif status == "ok" and sd is None:  # ok against the lead-time demand, with no safety margin
+            text_key = "inventory.ok_no_safety_stock"
         return StockPosition(
             **base, status=status, on_hand=_round(on_hand, 3), daily_demand=_round(per_day, 3),
-            days_of_cover=_round(cover, 1), safety_stock=_round(safety, 3), reorder_point=_round(reorder, 3),
+            days_of_cover=_round(cover, 1), safety_stock=None if sd is None else _round(safety, 3),
+            reorder_point=_round(reorder, 3),
             suggested_qty=published,
-            text_key=f"inventory.{status}",
+            text_key=text_key,
             params={"item": item, "days": _round(cover, 1), "qty": published, "lead_time_days": lead,
-                    **({"lead_time_assumed": True} if assumed else {}),
+                    **({"lead_time_assumed": True} if assumed else {}), **unknown,
                     **({"missing_days": missing} if missing else {})},
         )  # fmt: skip

@@ -692,6 +692,17 @@ MESSAGES: dict[str, dict[str, str]] = {
         "ar": "قد ينفد {item} قبل وصول التوريد: المخزون يكفي {days} يومًا والتوريد يستغرق {lead_time_days} يومًا. "
         "الكمية المقترحة: {qty}.",
     },
+    "inventory.ok_no_safety_stock": {
+        "en": "{item}: about {days} days of stock, enough for the delivery time; no safety margin is included yet, "
+        "because there is no usage history.",
+        "ar": "{item}: مخزون يكفي نحو {days} يومًا، وهذا يكفي مدة التوريد؛ لم يُحسب هامش أمان بعد لعدم وجود سجل استخدام.",
+    },
+    "inventory.on_order_unknown": {
+        "en": "{item}: about {days} days of stock, delivery takes {lead_time_days} days. What is already on order is "
+        "not known (no purchase orders are sent), so no quantity is suggested: check open orders first.",
+        "ar": "{item}: المخزون يكفي نحو {days} يومًا والتوريد يستغرق {lead_time_days} يومًا. الكميات المطلوبة مسبقًا "
+        "غير معروفة (لا تُرسل أوامر الشراء)، لذلك لا توجد كمية مقترحة: راجع الطلبات المفتوحة أولًا.",
+    },
     "inventory.over_stock": {
         "en": "{item}: more stock than its shelf life lets it use ({days} days of stock).",
         "ar": "{item}: المخزون أكبر مما تسمح مدة صلاحيته باستخدامه (يكفي {days} يومًا).",

@@ -98,7 +98,8 @@ class StockPosition(Contract):
     unit: str | None = None
     status: StockStatus
     on_hand: float | None = None  # the last count, less usage since it
-    on_order: float = 0.0  # ordered, not yet delivered on the snapshot's last day
+    on_order: float | None = 0.0  # ordered, not yet delivered on the snapshot's last day; None = unknown (no purchases
+    # table, params.on_order_unknown). safety_stock None with params.safety_stock_unknown: no usage history (P2-6)
     daily_demand: float | None = None
     days_of_cover: float | None = None  # on hand / daily demand
     lead_time_days: int | None = None

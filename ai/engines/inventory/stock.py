@@ -37,7 +37,8 @@ def _gap_days(ctx: RunContext) -> pd.DataFrame:
 
 
 def positions(ctx: RunContext) -> pd.DataFrame:
-    """branch_id, item_id, count_date, on_hand (NaN when never counted), on_order, missing_days."""
+    """branch_id, item_id, count_date, on_hand (NaN when never counted), on_order (NaN without a purchases table),
+    missing_days."""
     snap, m = ctx.snapshot, ctx.marts
     as_of = pd.Timestamp(snap.window[1])
     counts = snap.tables.get("stock-counts")
@@ -60,7 +61,8 @@ def positions(ctx: RunContext) -> pd.DataFrame:
         open_po = p[(p["order_date"] <= as_of) & (p["delivery_date"] > as_of)]
         on_order = open_po.groupby(KEY, as_index=False).agg(on_order=("qty", "sum"))
     out = last.merge(on_order, on=KEY, how="outer")
-    out["on_order"] = out["on_order"].fillna(0.0).astype(float)
+    # no purchases table at all: what is on order is unknown (NaN), never 0 (P2-6); a table with no open order is 0
+    out["on_order"] = out["on_order"].astype(float) if purchases is None else out["on_order"].fillna(0.0).astype(float)
 
     def since(df: pd.DataFrame | None, date_col: str, qty: str) -> pd.Series:
         if df is None or df.empty or last.empty:

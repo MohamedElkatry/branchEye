@@ -203,14 +203,19 @@ def test_an_item_no_recipe_uses_has_an_unknown_use() -> None:
 
 
 def test_an_empty_shelf_is_a_stockout_whatever_the_lead_time() -> None:
-    snap = build({"A": flat(10)}, extra=stock_tables(lead=0) | {"stock-counts": [count("A", 0.0, LAST)]})
+    # P2-6 (30 Dec 2026): an empty purchases table says nothing is on order; without one, no quantity is suggested
+    snap = build(
+        {"A": flat(10)}, extra=stock_tables(lead=0) | {"stock-counts": [count("A", 0.0, LAST)], "purchases": []}
+    )
     got = _stock(snap)[0][("A", "milk")]
     assert (got["status"], got["suggested_qty"]) == ("stockout_risk", 70.0)  # 7 days of review x 10
 
 
 def test_a_very_small_use_is_not_rounded_to_none() -> None:
     """Saffron: 10 orders x 0.00004 kg = 0.0004 a day, 0.0002 on the shelf: half a day, delivery takes 2."""
-    snap = build({"A": flat(10)}, extra=stock_tables(0.00004, lead=2) | {"stock-counts": [count("A", 0.0002, LAST)]})
+    # P2-6 (30 Dec 2026): an empty purchases table says nothing is on order; without one, no quantity is suggested
+    tables = stock_tables(0.00004, lead=2) | {"stock-counts": [count("A", 0.0002, LAST)], "purchases": []}
+    snap = build({"A": flat(10)}, extra=tables)
     fc = sales_forecast({"A": 100.0}, LAST)
     recipe = RecipeBomEngine().run(ctx(snap, forecast=fc))
     got = _stock(snap, forecast=fc, recipe_bom=recipe)[0][("A", "milk")]
