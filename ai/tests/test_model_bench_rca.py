@@ -117,7 +117,7 @@ def test_a_hybrid_run_with_the_wrong_workflow_is_an_intent_failure():
 def words_unread(monkeypatch):
     """The model's form as it stands: the word reader (eval/model_bench/reader.py) would put these two right."""
     for name in ("read", "earlier"):
-        monkeypatch.setattr(f"eval.model_bench.hybrid.{name}", lambda *_: Reading(dated=True))
+        monkeypatch.setattr(f"eval.model_bench.hybrid.{name}", lambda *_, **__: Reading(dated=True))
 
 
 def test_a_hybrid_run_with_the_wrong_period_is_an_intent_failure(words_unread):

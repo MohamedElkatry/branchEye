@@ -37,18 +37,24 @@ TODAY = "2026-12-28"  # a Monday; data until 27 Dec
         ("Sales this quarter", "2026-10-01..2026-12-28"),
         ("and Q3?", "2026-07-01..2026-09-30"),
         ("الربع الماضي", "2026-07-01..2026-09-30"),
-        ("كم كانت المبيعات في أول أسبوع من ديسمبر؟", "2026-12-01..2026-12-07"),
+        # days 1-7 or the first calendar week: ambiguous, so said, not guessed (merged with the full check, 30 Dec)
+        ("كم كانت المبيعات في أول أسبوع من ديسمبر؟", "?"),
         ("وفي رمضان؟", "?"),
         ("How did we do last year?", "2025-01-01..2025-12-31"),  # a range; the tools say there is no data
         ("sales in Eid", "?"),
-        ("How's business this month?", None),  # the tools' own names stay with the reader
-        ("Net sales last week by branch", None),
+        ("How's business this month?", "this_month"),  # the tools' own names
+        ("Net sales last week by branch", "last_week"),
         ("What's my best-selling product?", None),
         ("Is any branch's labour above 30%?", None),
     ],
 )
 def test_dates_read_by_code(message: str, period: str | None) -> None:
-    assert resolve(message, TODAY) == period
+    """The same days: a range that is one of the tools' periods is read under its name ("November" is last_month)."""
+    got = resolve(message, TODAY)
+    if got in (None, "?") or period in (None, "?"):
+        assert got == period
+    else:
+        assert hybrid.span(str(got), TODAY) == hybrid.span(period, TODAY)
 
 
 def test_a_month_later_in_the_year_than_today_is_last_years() -> None:

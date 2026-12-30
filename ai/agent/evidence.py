@@ -16,7 +16,6 @@ MONEY_KEYS = frozenset(
     {
         "net_sales",
         "total_net_sales",
-        "net_sales_compare",
         "net_sales_change",
         "aov",
         "labour_cost",
@@ -31,6 +30,7 @@ MONEY_KEYS = frozenset(
         "waste_expected",
         "price",
         "unit_cost",
+        "previous_unit_cost",
     }
 )
 COUNT_KEYS = frozenset({"orders", "qty", "units_now", "units_before", "units", "n", "days", "window_days"})
@@ -151,6 +151,7 @@ class _Context:
 
 
 def _unit(key: str, ctx: _Context) -> str:
+    key = key.removesuffix("_compare")  # the same measure in the other period
     if key.endswith("_pct") or key in PCT_KEYS or key in FRACTION_KEYS:
         return "pct"
     if key in ("point", "lower", "upper"):

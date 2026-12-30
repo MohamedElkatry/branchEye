@@ -7,6 +7,7 @@ the dates it may print). .NET resolves `this_week` on its side; the per-tenant s
 from __future__ import annotations
 
 from datetime import date, timedelta
+from typing import Any
 
 import pytest
 from hypothesis import given
@@ -56,14 +57,16 @@ def test_an_unknown_first_day_is_an_error_not_a_silent_pass() -> None:
     with pytest.raises(KeyError):
         span("this_week", "2026-12-29", "friday")
     with pytest.raises(KeyError):
-        covers("2026-12-28..2026-12-29", "this_week", "2026-12-29", "friday")
+        covers("2026-12-28..2026-12-29", "this_week", "2026-12-29", week_start="friday")
 
 
 def test_months_and_ranges_do_not_depend_on_the_week() -> None:
     for start in WEEK_STARTS:
         assert span("this_month", "2026-12-29", start) == (date(2026, 12, 1), date(2026, 12, 29))
         assert span("2026-11", "2026-12-29", start) == (date(2026, 11, 1), date(2026, 11, 30))
-        assert previous_period("this_week", "2026-12-29", start) == "last_week"
+        # an unfinished week is compared with the same days a week before (full check Q2, merged 30 Dec)
+        first = span("this_week", "2026-12-29", start)[0]
+        assert previous_period("this_week", "2026-12-29", start) == f"{first - timedelta(days=7)}..2026-12-22"
 
 
 @given(st.dates(min_value=date(2000, 1, 1), max_value=date(2100, 12, 31)), st.sampled_from(sorted(WEEK_STARTS)))
@@ -97,7 +100,14 @@ def test_the_planner_uses_the_users_first_day_not_the_module_default(day: str, f
     from eval.model_bench import fixtures
 
     usr = fixtures.user("en").model_copy(update={"week_start": day})
-    flows = hybrid.Workflows(None, usr, fixtures.facts(), "en", "2026-12-28")  # type: ignore[arg-type]
+
+    class NoTools:
+        def available_tools(self) -> list[Any]:
+            return []
+
+    run = hybrid.Run(NoTools(), 0.0)  # type: ignore[arg-type]
+    scope = list(usr.branch_ids)
+    flows = hybrid.Workflows(run, usr, fixtures.facts(), "en", "2026-12-28", hybrid.Reading(), scope, {}, {})
     own = f"{first}..2026-12-28"
     assert flows.when("this_week", [{"period": own}])[0] == flows.t["periods"]["this_week"]  # its own week: "this week"
     other = "2026-12-20..2026-12-28"

@@ -480,14 +480,38 @@ def _near(value: float, want: float) -> bool:
     return abs(value - want) <= _RATIO_TOLERANCE * abs(want)
 
 
-def _relative_supported(claim: RelativeClaim, ledger: EvidenceLedger) -> bool:
+# The measure a sentence names, matched on normalize()d text -> the words its fields carry. A ratio in words is checked
+# only against fields of the measure named; a field that names none of these (share_pct) stays a candidate.
+_NAMED_MEASURES = {
+    "waste": (re.compile(r"\bwast(?:e|ed|age)\b|هدر"), ("waste",)),
+    "overtime": (re.compile(r"\bover ?time\b|اوفر ?تايم|(?:ساعات|وقت|عمل|دوام) (?:ال)?اضافي"), ("overtime",)),
+    "labour": (re.compile(r"\blabou?r\b|\bstaff(?:ing)?\b|\bpayroll\b|عماله|موظفين"), ("labour",)),
+    "sales": (re.compile(r"\bsales\b|\brevenue\b|\bturnover\b|مبيعات|ايراد"), ("sales",)),
+    "profit": (re.compile(r"\bprofits?\b|(?<!\w)(?:ال)?(?:ربح|ارباح)"), ("profit",)),
+    "price": (re.compile(r"\bprices?\b|\bunit costs?\b|سعر|اسعار"), ("price", "unit_cost")),
+    "orders": (re.compile(r"\borders?\b|\btransactions\b|طلبات"), ("orders",)),
+}
+
+
+def _measures_named(seg: str) -> set[str]:
+    text = normalize(seg)
+    return {name for name, (pattern, _) in _NAMED_MEASURES.items() if pattern.search(text)}
+
+
+def _of_another_measure(key: str, named: set[str]) -> bool:
+    """The field holds a known measure, and not one the sentence names."""
+    holds = {name for name, (_, stems) in _NAMED_MEASURES.items() if any(s in key for s in stems)}
+    return bool(named) and bool(holds) and not holds & named
+
+
+def _relative_supported(claim: RelativeClaim, ledger: EvidenceLedger, named: set[str] | None = None) -> bool:
     """A ratio in words holds only if this turn's results show it: a share or change in percent ("half" = 50 %,
     "doubled" = +100 %), or two values of the same measure in that ratio. A share is one value over another (a branch
     over the total); a change is a value over its own earlier value in the same row, never the other way round, and
     never a ratio of two different measures."""
     factor, change = claim.factor, claim.kind == "change"
     target = (factor - 1) * 100 if change else factor * 100
-    entries = list(ledger.entries.values())
+    entries = [e for e in ledger.entries.values() if not _of_another_measure(e.path.rsplit("/", 1)[-1], named or set())]
     for e in entries:
         key = e.path.rsplit("/", 1)[-1]
         if (
@@ -571,7 +595,7 @@ def _check(
         if not _word_supported(word, ledger, allowed):
             untraced += 1
     for claim in relative_claims(seg):  # "half the sales", "اتضاعفت": checked like a number
-        if not _relative_supported(claim, ledger):
+        if not _relative_supported(claim, ledger, _measures_named(seg)):
             untraced += 1
     if untraced:
         return None, [], 0, 0, untraced

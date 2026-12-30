@@ -157,3 +157,30 @@ def test_arabic_fell_to_half_is_checked():
 def test_arabic_the_double_is_checked():
     assert check("المبيعات صارت الضعف.", COMPARE, "compare_periods", lang="ar").text != ""
     assert check("المبيعات صارت الضعف.", UNRELATED, lang="ar").text == ""
+
+
+# ---------------------------------------------------------------- the measure the sentence names (full check, part 2)
+TWO_MEASURES = {
+    "period": "this_month",
+    "compare_to": "last_month",
+    "currency": "SAR",
+    "branches": [
+        {"branch_id": "3", "waste_cost": 14420.0, "waste_cost_compare": 7790.0,
+         "overtime_hours": 312.0, "overtime_hours_compare": 96.0},
+    ],
+}  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    "text, lang",
+    [("Olaya's waste cost nearly tripled.", "en"), ("Waste is three times what it was.", "en"),
+     ("الهدر صار ثلاثة أضعاف", "ar")],
+)  # fmt: skip
+def test_a_ratio_is_checked_against_the_measure_its_sentence_names(text, lang):
+    """Overtime went 96 -> 312 hours (x3.25); waste only x1.85. "Waste tripled" is not made true by overtime."""
+    assert check(text, TWO_MEASURES, lang=lang).text.strip() == ""
+
+
+@pytest.mark.parametrize("text", ["Overtime nearly tripled.", "It nearly tripled."])
+def test_a_ratio_of_the_measure_named_or_of_none_still_holds(text):
+    assert "tripled" in check(text, TWO_MEASURES).text
