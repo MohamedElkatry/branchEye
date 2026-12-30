@@ -336,16 +336,13 @@ def is_known_place(word: str) -> bool:
 
 
 def elsewhere(message: str, names: dict[str, str], cities: list[str], tenant: dict[str, str]) -> list[str]:
-    """Places the message names that are not the user's: a branch of the tenant outside their scope (`tenant`: every
-    branch, id -> name), or a city of `_CITIES` where they have no branch. In the order the message names them."""
+    """Places the message names that are not the user's: a city of `_CITIES` where they have no branch. In the order
+    the message names them. Branch names of the tenant outside the user's scope (`tenant`) are NOT looked for: a reply
+    that knew them would tell a branch exists (30 Dec 2026); a name alone is matched against the user's own only."""
+    del tenant  # kept in the signature for the callers; never read
     text = normalize(message)
-    own = " ".join(normalize(n) for n in names.values())
     mine = {normalize(c) for c in cities}
     found: list[tuple[int, str]] = []
-    for b, name in tenant.items():
-        n = normalize(name)
-        if b not in names and len(n) > 3 and n not in own:
-            found += [(m.start(), name) for m in re.finditer(rf"(?<!\w){re.escape(n)}(?!\w)", text)][:1]
     seen: set[str] = set()
     for city, arabic in _CITIES.items():
         if city in mine or _CITIES.get(next(iter(mine), ""), None) == arabic or arabic in seen:

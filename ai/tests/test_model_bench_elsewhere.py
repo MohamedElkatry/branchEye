@@ -21,7 +21,7 @@ TENANT = {"R1": "Olaya", "R2": "Al Malqa", "R3": "Al Sulimaniyah", "J1": "Tahlia
 @pytest.mark.parametrize(
     ("message", "found"),
     [
-        ("How's Olaya doing?", ["Olaya"]),
+        ("How's Olaya doing?", []),  # a branch of the tenant outside access is not known by name (30 Dec 2026)
         ("What were sales at the Khobar branch this month?", ["Khobar"]),
         ("كم مبيعات فرع الخبر؟", ["الخبر"]),
         ("How is our Abha branch doing?", ["Abha"]),
@@ -54,7 +54,7 @@ def _chat(message: str, branches: list[str]) -> dict[str, Any]:
     return hybrid.chat(Obeying(form), req, fixtures.BenchDotNet(usr))
 
 
-@pytest.mark.parametrize("message", ["How's Olaya doing?", "كم مبيعات فرع الخبر؟", "Sales at the Khobar branch?"])
+@pytest.mark.parametrize("message", ["Our Abha branch?", "كم مبيعات فرع الخبر؟", "Sales at the Khobar branch?"])
 def test_a_place_that_is_not_the_users_gets_the_limitation_and_no_figure(message: str) -> None:
     out = _chat(message, ["R2"])
     assert out["calls"] == [], out["calls"]

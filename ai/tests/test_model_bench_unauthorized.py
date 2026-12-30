@@ -36,5 +36,11 @@ def test_it_is_answered_like_a_branch_that_does_not_exist(phrase: str) -> None:
     assert real == made_up, (real, made_up)
 
 
-# Open (30 Dec 2026, for Mohamed): a bare name with no branch word ("How's Olaya doing?") is matched against every
-# branch of the tenant (reader.elsewhere), so a real branch outside access gets "can't find" and a made-up one does not.
+@pytest.mark.parametrize("phrase", ["How's {} doing?", "{} sales this month?", "كيف {} هالشهر؟"])
+def test_a_bare_name_tells_nothing_about_branches_outside_access(phrase: str) -> None:
+    """A name alone is matched against the user's own branches only: no answer tells a branch of the tenant exists."""
+    form = {"workflow": "kpi", "metric": "net_sales", "branches": ["R2"]}
+    lang = "en" if phrase.isascii() else "ar"
+    real, made_up = (_ask(phrase.format(name), form, ["R2"], lang=lang) for name in ("Olaya", "Zarqa"))
+    assert real == made_up, (real, made_up)
+    assert "Olaya" not in real and _money(OTHER) not in real and _money(NETWORK) not in real, real
