@@ -11,12 +11,12 @@ from typing import Literal
 
 from pydantic import Field
 
-from contracts.common import Contract
+from contracts.common import BranchId, Contract
 
 
 # ---------------------------------------------------------------- core (every POS client has these)
 class Branch(Contract):
-    branch_id: str
+    branch_id: BranchId
     name: str
     source_id: str | None = None  # the POS that records this branch's sales (see DataSource)
     country: str | None = None  # ISO 3166-1 alpha-2, e.g. "SA", "AE", "EG"
@@ -47,7 +47,7 @@ class Product(Contract):
 class SalesLine(Contract):
     line_id: str
     order_id: str
-    branch_id: str
+    branch_id: BranchId
     business_date: date
     time: time
     product_id: str
@@ -59,7 +59,7 @@ class SalesLine(Contract):
 
 class Order(Contract):
     order_id: str
-    branch_id: str
+    branch_id: BranchId
     business_date: date
     time: time
     lines: int
@@ -72,7 +72,7 @@ class Order(Contract):
 
 class Expense(Contract):
     month: str = Field(pattern=r"^\d{4}-\d{2}$")
-    branch_id: str
+    branch_id: BranchId
     account_code: str
     account_name: str
     amount: float
@@ -80,7 +80,7 @@ class Expense(Contract):
 
 class LabourHour(Contract):
     business_date: date
-    branch_id: str
+    branch_id: BranchId
     hour: int = Field(ge=0, le=23)
     staff_on_shift: int
     labour_hours: float
@@ -122,7 +122,7 @@ class Purchase(Contract):
     po_number: str
     order_date: date
     delivery_date: date
-    branch_id: str
+    branch_id: BranchId
     supplier_id: str
     item_id: str
     qty: float
@@ -134,7 +134,7 @@ class Purchase(Contract):
 
 class StockCount(Contract):
     count_date: date
-    branch_id: str
+    branch_id: BranchId
     item_id: str
     book_qty: float
     counted_qty: float
@@ -144,7 +144,7 @@ class StockCount(Contract):
 
 class WasteRecord(Contract):
     waste_date: date
-    branch_id: str
+    branch_id: BranchId
     item_id: str
     qty: float
     unit: str
@@ -192,7 +192,7 @@ class DataSource(Contract):
     kind: Literal["pos", "erp", "inventory", "payroll", "file", "other"] = "pos"
     vendor: str | None = None  # e.g. "foodics", "square", "odoo", "csv"
     name: str | None = None
-    branch_ids: list[str]  # branches this source covers
+    branch_ids: list[BranchId]  # branches this source covers
     capabilities: list[Capability]
     last_synced_at: datetime | None = None
     data_until: date | None = None  # last complete business day available from this source
@@ -222,7 +222,7 @@ class ErpDailySales(Contract):
     (the same definition as the POS's net sales: after discounts, before tax). Read only when capabilities list
     `erp_sales`; without it the POS vs ERP comparison does not run."""
 
-    branch_id: str
+    branch_id: BranchId
     business_date: date
     net_sales: float
     orders: int | None = None
@@ -235,7 +235,7 @@ class AlertThreshold(Contract):
     documented defaults and every alert says `threshold_source: default`."""
 
     alert_type: str  # open set: sales_drop, sales_spike, product_decline, food_cost_pct_high, waste_pct_high
-    branch_id: str | None = None  # None = every branch of the tenant
+    branch_id: BranchId | None = None  # None = every branch of the tenant
     threshold: float  # in the alert's unit: % vs expected for sales and products (signed), % of net sales for costs
     enabled: bool = True  # False switches the alert type off (for the branch, or the tenant)
     updated_at: datetime | None = None

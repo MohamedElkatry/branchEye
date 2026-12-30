@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from contracts.common import Contract
+from contracts.common import BranchId, Contract
 
 
 class UserContext(Contract):
@@ -13,7 +13,7 @@ class UserContext(Contract):
     tenant_id: str
     user_id: str
     role: str
-    branch_ids: list[str]  # branches this user may see
+    branch_ids: list[BranchId]  # branches this user may see
     permissions: list[str]
     language: Literal["ar", "en"] = "ar"
     user_token: str  # forwarded to .NET so .NET re-checks every tool call
@@ -23,7 +23,7 @@ class PageContext(Contract):
     """What the user is looking at, so 'why is this down?' can be resolved."""
 
     screen: str | None = None
-    branch_id: str | None = None
+    branch_id: BranchId | None = None
     period: str | None = None
 
 

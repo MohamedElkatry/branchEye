@@ -940,3 +940,23 @@ letter) is refused in every environment with `400` **`service_token_invalid:`**.
 `input` (or `ctx`/`url`): the input could be the whole request body, a `service_token` or a user's token included.
 
 **.NET must:** send a short-lived token for the tenant with every run, as §7 already says. Nothing else changes.
+
+---
+
+## C-075: .NET may send branch ids as integers (30 Dec 2026, branch `fix/p1-isolation`, not merged)
+
+**Additive (P1-2 of the 30 Dec review); nothing to change for a sender of text ids.** .NET's `Branch.Id` is an `int`
+(`backend/src/BranchEye.Core/Companies/Branch.cs`), and every contract said `string`, so the first real call with
+`"branch_ids": [1, 2]` would have been refused. Every branch id the AI **reads** from .NET now takes a positive integer
+or a non-empty string: `UserContext.branch_ids`, `PageContext.branch_id`, the `branch_id` of every `/ai/data/*`
+dataset, `DataSource.branch_ids` in the capabilities, and `AlertThreshold.branch_id` (still `null` for every branch).
+Inside the AI the id is always text: `7` and `"7"` are the same branch. A text id must match
+`^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$` (the assistant tools' branch pattern) and is never trimmed, so `" R1"` and `"R1"`
+can never become one branch and no id holds a comma. Refused: `true`/`false`, `1.0` or any float, `0`, a negative
+number, `""`, and text with a space, comma or other character outside the pattern; a data row with such an id fails
+the fetch (`dotnet_error`). **If any tenant has a text branch id outside that pattern, tell us before this ships.**
+Unknown fields are still rejected (`extra=forbid`). A published result that .NET serves back (`GET /ai/results/*`) may
+carry its ids as integers too: the AI reads them as the text it published.
+
+**What the AI sends back is unchanged:** every published result, signal and evidence item carries `branch_id` as a
+**string** (`"7"`). .NET compares it with its int id as text, or parses it.

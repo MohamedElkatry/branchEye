@@ -17,6 +17,7 @@ from typing import Any
 
 from agent.errors import ErrorCode
 from agent.tools.catalog import FORECAST_HORIZON_DAYS
+from contracts.common import branch_id
 from contracts.tools import UserContext
 
 FORECAST_NOTES = (
@@ -42,6 +43,13 @@ class Shaped:
     stale_since: str | None = None  # the date old data dates from (forecast issue date, latest insight period)
 
 
+def _in_scope(bid: Any, allowed: frozenset[str]) -> bool:
+    try:
+        return branch_id(bid) in allowed
+    except ValueError:  # a float, a bool, a list, text with a space...: fail closed
+        return False
+
+
 def scope_scan(obj: Any, allowed: frozenset[str], tenant: str) -> tuple[int, bool]:
     """(rows whose branch_id is outside `allowed`, whether any tenant_id names another tenant)."""
     out_of_scope, foreign = 0, False
@@ -53,7 +61,7 @@ def scope_scan(obj: Any, allowed: frozenset[str], tenant: str) -> tuple[int, boo
             if isinstance(tid, str) and tid != tenant:
                 foreign = True
             bid = cur.get("branch_id")
-            if isinstance(bid, (str, int)) and not isinstance(bid, bool) and str(bid) not in allowed:
+            if bid is not None and not _in_scope(bid, allowed):  # an id the gateway cannot read is never the user's
                 out_of_scope += 1
             keyed = cur.get("by_branch")  # a map keyed by branch id (AlertsSummary.by_branch): its keys are branches
             if isinstance(keyed, dict):
