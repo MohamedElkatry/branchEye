@@ -162,10 +162,9 @@ def intent_prompt(req: ChatRequest, facts: Any, today: str) -> str:
         f"- {b}: {f.name} ({f.city})" for b in req.user.branch_ids if (f := facts.branches.get(b)) is not None
     )
     flows = "\n".join(f"- {k}: {v}" for k, v in WORKFLOWS.items())
-    return f"""You read questions for BranchEye's assistant for restaurant and cafe chains in Saudi Arabia and the Gulf; users
-ask in Arabic (Saudi, Gulf, Egyptian or MSA) or English. Code, not you, answers from the chain's own data with the
-workflows below; it takes no actions and has no data beyond them. Route the question to one workflow. Reply with JSON
-only.
+    # Who it is (BranchEye's, restaurant and cafe chains, Saudi / Gulf) was tried here on 30 Dec 2026: 64 more prompt
+    # tokens, and the 195 fell from 192 to 188 (one held-out question, every seed). Out until its own held-out check.
+    return f"""You route a restaurant manager's question to one analytics workflow. Reply with JSON only.
 
 Today is {today}. The user's branches:
 {branches}

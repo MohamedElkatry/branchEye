@@ -16,10 +16,9 @@ def _prompt() -> str:
     return hybrid.intent_prompt(req, fixtures.facts(), "2026-12-28")
 
 
-def test_the_prompt_says_who_it_is_and_lists_every_workflow() -> None:
+def test_the_prompt_lists_every_workflow_from_the_one_list() -> None:
     prompt = _prompt()
-    assert "BranchEye" in prompt and "restaurant and cafe" in prompt and "no actions" in prompt
-    assert all(f"- {w}: " in prompt for w in hybrid.CAPABILITIES)
+    assert all(f"- {w}: {c[0]}" in prompt for w, c in hybrid.CAPABILITIES.items())
 
 
 def test_the_workflows_are_the_capabilities() -> None:
