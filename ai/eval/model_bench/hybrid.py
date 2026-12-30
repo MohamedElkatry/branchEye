@@ -1274,6 +1274,7 @@ class Workflows:
             i, row = rows[0]
             path = f"{key}/{i}/{metric}"
             self.section.lead.append(self.level(res, path, row["branch_id"], metric, self.when(period, res)[0]))
+            self.missing(res, scope, metric, rows)  # one row of several asked: the others are named, not dropped
             return
         ranked = self.ends(res, rows, metric, period, key)
         for i, row in ranked:

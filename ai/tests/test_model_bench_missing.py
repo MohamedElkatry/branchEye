@@ -230,3 +230,28 @@ def test_a_tested_amount_is_the_one_shown():
 def test_sales_that_fell_without_a_named_cause_are_not_listed_as_problems():
     answer = ask_with("Why did sales fall?", {"workflow": "profit_drivers", "metric": "net_sales"})["answer"]
     assert "names no main driver" in answer and "Top problems" not in answer and "no single driver" not in answer
+
+
+# ---------------------------------------------------------------- one row back of several asked
+@pytest.mark.parametrize(
+    "message, form",
+    [
+        ("Rank Olaya and Al Malqa by sales",
+         {"workflow": "compare_branches", "metric": "net_sales", "branches": ["R1", "R2"]}),
+        ("Rank Olaya and Al Malqa by waste cost",
+         {"workflow": "compare_branches", "metric": "waste_cost", "branches": ["R1", "R2"]}),
+    ],
+)  # fmt: skip
+def test_a_branch_whose_row_is_missing_from_a_ranking_is_named(monkeypatch, message, form):
+    """Two branches asked, one row back: the answer names the other as without a figure, never drops it."""
+
+    def response(asked, args, *rest):
+        data = RESPONSE(asked, args, *rest)
+        for key in ("branches", "ranking"):
+            if isinstance(data.get(key), list):
+                data[key] = [r for r in data[key] if r.get("branch_id") != "R2"]
+        return data
+
+    monkeypatch.setattr(fixtures, "response", response)
+    answer = ask_with(message, form)["answer"]
+    assert "Olaya" in answer and "Al Malqa" in answer, answer
