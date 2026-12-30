@@ -88,6 +88,9 @@ class PatternsEngine(Engine):
         scopes: list[PatternsScope] = []
         warnings: list[str] = []
         for b in sorted(by_branch[0]):
+            if missing := [name for name, t in (("hourly", by_branch[1]), ("sales", by_branch[2])) if b not in t]:
+                warnings.append(f"patterns: {b} left out: no {' or '.join(missing)} rows")  # never a KeyError (PR #6)
+                continue
             daily, hourly, sales = (t[b] for t in by_branch)
             days = daily[["branch_id", "business_date"]].tail(WINDOW_DAYS).assign(weight=1.0)
             occasions = self._occasions([b], final, countries)

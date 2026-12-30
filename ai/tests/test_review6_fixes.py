@@ -26,3 +26,17 @@ def test_recommendations_skip_an_unknown_day() -> None:
                          "days": [{"understaffed_hours": None}, {"understaffed_hours": 2}]}]}  # fmt: skip
     (card,) = RecommendationsEngine._labour(doc)
     assert card.impact == 2.0
+
+
+def test_patterns_leave_out_a_branch_with_no_hourly_rows_and_say_so(monkeypatch) -> None:
+    from engines.patterns.engine import PatternsEngine
+    from tests.test_truth_stock_staff import flat
+
+    monkeypatch.setenv("BE_PATTERNS", "1")
+    c = ctx(build({"A": flat(10), "B": flat(10)}))
+    hourly = c.marts.branch_hourly
+    c.marts.__dict__["branch_hourly"] = hourly[hourly["branch_id"].astype(str) != "B"]  # B's hours never came
+    out = PatternsEngine().run(c)
+    assert out.status == "completed"
+    assert "B" not in {s["branch_id"] for s in out.result["scopes"]}
+    assert any("B" in w and "hourly" in w for w in out.result["run"]["warnings"])
