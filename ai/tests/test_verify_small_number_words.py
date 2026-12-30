@@ -26,3 +26,10 @@ def test_an_unsupported_small_number_word_is_removed(text: str) -> None:
 def test_plain_language_is_kept(text: str) -> None:
     v = _two_branches(text, "en")
     assert v.segments_removed == 0 and v.text
+
+
+# Graphify review of PR #5 (30 Dec 2026): a count of branches or of days is a figure, checked before plain language
+@pytest.mark.parametrize("text", ["You have five branches.", "Sales fell for nine days in a row."])
+def test_a_small_count_of_branches_or_days_needs_a_source(text: str) -> None:
+    v = _two_branches(text, "en")
+    assert v.segments_removed == 1, v.text

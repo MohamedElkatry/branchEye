@@ -447,14 +447,15 @@ def _word_supported(word: NumberWord, ledger: EvidenceLedger, allowed: _Allowed)
     "the two branches") are plain language."""
     value, whole = word.value, float(word.value).is_integer()
     if not word.unit:
-        if value <= 1 or (value <= 10 and _PLAIN_COUNT.match(word.after)):
-            return True  # "one" is a pronoun; "two of them", "five ideas" count nothing the tenant has
+        # days and branches are figures: checked before plain language, or "five branches" passes as "five ideas"
         if whole and (month := _MONTH_NOUN.match(word.after)):
             return _date_known(allowed, int(value), _MONTH_BY_WORD[month[1]], None)
-        if whole and _TIME_NOUN.match(word.after):
+        if whole and value > 1 and _TIME_NOUN.match(word.after):
             return int(value) in allowed.small | allowed.day_counts
-        if whole and _BRANCH_NOUN.match(word.after):
+        if whole and value > 1 and _BRANCH_NOUN.match(word.after):
             return int(value) in allowed.counts["branch"] | {len(allowed.branch_ids)}
+        if value <= 1 or (value <= 10 and _PLAIN_COUNT.match(word.after)):
+            return True  # "one" is a pronoun; "two of them", "five ideas" count nothing the tenant has
     for scale in (1_000_000.0, 1_000.0, 1.0):  # "two hundred thousand" is rounded to thousands, like "200K"
         if value >= scale and (value / scale).is_integer():
             return _match(ledger, value / scale, 0, scale, word.unit == "percent", word.unit == "money") is not None
