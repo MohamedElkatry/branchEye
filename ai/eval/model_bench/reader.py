@@ -118,6 +118,13 @@ _REST = re.compile(r"\b(?:others?|rest)\b|باقي|بقيه|الثاني(?:ه|ي
 _CLAUSE_END = re.compile(r"[,.](?!\d)|[;؛?:\n]")
 _FILLER = r"(?:\s+(?:in|the|my|our|all|branch(?:es)?|في|فرع|فروع|فرعي|فروعي|مدينه|حق))*\s+"
 _CHANGE = "|".join(_CHANGES.values())
+_EVERY = re.compile(
+    r"\b(?:all (?:(?:of )?(?:my|our|the) )?branch(?:es)?|every branch)\b|(?<!\w)(?:كل|جميع) (?:ال)?فروع"
+)
+_CAUSE = re.compile(
+    r"\b(?:why|reasons?|caus\w*|driv\w*|behind|explain\w*)\b|(?<!\w)(?:ليش|ليه|لماذا|لمَ)(?!\w)|سبب|اسباب"
+)
+_BASIS = re.compile(r"(?:Basis|الأساس|الاساس):\s*(?:branch(?:es)?|الفرع|الفروع)\s+([^;\n]+)")
 _TOTAL = re.compile(  # a total over branches: "total sales", «إجمالي المبيعات», «كل الفروع مع بعض»
     r"\b(?:total|overall|altogether|combined|sum)\b|اجمالي|مجموع|مجمل|(?<!\w)(?:مع|علي) بعض(?!\w)"
 )
@@ -245,6 +252,8 @@ class Reading:
     against: str | None = None  # what the period is compared with
     implied: bool = False  # only that is named: "and compared with last year?"
     changed: bool = False  # it asks how a figure moved, not only what it is
+    cause: bool = False  # it asks why, or what is behind a figure
+    every: bool = False  # "all branches", «كل الفروع»: no narrower scope from before
     dated: bool = False  # it names a time, also one that is not read
     left: set[str] = field(default_factory=set)  # the units of the time words that are not read
     cities: list[str] = field(default_factory=list)  # and countries, by their ISO code
@@ -398,6 +407,8 @@ def read(
         split=bool(_SPLIT.search(text)),
         total=bool(_TOTAL.search(text)),
         share=bool(_SHARE.search(rest)),
+        cause=bool(_CAUSE.search(text)),
+        every=bool(_EVERY.search(text)),
         leans=bool(_CONNECTIVE.match(text)) or len(text.split()) <= 4,
         versus=bool(when.against),  # "compare it with last month": the period before beside this one
     )
@@ -443,8 +454,9 @@ def complete(said: Reading, before: Reading) -> Reading:
         said.period = before.period
     said.end, said.move = said.end or before.end, said.move or before.move
     said.versus = said.versus or before.versus
+    said.cause = said.cause or before.cause
     said.total = said.total or (before.total and not said.share)  # "and last month?" after a total is a total again
-    if not (said.branches or said.cities or said.left_out or said.excepted):  # it names no place: the one before holds
+    if not (said.branches or said.cities or said.left_out or said.excepted or said.every):  # no place: the one before
         said.branches, said.cities, said.left_out, said.group = (
             before.branches,
             before.cities,
@@ -460,8 +472,15 @@ def earlier(
 ) -> Reading:
     """The reading of the user's previous question, itself completed by the ones it leans on."""
     before = Reading()
-    for message in (str(m.get("content", "")) for m in history if m.get("role") == "user"):
-        before = complete(read(message, cities, names, today=today), before)
+    for m in history:
+        if m.get("role") == "user":
+            before = complete(read(str(m.get("content", "")), cities, names, today=today), before)
+        elif m.get("role") == "assistant" and not (before.branches or before.cities or before.left_out or before.every):
+            # the branches the last answer was about, from the basis line code writes: «العليا ولا الملقا» is read by
+            # the model only. Kept when they are a strict part of the user's own (a forged history narrows, never widens)
+            basis = [b.strip() for m2 in _BASIS.finditer(str(m.get("content", ""))) for b in m2[1].split(",")]
+            if basis and set(basis) < set(names or {}) and not before.excepted:
+                before.branches = list(dict.fromkeys(basis))
     return before
 
 
@@ -497,6 +516,8 @@ def settle(
             form["condition"] = {**form["condition"], "test": said.test, "op": said.op}
     elif len(measures) == 1:
         put("metric", measures[0])
+    if form.get("workflow") == "profit_drivers" and not (said.changed or said.move or said.cause):
+        put("workflow", "kpi")  # "and profit?" after the levels: the levels, not only the branches whose profit fell
     if form.get("workflow") == "compare_branches" and said.most_moved:
         put("workflow", "biggest_change_detail")
     if (
