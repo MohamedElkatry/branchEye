@@ -922,3 +922,62 @@ No schema change. **Pending .NET / frontend acknowledgement.**
 - A turn that runs out of time answers with what is already checked and ends with "I ran out of time: this is only part of
   the answer…"; with the C-031 fields, `status` is `partial` and `error_code` is `turn_deadline`. `/internal/chat/stream`
   always ends with an `answer` event.
+
+---
+
+## C-074: a run needs its own `service_token` outside dev (30 Dec 2026, branch `fix/p1-isolation`, not merged)
+
+**Security (P1-1 of the 30 Dec review); no change for a scheduler that already follows `DOTNET_INTEGRATION.md` §7.**
+`POST /internal/runs` without its own `service_token` (missing, null, empty or blank) is now answered at once, outside
+`BE_ENVIRONMENT=dev`, with **`400`** and `detail` starting with the closed code **`service_token_missing:`**. Nothing is
+queued or fetched. Until now the AI fell back to one shared `BE_DOTNET_SERVICE_TOKEN` for every tenant. In dev only that
+fallback stays (local runs against the fake .NET). A token is trimmed and must be a bearer token (RFC 6750 token68:
+letters, digits and `-._~+/`, then `=` padding; every JWT fits). Anything else (a line break, a space, a non-ASCII
+letter) is refused in every environment with `400` **`service_token_invalid:`**. Closed run refusal codes:
+`service_token_missing`, `service_token_invalid` (`app/main.py` `RUN_REFUSALS`). No answer or log line repeats a token.
+
+**Every `422` (all endpoints):** `detail` keeps `loc`, `msg` and `type` for each error and no longer carries FastAPI's
+`input` (or `ctx`/`url`): the input could be the whole request body, a `service_token` or a user's token included.
+
+**.NET must:** send a short-lived token for the tenant with every run, as §7 already says. Nothing else changes.
+
+---
+
+## C-075: .NET may send branch ids as integers (30 Dec 2026, branch `fix/p1-isolation`, not merged)
+
+**Additive (P1-2 of the 30 Dec review); nothing to change for a sender of text ids.** .NET's `Branch.Id` is an `int`
+(`backend/src/BranchEye.Core/Companies/Branch.cs`), and every contract said `string`, so the first real call with
+`"branch_ids": [1, 2]` would have been refused. Every branch id the AI **reads** from .NET now takes a positive integer
+or a non-empty string: `UserContext.branch_ids`, `PageContext.branch_id`, the `branch_id` of every `/ai/data/*`
+dataset, `DataSource.branch_ids` in the capabilities, and `AlertThreshold.branch_id` (still `null` for every branch).
+Inside the AI the id is always text: `7` and `"7"` are the same branch. A text id must match
+`^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$` (the assistant tools' branch pattern) and is never trimmed, so `" R1"` and `"R1"`
+can never become one branch and no id holds a comma. Refused: `true`/`false`, `1.0` or any float, `0`, a negative
+number, `""`, and text with a space, comma or other character outside the pattern; a data row with such an id fails
+the fetch (`dotnet_error`). **If any tenant has a text branch id outside that pattern, tell us before this ships.**
+Unknown fields are still rejected (`extra=forbid`). A published result that .NET serves back (`GET /ai/results/*`) may
+carry its ids as integers too: the AI reads them as the text it published.
+
+**What the AI sends back is unchanged:** every published result, signal and evidence item carries `branch_id` as a
+**string** (`"7"`). .NET compares it with its int id as text, or parses it.
+
+---
+
+## C-076: `/internal/health` details need the internal key (30 Dec 2026, branch `fix/p1-isolation`, not merged)
+
+**Security (P2-7 of the 30 Dec review).** `GET /internal/health` still needs no key and answers `200 {"status": "ok"}`
+or `503 {"status": "not_ready"}`. The `missing` and `errors` fields of a 503 (package names and exception text, which
+can name a library path or a file) are now sent only with a valid `X-Internal-Key`. **.NET or the deploy's monitor:**
+send the key if you log the reason; a probe that reads only the status code changes nothing.
+
+---
+
+## C-077: a `404` on a run after a restart means "run lost, start again" (30 Dec 2026, branch `fix/p1-isolation`, not merged)
+
+**Documentation only (P2-9 of the 30 Dec review); no behaviour changes.** Runs live in the AI container's memory
+(C-024). After a restart or a redeploy, `GET /internal/runs/{run_id}` answers `404` for every run that was queued or
+running, and there is no `failed` state to read. **.NET's scheduler must:** treat a `404` for a run it started and
+never saw end as "run lost", stop polling it, and send the same `POST /internal/runs` again (safe to repeat: results
+already published stay, and the new run's replace them as the newer result of the same scope, C-055).
+`DOTNET_INTEGRATION.md` section 7.
+

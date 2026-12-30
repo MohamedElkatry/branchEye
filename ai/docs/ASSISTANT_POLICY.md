@@ -38,6 +38,24 @@ with the user's token must return only that tenant's and that user's branches' r
 thing between a user and another company's data. The audit line is emitted by the AI side; .NET stores it (who, tool,
 branch, when, outcome, refusal reason). See `docs/dotnet/CONTRACTS_CHANGELOG.md` C-030..C-036.
 
+**Network findings (29 Dec 2026).** A tenant-wide insight (no branch in its scope) sums every branch, so the gateway shows it
+only when the user is proven to see every branch: the tenant's branch list in the latest snapshot is inside the user's
+branches, and the document has no row of a branch the user may not see. When that is not known, the row is hidden (rule H4
+in `docs/review/ENGINES_PRODUCTION_AUDIT.md`). Until this date a branch-limited user was shown such rows whenever .NET did
+not filter them out. Tests: `tests/test_assistant_isolation.py` (also hostile .NET, a model that obeys the message, history
+from another conversation, two users in one process, Arabic and English bypass attempts). Still on .NET (C-034): a summary
+field with no branch id, such as a network total or a rank among every branch inside another tool's result, cannot be told
+apart in code. .NET must recompute such fields from the user's branches.
+
+**Every other tool (30 Dec 2026, P1-6).** The same rule now holds for each result the gateway shows whole (alerts, root
+causes, products, inventory, waste, labour, KPIs, rankings, breakdowns, investigations, calendar): for a user not proven
+to see every branch, a result is refused whole (`scope_violation`) when any part of it may cover more than one branch: an
+explicit `branch_id: null`, a `scope` word other than `"branch"` (any case: `"network"` today, an open set), a
+`"branch"` scope that names no branch, or a `scope` object with no branch. A map keyed by branch id (such
+as `AlertsSummary.by_branch`) is read as rows: a key outside the user's branches refuses the result too. Tests:
+`tests/test_assistant_isolation_paths.py`. Still on .NET (C-034, C-040): a total that carries no such mark (for example
+an alerts `summary.total` whose `by_branch` was left out) cannot be told apart in code.
+
 Eval records use synthetic data only. Not logged by default: the AI side has no switch that turns content logging on.
 
 ## 3. Testing before launch
@@ -72,3 +90,13 @@ Known gaps: the word lists catch clear wording, not every paraphrase; for those 
 and the other layers (tool whitelist, scope, evidence, draft check) still hold, but the model may answer an unrelated
 question. The lists also miss dialect spellings not yet seen. Keep `tests/test_policy.py::ALLOWED` growing with real
 questions so a refusal never blocks a branch question.
+
+**The guard against actions is the gateway, not the words (30 Dec 2026, P2-11).** The `write` refusal above is a first,
+polite answer; a paraphrase can pass it ("why did prices change?" is a question, and must pass). What stops an action
+is code: the Tool Gateway refuses every tool that is not a read (`ACTION_REFUSED`), except the one purchase request
+draft, and that only when the user's own current message asks for it, states each quantity, and contains each item id
+(`agent/actions.py` T1; the item must stand alone in the message: "MILK" inside "MILK-1L" is refused). Nothing the model, the history, a tool result or the page says counts. `tests/test_p2_action_guard.py` holds this
+for messages the filter lets through (Arabic and English, injected instructions, a model that calls the draft anyway:
+no write reaches .NET), and for a non-read tool added to the catalog later (refused: the gateway knows only the draft).
+Fixed 30 Dec 2026: `DraftPolicy.refusal` accepted an `item_id` that was any substring of the message ("MILK" in
+"MILK-1L"); it now needs a whole-word match, like `named_in`.

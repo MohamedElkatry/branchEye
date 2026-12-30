@@ -17,6 +17,7 @@ import re
 import httpx
 import pandas as pd
 
+from contracts.common import branch_id
 from contracts.data import DATASETS, Capabilities
 
 
@@ -71,6 +72,22 @@ class DotNetError(RuntimeError):
         not retried:
         the first attempt may have been stored (PR #2 review, 23 Dec 2026)."""
         return (self.status is None and not self.sent) or self.status in RETRY_STATUSES
+
+
+def _text_branch_ids(doc: Any) -> Any:
+    """A result read back as .NET stored it, with every integer `branch_id` as the text the AI published (C-075): .NET
+    may keep its int id. Anything else is left for the result contract to accept or refuse."""
+    stack = [doc]
+    while stack:
+        cur = stack.pop()
+        if isinstance(cur, dict):
+            bid = cur.get("branch_id")
+            if isinstance(bid, int) and not isinstance(bid, bool) and bid >= 1:
+                cur["branch_id"] = str(bid)
+            stack.extend(cur.values())
+        elif isinstance(cur, list):
+            stack.extend(cur)
+    return doc
 
 
 class DotNetClient:
@@ -190,7 +207,22 @@ class DotNetClient:
         return rows
 
     def fetch_df(self, dataset: str, **filters: Any) -> pd.DataFrame:
+        """Rows are not validated one by one (millions of sales lines), but every branch id gets the contract's
+        canonical text (`contracts.common.branch_id`, P1-2): .NET sends ints, so joins, scope checks and published
+        results compare like with like. A row with a bad branch id fails the fetch."""
         rows = self.fetch(dataset, **filters)
+        if "branch_id" in DATASETS[dataset].model_fields:
+            for i, row in enumerate(rows):
+                if "branch_id" not in row:
+                    continue
+                if row["branch_id"] is None and not DATASETS[dataset].model_fields["branch_id"].is_required():
+                    continue  # an optional id (alert thresholds: None = every branch)
+                try:
+                    row["branch_id"] = branch_id(row["branch_id"])
+                except ValueError as exc:
+                    raise DotNetError(
+                        f"{dataset}: row {i} has an invalid branch_id ({exc})", kind="bad_response"
+                    ) from exc
         cols = list(DATASETS[dataset].model_fields)
         return pd.DataFrame(rows, columns=cols) if not rows else pd.DataFrame(rows)
 
@@ -207,7 +239,7 @@ class DotNetClient:
         live forecast accuracy (BE_FORECAST_ACCURACY); the mock serves it, .NET implements it (C-006)."""
         params = {k: str(v) for k, v in filters.items() if v is not None}
         items = self._get(f"/ai/results/{kind}", params=params or None).get("items", [])
-        return [i for i in items if isinstance(i, dict)]
+        return [_text_branch_ids(i) for i in items if isinstance(i, dict)]
 
     # ------------------------------------------------------------ tools (user token)
     def call_tool(

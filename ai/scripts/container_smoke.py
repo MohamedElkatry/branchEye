@@ -158,7 +158,8 @@ def main() -> int:
     try:
         wait_for("http://127.0.0.1:8001/health", procs[0], logs / "8001.log")
         wait_for("http://127.0.0.1:8000/internal/health", procs[1], logs / "8000.log")
-        health = httpx.get("http://127.0.0.1:8000/internal/health")
+        health = httpx.get("http://127.0.0.1:8000/internal/health", headers=KEY)  # details need the key (P2-7)
+        open_health = httpx.get("http://127.0.0.1:8000/internal/health")  # the probe's view: the status only
         run, body = run_demo("http://127.0.0.1:8000")
         published = httpx.get("http://127.0.0.1:8001/ai/results/forecasts", headers=MOCK_AUTH).json()["items"]
         forecast, outcome = body.get("status", {}).get("forecast"), body.get("outcome")
@@ -174,6 +175,9 @@ def main() -> int:
         else:
             missing = health.json().get("missing", {}) if health.status_code == 503 else {}
             c.check(health.status_code == 503 and "forecast" in missing, "health 503 names the forecast", health.text)
+            c.check(
+                open_health.json() == {"status": "not_ready"}, "health without the key: status only", open_health.text
+            )
             c.check(run.status_code == 202 and forecast == "failed", "run 202 with forecast failed", forecast)
             c.check(outcome == "partial", "run outcome partial, not completed", outcome)
             c.check(not published, "no forecast published", len(published))

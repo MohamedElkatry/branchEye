@@ -17,6 +17,7 @@ from typing import Any
 
 from agent.errors import ErrorCode
 from agent.tools.catalog import FORECAST_HORIZON_DAYS
+from contracts.common import branch_id
 from contracts.tools import UserContext
 
 FORECAST_NOTES = (
@@ -42,6 +43,13 @@ class Shaped:
     stale_since: str | None = None  # the date old data dates from (forecast issue date, latest insight period)
 
 
+def _in_scope(bid: Any, allowed: frozenset[str]) -> bool:
+    try:
+        return branch_id(bid) in allowed
+    except ValueError:  # a float, a bool, a list, text with a space...: fail closed
+        return False
+
+
 def scope_scan(obj: Any, allowed: frozenset[str], tenant: str) -> tuple[int, bool]:
     """(rows whose branch_id is outside `allowed`, whether any tenant_id names another tenant)."""
     out_of_scope, foreign = 0, False
@@ -53,8 +61,11 @@ def scope_scan(obj: Any, allowed: frozenset[str], tenant: str) -> tuple[int, boo
             if isinstance(tid, str) and tid != tenant:
                 foreign = True
             bid = cur.get("branch_id")
-            if isinstance(bid, (str, int)) and not isinstance(bid, bool) and str(bid) not in allowed:
+            if bid is not None and not _in_scope(bid, allowed):  # an id the gateway cannot read is never the user's
                 out_of_scope += 1
+            keyed = cur.get("by_branch")  # a map keyed by branch id (AlertsSummary.by_branch): its keys are branches
+            if isinstance(keyed, dict):
+                out_of_scope += sum(str(k) not in allowed for k in keyed)
             stack.extend(cur.values())
         elif isinstance(cur, list):
             stack.extend(cur)
@@ -72,10 +83,43 @@ def _empty(data: Any) -> bool:
     return False
 
 
-def _generic(data: Any, user: UserContext) -> Shaped:
+def tenant_wide(obj: Any) -> bool:
+    """Whether any part of `obj` may cover more than one branch: an explicit `branch_id: null`; a `scope` word other
+    than "branch" (ScreenScope is an open set: "network" today, maybe "region" later; any case); a "branch" scope that
+    names no branch (a serializer that leaves nulls out); or a `scope` object without a branch (Scope). Such a part
+    can sum branches the user may not see."""
+    stack = [obj]
+    while stack:
+        cur = stack.pop()
+        if isinstance(cur, dict):
+            scope = cur.get("scope")
+            if "branch_id" in cur and cur["branch_id"] is None:
+                return True
+            if isinstance(scope, str) and (scope.strip().lower() != "branch" or cur.get("branch_id") is None):
+                return True
+            if isinstance(scope, dict) and scope.get("branch_id") is None:
+                return True
+            stack.extend(cur.values())
+        elif isinstance(cur, list):
+            stack.extend(cur)
+    return False
+
+
+def sees_every_branch(user: UserContext, tenant_branches: frozenset[str] | None, others: int) -> bool:
+    """Proof that the user sees the whole tenant: its branch list is known and inside the user's, and the result holds
+    no row of a branch the user may not see (that would disprove it). Unknown is not proof (H4)."""
+    return tenant_branches is not None and tenant_branches <= frozenset(user.branch_ids) and not others
+
+
+def _generic(data: Any, user: UserContext, tenant_branches: frozenset[str] | None = None) -> Shaped:
+    """A result of a shape the gateway does not trim is shown whole or refused whole: refused when it names another
+    tenant, holds a row (or a branch-keyed count) of a branch outside the user's scope, or holds a tenant-wide part
+    (a network total) for a user who is not proven to see every branch (ENGINES_PRODUCTION_AUDIT H4)."""
     out_of_scope, foreign = scope_scan(data, frozenset(user.branch_ids), user.tenant_id)
     if foreign or out_of_scope:
         return Shaped(error=ErrorCode.SCOPE_VIOLATION, dropped=out_of_scope)
+    if tenant_wide(data) and not sees_every_branch(user, tenant_branches, out_of_scope):
+        return Shaped(error=ErrorCode.SCOPE_VIOLATION)
     return Shaped(data=data, status="no_data" if _empty(data) else "ok")
 
 
@@ -97,20 +141,25 @@ def _branch_summary(b: dict[str, Any]) -> dict[str, Any]:
 INSIGHT_FIELDS = ("kind", "title_key", "params", "scope", "period", "expected_impact")
 
 
-def _insights(args: dict[str, Any], data: Any, user: UserContext) -> Shaped:
+def _insights(
+    args: dict[str, Any], data: Any, user: UserContext, tenant_branches: frozenset[str] | None = None
+) -> Shaped:
     """Insights are the one channel for anomaly and product findings. A read holds every published run (oldest first,
-    like the mock) and every branch: keep the latest run, the user's branches and tenant-wide rows, and the asked
-    branch and kind."""
+    like the mock) and every branch: keep the latest run, the user's branches, and the asked branch and kind. A
+    tenant-wide row (no branch in its scope) sums every branch, so it is kept only when `tenant_branches` proves the
+    user sees them all (ENGINES_PRODUCTION_AUDIT H4); unknown is not proof."""
     items = data.get("items") if isinstance(data, dict) else data
     if not isinstance(items, list) or not all(isinstance(i, dict) for i in items):
         return Shaped(error=ErrorCode.BAD_RESULT)
     if items and all(isinstance(i.get("items"), list) for i in items):  # published runs: {"run_id", "items"}
         items = items[-1]["items"]
     allowed = frozenset(user.branch_ids)
-    _, foreign = scope_scan(items, allowed, user.tenant_id)
+    others, foreign = scope_scan(items, allowed, user.tenant_id)
     if foreign:
         return Shaped(error=ErrorCode.SCOPE_VIOLATION)
     wanted = str(args["branch_id"]) if args.get("branch_id") else None
+    # a row of a branch the user may not see disproves "sees every branch", whatever the facts say
+    sees_all = tenant_branches is not None and tenant_branches <= allowed and not others
     rows, dropped = [], 0
     for item in items:
         if not isinstance(item, dict):
@@ -120,6 +169,10 @@ def _insights(args: dict[str, Any], data: Any, user: UserContext) -> Shaped:
             dropped += 1
             continue
         branch = (item.get("scope") or {}).get("branch_id")
+        branch = None if branch is None else branch_id(branch)  # .NET may send ints (C-075); scope_scan passed it
+        if branch is None and not sees_all:
+            dropped += 1
+            continue
         if wanted is not None and branch not in (None, wanted):
             continue
         if args.get("kind") and item.get("kind") != args["kind"]:
@@ -230,11 +283,13 @@ def size_of(data: Any) -> int:
     return len(json.dumps(data, default=str, ensure_ascii=False))
 
 
-def _calendar(data: Any, user: UserContext, max_bytes: int | None = None) -> Shaped:
+def _calendar(
+    data: Any, user: UserContext, max_bytes: int | None = None, tenant_branches: frozenset[str] | None = None
+) -> Shaped:
     """The service's answer with a status from its own coverage, unchanged when it fits in `max_bytes`. A longer one
     first loses its daily rows (one branch and month is about 14 KB), then lists the branches that share one calendar
     together. Each step is said in a note, so the model can ask for less."""
-    out = _generic(data, user)
+    out = _generic(data, user, tenant_branches)
     branches = data.get("branches") if isinstance(data, dict) else None
     if out.error is not None or not isinstance(branches, list):
         return out
@@ -270,6 +325,7 @@ def shape(
     now: datetime | None = None,
     stale_after_hours: float = 48.0,
     max_bytes: int | None = None,
+    tenant_branches: frozenset[str] | None = None,
 ) -> Shaped:
     if tool == "get_forecast":
         out = _forecast(args, data, user)
@@ -279,9 +335,9 @@ def shape(
             out.notes.append(f"This forecast was issued on {out.stale_since} and may be out of date.")
         return out
     if tool == "get_calendar_context":
-        return _calendar(data, user, max_bytes)
+        return _calendar(data, user, max_bytes, tenant_branches)
     if tool == "get_insights":
-        out = _insights(args, data, user)
+        out = _insights(args, data, user, tenant_branches)
         ends = [
             str(r["period"]["end"])
             for r in (out.data or {}).get("insights", [])
@@ -291,4 +347,4 @@ def shape(
             out.stale_since = max(ends)[:10]
             out.notes.append(f"The latest insights cover up to {out.stale_since}.")
         return out
-    return _generic(data, user)
+    return _generic(data, user, tenant_branches)

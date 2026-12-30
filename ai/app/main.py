@@ -14,11 +14,14 @@ Run:  uvicorn app.main:app --port 8000 --reload
 
 from __future__ import annotations
 
+import hashlib
 import hmac
 import logging
-from typing import Any
+import re
+from typing import Any, Final
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Query
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
@@ -44,8 +47,24 @@ from engines.registry import all_engines
 app = FastAPI(title="Branch Eye AI service", version="0.1.0")
 RUNS = RunQueue()  # this process's runs, one at a time (app/runs.py)
 log = logging.getLogger(__name__)
+
+
+@app.exception_handler(RequestValidationError)
+async def _invalid_body(request: Request, exc: RequestValidationError) -> JSONResponse:
+    """422 with where and why only. FastAPI's own answer repeats the offending `input`, which for a run or a chat
+    request can be the whole body, a service_token or a user's token included (P1-1 review, 30 Dec 2026)."""
+    detail = [{k: e[k] for k in ("loc", "msg", "type") if k in e} for e in exc.errors()]
+    return JSONResponse(status_code=422, content={"detail": detail})
+
+
 # The stream's own wall, after the turn's deadline (which already answers with what is checked): a second guard only
 STREAM_GRACE_S = 5.0
+
+
+def same_key(sent: str, expected: str) -> bool:
+    """Constant time, whatever the lengths: compare_digest on raw keys of different lengths answers at once, so the time
+    could tell the key's length; digests always have the same length (P2-7 review, 30 Dec 2026)."""
+    return hmac.compare_digest(hashlib.sha256(sent.encode()).digest(), hashlib.sha256(expected.encode()).digest())
 
 
 def require_internal_key(
@@ -54,7 +73,7 @@ def require_internal_key(
     expected = settings.internal_api_key
     if expected == DEV_INTERNAL_KEY and settings.environment != "dev":  # never the built-in key outside dev
         raise HTTPException(status_code=503, detail="internal key not configured")
-    if x_internal_key is None or not hmac.compare_digest(x_internal_key.encode(), expected.encode()):
+    if x_internal_key is None or not same_key(x_internal_key, expected):
         raise HTTPException(status_code=401, detail="invalid internal key")
 
 
@@ -63,31 +82,70 @@ class RunRequest(BaseModel):
     service_token: str | None = Field(
         default=None,
         description="Short-lived token scoped to this tenant, issued "
-        "by .NET for this run. Falls back to BE_DOTNET_SERVICE_TOKEN (dev only).",
+        "by .NET for this run. Required outside dev (400 service_token_missing); in dev only, falls back to "
+        "BE_DOTNET_SERVICE_TOKEN.",
     )
     engines: list[str] | None = None  # None = all engines
     publish: bool = True
 
 
+# Run refusals answered at once (400, nothing fetched): a closed set, listed for .NET in CONTRACTS_CHANGELOG.md (C-074)
+SERVICE_TOKEN_MISSING: Final = "service_token_missing"
+SERVICE_TOKEN_INVALID: Final = "service_token_invalid"
+RUN_REFUSALS: Final[frozenset[str]] = frozenset({SERVICE_TOKEN_MISSING, SERVICE_TOKEN_INVALID})
+# a bearer token (RFC 6750 token68): a JWT and the fake .NET tokens fit; no line break or space reaches a header
+_TOKEN68 = re.compile(r"[A-Za-z0-9\-._~+/]+=*")
+
+
+class MissingServiceToken(Exception):
+    """A run outside dev without the per-run token .NET issues for the tenant (DOTNET_INTEGRATION.md section 7)."""
+
+
+def run_token(settings: Settings, token: str | None) -> str:
+    """The token a run uses: its own, as sent. The shared BE_DOTNET_SERVICE_TOKEN is a dev convenience only: one value
+    for every tenant must never be the fallback in production (P1-1, 30 Dec 2026). The error names no token."""
+    own = token.strip() if token is not None else ""
+    if own:
+        if not _TOKEN68.fullmatch(own):  # an error from the HTTP library would quote the header, token included
+            raise MissingServiceToken(f"{SERVICE_TOKEN_INVALID}: the service_token is not a bearer token")
+        return own
+    if settings.environment == "dev":
+        return settings.dotnet_service_token
+    raise MissingServiceToken(f"{SERVICE_TOKEN_MISSING}: this run needs its own service_token for the tenant")
+
+
 def tenant_client(settings: Settings, tenant_id: str, token: str | None = None) -> DotNetClient:
-    return DotNetClient(
-        settings.dotnet_base_url, token or settings.dotnet_service_token, settings.page_size, tenant_id=tenant_id
-    )
+    return DotNetClient(settings.dotnet_base_url, run_token(settings, token), settings.page_size, tenant_id=tenant_id)
+
+
+def has_internal_key(x_internal_key: str | None, settings: Settings) -> bool:
+    """require_internal_key's test, without refusing: the built-in key counts only in dev."""
+    expected = settings.internal_api_key
+    if x_internal_key is None or (expected == DEV_INTERNAL_KEY and settings.environment != "dev"):
+        return False
+    return same_key(x_internal_key, expected)
 
 
 @app.get("/internal/health")
-def health() -> JSONResponse:
-    """200 {"status": "ok"}, or 503 {"status": "not_ready", "missing": {engine: [packages]},
-    "errors": {package: "ErrorType: message"}} when a package cannot be imported (F-01, N-01), or with
-    errors.calendar_overrides when the moon-sighting overrides file is missing or invalid (C-028)."""
+def health(
+    x_internal_key: str | None = Header(default=None), settings: Settings = Depends(get_settings)
+) -> JSONResponse:
+    """200 {"status": "ok"}, or 503 {"status": "not_ready"} when a package cannot be imported (F-01, N-01) or the
+    moon-sighting overrides file is missing or invalid (C-028). Needs no key (the container's probe has none), so
+    without a valid X-Internal-Key the answer is the status only; with it, a 503 adds "missing": {engine: [packages]}
+    and "errors": {package or "calendar_overrides": "ErrorType: message"} (P2-7, 30 Dec 2026: the message can name a
+    library path or a file)."""
     errors = import_errors(all_engines())
     missing = {engine: sorted(packages) for engine, packages in errors.items()}
     detail = {pkg: why for packages in errors.values() for pkg, why in packages.items()}
     if calendar := calendar_config_error():
         detail["calendar_overrides"] = calendar
-    if detail:
-        return JSONResponse(status_code=503, content={"status": "not_ready", "missing": missing, "errors": detail})
-    return JSONResponse(content={"status": "ok"})
+    if not detail:
+        return JSONResponse(content={"status": "ok"})
+    content: dict[str, Any] = {"status": "not_ready"}
+    if has_internal_key(x_internal_key, settings):
+        content |= {"missing": missing, "errors": detail}
+    return JSONResponse(status_code=503, content=content)
 
 
 def calendar_config_error() -> str | None:
@@ -110,6 +168,7 @@ def run_engines(body: RunRequest, settings: Settings = Depends(get_settings)) ->
     the token, another tenant's data) ends the run as `failed`."""
     try:
         tenant = check_tenant_id(body.tenant_id)
+        run_token(settings, body.service_token)  # refused here, before anything is queued or fetched
         planned = Orchestrator(all_engines()).plan(body.engines)
         if settings.refuse_runs_when_not_ready:  # pending .NET confirmation (CONTRACTS_CHANGELOG C-001)
             missing = missing_packages(e for e in all_engines() if e.name in set(planned))
@@ -121,7 +180,7 @@ def run_engines(body: RunRequest, settings: Settings = Depends(get_settings)) ->
         job = RUNS.submit(
             tenant, new_run_id(), lambda run_id: _run(settings, tenant, body, run_id), settings.max_queued_runs
         )
-    except (TenantError, UnknownEngine) as exc:
+    except (TenantError, UnknownEngine, MissingServiceToken) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except TenantBusy as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
@@ -155,6 +214,8 @@ def _run(settings: Settings, tenant: str, body: RunRequest, run_id: str) -> dict
             report = Orchestrator(all_engines(), store, publisher=client).run(
                 snap, only=body.engines, publish=body.publish, run_id=run_id
             )
+    except MissingServiceToken as exc:  # refused at POST already; kept so no later path can fall back
+        raise RunFailure(str(exc).split(":", 1)[0], 400, str(exc)) from exc
     except TenantMismatch as exc:  # .NET returned another tenant's data
         raise RunFailure("tenant_mismatch", 409, str(exc)) from exc
     except TenantBusy as exc:  # a run of this tenant outside the queue (another caller of the lock)

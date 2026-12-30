@@ -412,6 +412,9 @@ Content-Type: application/json
  "engines": null, "publish": true}
 ```
 
+`service_token` is required outside dev: a run without it is refused at once with `400` `service_token_missing`
+(C-074). There is no shared fallback token in production.
+
 `engines: null` runs everything the tenant has data for. The answer comes at once:
 
 ```http
@@ -437,8 +440,15 @@ Then poll `GET {AI}/internal/runs/{run_id}?tenant_id=<tenant>` (same `X-Internal
 | `failed` | the run could not complete: `error` = `{code, http_status, detail}`: `dotnet_error` (502: you refused the token or failed to answer), `tenant_mismatch` (409: your data named another tenant), `internal_error` (500: see our log for the run id) | alert us; retry the next night, or once now for `dotnet_error` |
 
 `404` means the container does not know the run: it was restarted (runs live in its memory) or the run is long
-forgotten (the last 500 ended runs are kept). Start the run again. A `404` also answers a `run_id` of another
-tenant. The `run_id` is the one in every result the run publishes (`run.run_id`).
+forgotten (the last 500 ended runs are kept). A `404` also answers a `run_id` of another tenant. The `run_id` is the
+one in every result the run publishes (`run.run_id`).
+
+**A `404` for a run you started and never saw end means the run is lost (C-077).** Runs, their queue and their state
+live only in the container's memory: a restart or a redeploy drops every queued and running run, with no `failed`
+state to read. Treat it as "run lost, start it again": send the same `POST /internal/runs` once more. It is safe to
+repeat: results the lost run already published stay stored, and the new run's results replace them, because a result
+replaces the stored one of the same scope when it is newer (C-055). Results it had not published yet are made again. Do not count a
+`404` as "still running": stop polling it.
 
 Please:
 - log the final state and **alert us if `outcome` is not `completed`** (an engine failed, the quality gate blocked
@@ -462,9 +472,10 @@ Please:
 - Send `X-Contract-Version: 1.0.0` on data responses. We will refuse a major version we don't know.
 - Errors: standard HTTP status codes plus `{"detail": "..."}`.
 - Health: `GET /health` on your side and `GET /internal/health` on ours. Ours answers `200 {"status": "ok"}` when ready
-  and `503 {"status": "not_ready", "missing": {...}, "errors": {...}}` when an engine's packages are missing or cannot
-  load (C-001), or the moon-sighting overrides file is missing or invalid (`errors.calendar_overrides`, C-028):
-  treat 503 as unhealthy.
+  and `503 {"status": "not_ready"}` when an engine's packages are missing or cannot load (C-001), or the moon-sighting
+  overrides file is missing or invalid (C-028): treat 503 as unhealthy. It needs no key. Send `X-Internal-Key` to also
+  get `"missing": {...}` and `"errors": {...}` (`errors.calendar_overrides`) with a 503; without a valid key those are
+  left out, because the error text can name a library path or a file (C-076).
 
 ---
 

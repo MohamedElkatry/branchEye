@@ -5,8 +5,17 @@
       "additionalProperties": false,
       "properties": {
         "branch_id": {
-          "title": "Branch Id",
-          "type": "string"
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$",
+              "type": "string"
+            }
+          ],
+          "title": "BranchId"
         },
         "name": {
           "title": "Name",
@@ -222,8 +231,17 @@
           "type": "string"
         },
         "branch_id": {
-          "title": "Branch Id",
-          "type": "string"
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$",
+              "type": "string"
+            }
+          ],
+          "title": "BranchId"
         },
         "business_date": {
           "format": "date",
@@ -279,8 +297,17 @@
           "type": "string"
         },
         "branch_id": {
-          "title": "Branch Id",
-          "type": "string"
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$",
+              "type": "string"
+            }
+          ],
+          "title": "BranchId"
         },
         "business_date": {
           "format": "date",
@@ -362,8 +389,17 @@
           "type": "string"
         },
         "branch_id": {
-          "title": "Branch Id",
-          "type": "string"
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$",
+              "type": "string"
+            }
+          ],
+          "title": "BranchId"
         },
         "account_code": {
           "title": "Account Code",
@@ -397,8 +433,17 @@
           "type": "string"
         },
         "branch_id": {
-          "title": "Branch Id",
-          "type": "string"
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$",
+              "type": "string"
+            }
+          ],
+          "title": "BranchId"
         },
         "hour": {
           "maximum": 23,
@@ -628,8 +673,17 @@
           "type": "string"
         },
         "branch_id": {
-          "title": "Branch Id",
-          "type": "string"
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$",
+              "type": "string"
+            }
+          ],
+          "title": "BranchId"
         },
         "supplier_id": {
           "title": "Supplier Id",
@@ -692,8 +746,17 @@
           "type": "string"
         },
         "branch_id": {
-          "title": "Branch Id",
-          "type": "string"
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$",
+              "type": "string"
+            }
+          ],
+          "title": "BranchId"
         },
         "item_id": {
           "title": "Item Id",
@@ -737,8 +800,17 @@
           "type": "string"
         },
         "branch_id": {
-          "title": "Branch Id",
-          "type": "string"
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$",
+              "type": "string"
+            }
+          ],
+          "title": "BranchId"
         },
         "item_id": {
           "title": "Item Id",
@@ -807,8 +879,17 @@
       "description": "C-049 (proposed): GET /ai/data/erp-daily-sales, one row per branch and business day: the ERP ledger's net sales\n(the same definition as the POS's net sales: after discounts, before tax). Read only when capabilities list\n`erp_sales`; without it the POS vs ERP comparison does not run.",
       "properties": {
         "branch_id": {
-          "title": "Branch Id",
-          "type": "string"
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$",
+              "type": "string"
+            }
+          ],
+          "title": "BranchId"
         },
         "business_date": {
           "format": "date",
@@ -863,7 +944,17 @@
         "branch_id": {
           "anyOf": [
             {
-              "type": "string"
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$",
+                  "type": "string"
+                }
+              ],
+              "title": "BranchId"
             },
             {
               "type": "null"
@@ -951,7 +1042,17 @@
             },
             "branch_ids": {
               "items": {
-                "type": "string"
+                "anyOf": [
+                  {
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  {
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$",
+                    "type": "string"
+                  }
+                ],
+                "title": "BranchId"
               },
               "title": "Branch Ids",
               "type": "array"
@@ -1165,7 +1266,17 @@
         },
         "branch_ids": {
           "items": {
-            "type": "string"
+            "anyOf": [
+              {
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$",
+                "type": "string"
+              }
+            ],
+            "title": "BranchId"
           },
           "title": "Branch Ids",
           "type": "array"
@@ -21045,7 +21156,17 @@
         },
         "branch_ids": {
           "items": {
-            "type": "string"
+            "anyOf": [
+              {
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$",
+                "type": "string"
+              }
+            ],
+            "title": "BranchId"
           },
           "title": "Branch Ids",
           "type": "array"
@@ -21101,7 +21222,17 @@
         "branch_id": {
           "anyOf": [
             {
-              "type": "string"
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$",
+                  "type": "string"
+                }
+              ],
+              "title": "BranchId"
             },
             {
               "type": "null"
@@ -21147,7 +21278,17 @@
             "branch_id": {
               "anyOf": [
                 {
-                  "type": "string"
+                  "anyOf": [
+                    {
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    {
+                      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$",
+                      "type": "string"
+                    }
+                  ],
+                  "title": "BranchId"
                 },
                 {
                   "type": "null"
@@ -21190,7 +21331,17 @@
             },
             "branch_ids": {
               "items": {
-                "type": "string"
+                "anyOf": [
+                  {
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  {
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$",
+                    "type": "string"
+                  }
+                ],
+                "title": "BranchId"
               },
               "title": "Branch Ids",
               "type": "array"

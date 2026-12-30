@@ -147,7 +147,9 @@ def test_health_ok_on_a_full_install(api):
 
 
 def test_health_is_503_and_names_the_missing_package(api, without_statsmodels):
-    r = api().get("/internal/health")
+    r = api().get(
+        "/internal/health", headers=KEY
+    )  # P2-7 (30 Dec 2026): details need the key; this case was written before, without one
     assert r.status_code == 503
     body = r.json()
     assert body["status"] == "not_ready" and body["missing"] == {"forecast": ["statsmodels"]}
@@ -181,7 +183,9 @@ def test_readiness_catches_a_package_that_is_installed_but_cannot_load(lightgbm_
 
 
 def test_health_503_reports_the_native_library_error(api, lightgbm_cannot_load):
-    r = api().get("/internal/health")
+    r = api().get(
+        "/internal/health", headers=KEY
+    )  # P2-7 (30 Dec 2026): details need the key; this case was written before, without one
     assert r.status_code == 503
     assert r.json()["missing"] == {"forecast": ["lightgbm"]} and "libgomp.so.1" in r.json()["errors"]["lightgbm"]
 

@@ -61,6 +61,11 @@ _BRANCH_NUMBER = re.compile(r"(?:\bbranch(?:es)?|فرع|فروع)\s*(?:رقم\s*
 _NUMBER = re.compile(r"(?<![a-z0-9_.,-])x?(\d[\d,]*(?:\.\d+)?)")
 
 
+def _whole(item: str, text: str) -> bool:
+    """`item` stands alone in `text`: "MILK" inside "MILK-1L" is a fragment, not the item the user named."""
+    return bool(item) and re.search(rf"(?<![\w-]){re.escape(item)}(?![\w-])", text) is not None
+
+
 def asks_for_draft(message: str) -> bool:
     """The user's own message asks for a purchase request. Each sentence counts alone: "don't" in one of them does not
     cancel a request in another."""
@@ -117,7 +122,7 @@ class DraftPolicy:
         invented = [
             str(line.get("item_id"))
             for line in args.get("lines", [])
-            if normalize(str(line.get("item_id"))) not in said
+            if not _whole(normalize(str(line.get("item_id"))), said)
         ]
         if invented:
             return f"items {invented} are not in the user's message; use exactly the item the user named"

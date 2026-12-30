@@ -2,6 +2,43 @@
 
 Changes to `.NET`-facing contracts are recorded separately in `docs/dotnet/CONTRACTS_CHANGELOG.md`.
 
+## Branch `fix/p1-isolation` (30 Dec 2026, from `fix/c055-graphify` c0cc989)
+
+Three P1 findings of the 30 Dec read-only review: tenant/branch isolation and service auth. Report
+`docs/review/P1_FIXES_2026-12-30.md`.
+- **Security, network findings (`agent/tools/shaping.py`, `tool_gateway.py`, `context.py`, `loop.py`):** a tenant-wide
+  insight is shown only when the user is proven to see every branch (H4). Until now it was shown to branch-limited users
+  when .NET did not filter it. `tests/test_result_scope.py` expected the old behaviour. Its expectation is changed with a
+  dated note, and the case is kept. New: `tests/test_assistant_isolation.py` (28 tests). Cherry-picked from
+  `feat/assistant-model-bench` 6fe6cd8 (code identical; this changelog entry moved to its own section). The Hybrid
+  end-to-end tests of that file need the bench planner (`eval/model_bench`), which is not on this base: they stay on the
+  bench branch.
+- **Security, every other tool path (`agent/tools/shaping.py`):** the generic shape (alerts, root causes, products,
+  inventory, waste, labour, KPIs, rankings, breakdowns, investigations, calendar) refuses a result with a tenant-wide
+  part (`branch_id: null`, a `scope` word other than "branch", a scope without a branch) for a user not proven to see
+  every branch, and
+  reads `by_branch` keys as branch rows. New: `tests/test_assistant_isolation_paths.py`.
+- **Security, run token (`app/main.py`, C-074):** outside dev a run without its own `service_token` is refused at once
+  (`400`, `service_token_missing`); the shared `BE_DOTNET_SERVICE_TOKEN` is no longer a fallback in production. Dev keeps
+  it. A token that is not a bearer token is refused (`service_token_invalid`), so no HTTP library error can quote it,
+  and a `422` no longer repeats the request body. New: `tests/test_p1_run_token.py`.
+- **Branch ids from .NET may be integers (`contracts/common.py` `BranchId`, C-075):** .NET's `Branch.Id` is an int, the
+  contracts said `str`, so the first real `UserContext(branch_ids=[1, 2])` raised. Every inbound branch id (user
+  context, page, data rows through `DotNetClient.fetch_df`, sources, alert thresholds) takes a positive int or a
+  string in the tools' branch pattern (never trimmed), and is one canonical text inside the AI; bool, float, zero,
+  negative, empty and text with a space or comma are refused. Results read back may carry ints. A tool result row whose
+  branch id cannot be read counts as out of scope (fail closed). Results still send text. New:
+  `tests/test_p1_branch_ids.py`.
+- **Health details need the key (`app/main.py`, C-076; P2-7):** without a valid `X-Internal-Key`, `/internal/health`
+  says the status only; `missing` and `errors` (exception text) come with the key. Test: `tests/test_p2_health.py`.
+- **The action guard is proven in code (P2-11):** every tool that is not a read is refused by the Tool Gateway
+  whatever the words filter says; tests for messages the filter lets through, Arabic and English, a model that calls
+  the draft anyway, and a non-read tool added later. `docs/ASSISTANT_POLICY.md` section 4. Test:
+  `tests/test_p2_action_guard.py`. No product code changed (`agent/policy.py` untouched).
+- **A lost run is documented (P2-9, docs only, C-077):** after a restart `GET /internal/runs/{id}` answers `404` for
+  every queued or running run; .NET stops polling it and sends the same `POST /internal/runs` again.
+  `docs/dotnet/DOTNET_INTEGRATION.md` section 7.
+
 ## Branch `fix/pre-launch-3` (26 Dec 2026, from `fix/pre-launch-2` de91b2a; local commits, not pushed)
 
 The owner's review of de91b2a: three items, one commit each. Report `docs/review/PRE_LAUNCH_3_REPORT.md`. Tests:
