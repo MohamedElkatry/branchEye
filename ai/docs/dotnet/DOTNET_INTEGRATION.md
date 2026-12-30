@@ -440,8 +440,15 @@ Then poll `GET {AI}/internal/runs/{run_id}?tenant_id=<tenant>` (same `X-Internal
 | `failed` | the run could not complete: `error` = `{code, http_status, detail}`: `dotnet_error` (502: you refused the token or failed to answer), `tenant_mismatch` (409: your data named another tenant), `internal_error` (500: see our log for the run id) | alert us; retry the next night, or once now for `dotnet_error` |
 
 `404` means the container does not know the run: it was restarted (runs live in its memory) or the run is long
-forgotten (the last 500 ended runs are kept). Start the run again. A `404` also answers a `run_id` of another
-tenant. The `run_id` is the one in every result the run publishes (`run.run_id`).
+forgotten (the last 500 ended runs are kept). A `404` also answers a `run_id` of another tenant. The `run_id` is the
+one in every result the run publishes (`run.run_id`).
+
+**A `404` for a run you started and never saw end means the run is lost (C-077).** Runs, their queue and their state
+live only in the container's memory: a restart or a redeploy drops every queued and running run, with no `failed`
+state to read. Treat it as "run lost, start it again": send the same `POST /internal/runs` once more. It is safe to
+repeat: results the lost run already published stay stored, and the new run's results replace them, because a result
+replaces the stored one of the same scope when it is newer (C-055). Results it had not published yet are made again. Do not count a
+`404` as "still running": stop polling it.
 
 Please:
 - log the final state and **alert us if `outcome` is not `completed`** (an engine failed, the quality gate blocked

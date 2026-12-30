@@ -969,3 +969,15 @@ carry its ids as integers too: the AI reads them as the text it published.
 or `503 {"status": "not_ready"}`. The `missing` and `errors` fields of a 503 (package names and exception text, which
 can name a library path or a file) are now sent only with a valid `X-Internal-Key`. **.NET or the deploy's monitor:**
 send the key if you log the reason; a probe that reads only the status code changes nothing.
+
+---
+
+## C-077: a `404` on a run after a restart means "run lost, start again" (30 Dec 2026, branch `fix/p1-isolation`, not merged)
+
+**Documentation only (P2-9 of the 30 Dec review); no behaviour changes.** Runs live in the AI container's memory
+(C-024). After a restart or a redeploy, `GET /internal/runs/{run_id}` answers `404` for every run that was queued or
+running, and there is no `failed` state to read. **.NET's scheduler must:** treat a `404` for a run it started and
+never saw end as "run lost", stop polling it, and send the same `POST /internal/runs` again (safe to repeat: results
+already published stay, and the new run's replace them as the newer result of the same scope, C-055).
+`DOTNET_INTEGRATION.md` section 7.
+

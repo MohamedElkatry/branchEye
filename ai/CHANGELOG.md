@@ -35,6 +35,9 @@ Three P1 findings of the 30 Dec read-only review: tenant/branch isolation and se
   whatever the words filter says; tests for messages the filter lets through, Arabic and English, a model that calls
   the draft anyway, and a non-read tool added later. `docs/ASSISTANT_POLICY.md` section 4. Test:
   `tests/test_p2_action_guard.py`. No product code changed (`agent/policy.py` untouched).
+- **A lost run is documented (P2-9, docs only, C-077):** after a restart `GET /internal/runs/{id}` answers `404` for
+  every queued or running run; .NET stops polling it and sends the same `POST /internal/runs` again.
+  `docs/dotnet/DOTNET_INTEGRATION.md` section 7.
 
 ## Branch `fix/pre-launch-3` (26 Dec 2026, from `fix/pre-launch-2` de91b2a; local commits, not pushed)
 
