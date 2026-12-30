@@ -16,6 +16,7 @@ from typing import Any
 
 from agent.router import METRICS, MONTHS
 from agent.words import normalize
+from eval.model_bench.items import words as item_words
 from eval.model_bench.dates import FUTURE, UNKNOWN, WEEKDAYS, times
 
 # Patterns read normalize()d text. The first pattern that matches takes its words: "food cost" is not "cost" again below.
@@ -59,7 +60,9 @@ TOPIC_OF = {
 _TOPICS = {
     "labour": r"\bstaff(?:ing)?\b|\bshifts?\b|موظف|ورديات|شفتات",
     "supplier_prices": r"\bsuppliers?\b|\bvendors?\b|مورد",
-    "inventory": r"\bstock\b|\binventory\b|\brun(?:s|ning)? out\b|\bstock-?outs?\b|مخزون|نواقص",
+    "inventory": r"\bstock\b|\binventory\b|\brun(?:s|ning)? out\b|\bstock-?outs?\b|مخزون|نواقص"
+    r"|\bhow (?:much|many)\b[^.?!]{1,30}\b(?:do|does) (?:we|i|they) have\b"  # "how much milk do we have"
+    r"|(?<!\w)[وف]?(?:[بح]?[يت]خلص|خلص|خلصت|نفد|نفدت|[يت]نفد|نفاد)(?!\w)|(?<!\w)كم (?:باقي )?عندنا(?!\w)",
 }
 _FORM_UNIT = {"today": "day", "this_week": "week", "last_week": "week", "this_month": "month", "last_month": "month"}
 _FIGURES = ("kpi", "compare_branches", "biggest_change_detail", "profit_drivers")
@@ -254,6 +257,7 @@ class Reading:
     changed: bool = False  # it asks how a figure moved, not only what it is
     cause: bool = False  # it asks why, or what is behind a figure
     every: bool = False  # "all branches", «كل الفروع»: no narrower scope from before
+    items: set[str] = field(default_factory=set)  # words that can name an item (items.py)
     dated: bool = False  # it names a time, also one that is not read
     left: set[str] = field(default_factory=set)  # the units of the time words that are not read
     cities: list[str] = field(default_factory=list)  # and countries, by their ISO code
@@ -409,6 +413,9 @@ def read(
         share=bool(_SHARE.search(rest)),
         cause=bool(_CAUSE.search(text)),
         every=bool(_EVERY.search(text)),
+        items=item_words(
+            message, _NO_NAME | {w for n in [*(names or {}).values(), *cities] for w in normalize(n).split()}
+        ),
         leans=bool(_CONNECTIVE.match(text)) or len(text.split()) <= 4,
         versus=bool(when.against),  # "compare it with last month": the period before beside this one
     )
@@ -516,6 +523,8 @@ def settle(
             form["condition"] = {**form["condition"], "test": said.test, "op": said.op}
     elif len(measures) == 1:
         put("metric", measures[0])
+    if form.get("workflow") == "unsupported" and set(said.topics) == {"inventory"}:
+        put("workflow", "inventory")  # «في شي بيخلص؟»: the model gave up on words it has no example of
     if form.get("workflow") == "profit_drivers" and not (said.changed or said.move or said.cause):
         put("workflow", "kpi")  # "and profit?" after the levels: the levels, not only the branches whose profit fell
     if form.get("workflow") == "compare_branches" and said.most_moved:

@@ -40,6 +40,7 @@ from connect import i18n
 from contracts.tools import ChatRequest, ToolCall, UserContext
 from eval.agent_eval import arabic_ratio
 from eval.model_bench import fixtures
+from eval.model_bench.items import named as items_named
 from eval.model_bench import dates
 from eval.model_bench.dates import (
     DAY,
@@ -1407,6 +1408,8 @@ class Workflows:
     def supplier_prices(self, scope: list[str], period: str) -> None:
         (res,) = self.run.batch([self.call("get_supplier_prices", {"period": period}, scope)])
         prices, (now, _) = self.prices(res, scope, period, shared=True), self.when(period)
+        if asked := items_named(self.said.items, [str(shown["item"]) for _, shown in prices]):
+            prices = [prices[i] for i in asked]  # "did milk get more expensive?": milk
         down = self.said.move == "fall" and not self.said.measures  # "profit fell, show prices": not the prices' fall
         found = [shown for c, shown in prices if (c or 0) * (-1 if down else 1) > 0]
         if found:
@@ -1420,9 +1423,13 @@ class Workflows:
     def inventory(self, scope: list[str]) -> None:
         (res,) = self.run.batch([self.call("get_inventory_status", {"only_at_risk": True}, scope)])
         rows = self.rows(res, "items", scope)
-        if res is not None and not rows:  # nothing at risk, or no stock data at all: the whole list tells which
+        names = [str(r.get("name") or "") for _, r in rows]
+        if res is not None and (not rows or (self.said.items and not items_named(self.said.items, names))):
+            # nothing at risk, no stock data at all, or the item asked about is not at risk: the whole list tells
             (res,) = self.run.batch([self.call("get_inventory_status", {}, scope)])
             rows = self.rows(res, "items", scope)
+        if asked := items_named(self.said.items, [str(r.get("name") or "") for _, r in rows]):
+            rows = [rows[i] for i in asked]  # «كم عندنا حليب»: the milk, at risk or not
         safe = [ir for ir in rows if ir[1].get("status") in SAFE]
 
         def order(ir: tuple[int, dict]) -> tuple[bool, bool, float]:
