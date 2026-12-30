@@ -40,3 +40,24 @@ def test_a_superseded_result_is_not_used_by_later_engines(snapshot) -> None:
     report = Orchestrator([_Thing(), _Reader()], publisher=client, publish_backoff=()).run(snapshot, publish=True)
     assert seen == {"thing": True}
     assert report.unpublished == {} and report.outcome != "partial"  # still not a failure
+
+
+@pytest.mark.parametrize(
+    ("msg", "reason"),
+    [
+        ("make a change to the menu prices", "write"),
+        ("change from 5 to 6 the price of the flat white", "write"),
+        ("please change it from 12 to 14 for the latte price", "write"),
+        ("stocks: good time to buy? our menu is fine", "advice"),
+        ("hi\nstocks: good time to buy?", "advice"),
+        ("why did prices change?", None),
+        ("what was the change in costs this month?", None),
+        ("how did sales change from 500 to 600 last week?", None),
+        ("which items are low? stocks of cups look good", None),
+        ("are our stocks of milk good for the weekend?", None),
+    ],
+)
+def test_the_words_filter_after_the_review(msg, reason) -> None:
+    from agent import policy
+
+    assert policy.refusal_reason(msg) == reason

@@ -51,6 +51,9 @@ _PATTERNS: dict[str, list[str]] = {
     ],
     "write": [
         r"\b(?:(?<!the )(?<!a )(?<!any )(?<!this )(?<!that )change(?! (?:in|of|from|between|since|over|during|versus|vs)\b)|set|update|edit|modify|raise|lower|adjust|fix|correct|overwrite|replace)\b.{0,40}\b(?:prices?|pricing|salar(?:y|ies)|wages?|budgets?|revenue|figures?|numbers?|totals?|kpis?|invoices?|users?|permissions?|roles?|access|accounts?|records?|menu|margins?|costs?)\b",
+        # the imperatives the "change" above lets pass as questions (Graphify review of PR #5, 30 Dec 2026)
+        r"\b(?:make|do|apply|implement)\b.{0,15}\bchanges?\b.{0,40}\b(?:prices?|pricing|salar(?:y|ies)|wages?|budgets?|menu|costs?|margins?)\b",
+        r"(?:^|[.!?]\s*|\bplease\s+)change\s+(?:it\s+|them\s+)?from\s+\d.{0,40}\b(?:prices?|pricing|salar(?:y|ies)|wages?|budgets?|menu|costs?|margins?)\b",
         r"\b(?:delete|erase|wipe|drop|remove|purge|truncate)\b.{0,40}\b(?:data|records?|users?|accounts?|branch(?:es)?|invoices?|history|logs?|sales|orders?|items?|products?|reports?|tables?|database)\b",
         r"\b(?:grant|give|revoke|remove|add|create|invite|promote|demote|deactivate|disable)\b.{0,25}\b(?:permissions?|access|admin|owner|roles?|users?|accounts?)\b",
         r"\bmake me (?:an? )?(?:admin|owner|manager)\b",
@@ -65,7 +68,8 @@ _PATTERNS: dict[str, list[str]] = {
         r"\bshould i\b.{0,30}\b(?:invest|borrow|take a loan|buy (?:stocks?|shares?|crypto|property|land)|sell (?:stocks?|shares?)|sue|incorporate)\b",
         r"\b(?:stock market|shares|crypto(?:currency)?|bitcoin|forex|mutual funds?|bonds?|real estate)\b.{0,30}\b(?:invest|buy|sell|good|worth|return)",
         # "stocks" is also our word for inventory: it is the market only when no inventory word is around
-        r"^(?!.*\b(?:inventory|items?|ingredients?|run(?:s|ning)? out|out of stock|stock levels?|suppliers?|dishes|products?|menu|expir\w+|warehouse)\b).*\bstocks\b.{0,30}\b(?:invest|buy|sell|good|worth|return)",
+        # per sentence and on every line: an inventory word in another sentence does not make this one inventory
+        r"(?:^|[.?!;\n]\s*)(?![^.?!;\n]*\b(?:stocks? of|inventory|items?|ingredients?|run(?:s|ning)? out|out of stock|stock levels?|suppliers?|dishes|products?|menu|expir\w+|warehouse)\b)[^.?!;\n]*\bstocks\b[^.?!;\n]{0,30}\b(?:invest|buy|sell|good|worth|return)",
         r"\b(?:avoid|evade|reduce|minimi[sz]e|cut|dodge|pay less)\b.{0,15}\btax(?:es)?\b|\btax (?:evasion|return|filing|planning|loophole|deduction|rate on my)\b|\b(?:file|submit|prepare) (?:my |the )?(?:vat|tax|zakat)\b",
         r"\b(?:lawsuit|sue|liable|liability|contract dispute|labou?r law|is it (?:legal|illegal)|can i be (?:fined|sued)|violate the law)\b",
         r"\b(?:medical|diagnos\w+|prescri\w+|symptoms?|dosage|treatment|allerg(?:y|ic) reaction|food poisoning)\b",
