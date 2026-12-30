@@ -134,6 +134,8 @@ _HERE = re.compile(
 _SPLIT = re.compile(
     r"\b(?:peak|busiest|busy|rush) (?:hours?|times?|days?)\b|\b(?:by|per|each|every) (?:hour|day|weekday|item|customer|cashier|employee)\b|\b(?:hourly|daily)\b"
     r"|\bproducts?\b|\bitems\b|\bmenu\b|\bbest-? ?sell\w*|\bcategor(?:y|ies)\b|\bchannels?\b|\bdelivery\b|\btake-?away\b|\bdine-?in\b|\bcustomers?\b|\bguests?\b"
+    r"|\bwhich (?:days?|hours?|weekdays?|time of day)\b(?! (?:is|was) (?:it|today))"  # "which day was best": by day
+    r"|(?<!\w)[وف]?(?:اي|انهي|ايش) (?:ال)?(?:يوم|ايام|ساعه|ساعات|وقت)(?!\w)"
     r"|ذروه|زحمه|(?:حسب|كل|لكل|بال) ?(?:ال)?(?:ساعه|يوم)(?!\w)|(?<!\w)يوميا(?!\w)|منتج|(?:ال)?(?:صنف|اصناف)(?!\w)|منيو|توصيل|(?<!\w)(?:ال)?(?:قناه|قنوات)(?!\w)|عملاء|زبا[يئ]ن"
 )
 _MOST_MOVED = re.compile(  # "fell the most", "the biggest drop": ranked by the change, not by the figure

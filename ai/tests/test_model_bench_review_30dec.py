@@ -77,8 +77,8 @@ class Obeying:
                 "usage": {"prompt_tokens": 100, "completion_tokens": 20}}  # fmt: skip
 
 
-def _ask(message: str, form: dict[str, Any], branches: list[str] | None = None) -> str:
-    usr = fixtures.user("en", branches)
+def _ask(message: str, form: dict[str, Any], branches: list[str] | None = None, lang: str = "en") -> str:
+    usr = fixtures.user(lang, branches)
     req = ChatRequest(conversation_id="c", message=message, user=usr, history=[])
     return hybrid.chat(Obeying({"period": "this_month", **form}), req, fixtures.BenchDotNet(usr))["answer"]
 

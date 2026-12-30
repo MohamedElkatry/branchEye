@@ -339,7 +339,8 @@ T: dict[str, dict[str, Any]] = {
         "strange": "I can't find “{places}” among your branches.",
         "strange_name": "I can't find that branch among your branches.",
         "yours": "They are: {branches}.",
-        "split": "I have these figures by branch and period only, not by product, hour, day, channel or customer.",
+        "split": "I can't split these figures that way: I have them by branch and period only, not by product, hour, "
+        "day, channel or customer.",
         "total": "The data has no total for these branches; the figures are for each one.",
         "nothing": "No figures came back for: {topics}.",
         # one figure, and one figure against the period before
@@ -493,7 +494,8 @@ T: dict[str, dict[str, Any]] = {
         "strange": "ما لقيت «{places}» ضمن فروعك.",
         "strange_name": "ما لقيت هذا الفرع ضمن فروعك.",
         "yours": "فروعك هي: {branches}.",
-        "split": "هذه الأرقام عندي حسب الفرع والفترة فقط، وليست حسب المنتج أو الساعة أو اليوم أو قناة البيع أو العميل.",
+        "split": "ما أقدر أقسّم الأرقام بهذا الشكل: عندي حسب الفرع والفترة فقط، وليست حسب المنتج أو الساعة أو اليوم "
+        "أو قناة البيع أو العميل.",
         "total": "ما في رقم إجمالي لهذه الفروع في البيانات؛ الأرقام لكل فرع وحده.",
         "nothing": "ما وصلت أرقام عن: {topics}.",
         "one": "{metric} في {branch} {period}: {value}.",
