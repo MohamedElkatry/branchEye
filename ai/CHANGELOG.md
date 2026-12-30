@@ -31,6 +31,10 @@ Three P1 findings of the 30 Dec read-only review: tenant/branch isolation and se
   `tests/test_p1_branch_ids.py`.
 - **Health details need the key (`app/main.py`, C-076; P2-7):** without a valid `X-Internal-Key`, `/internal/health`
   says the status only; `missing` and `errors` (exception text) come with the key. Test: `tests/test_p2_health.py`.
+- **The action guard is proven in code (P2-11):** every tool that is not a read is refused by the Tool Gateway
+  whatever the words filter says; tests for messages the filter lets through, Arabic and English, a model that calls
+  the draft anyway, and a non-read tool added later. `docs/ASSISTANT_POLICY.md` section 4. Test:
+  `tests/test_p2_action_guard.py`. No product code changed (`agent/policy.py` untouched).
 
 ## Branch `fix/pre-launch-3` (26 Dec 2026, from `fix/pre-launch-2` de91b2a; local commits, not pushed)
 
