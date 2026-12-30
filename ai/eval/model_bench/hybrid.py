@@ -347,6 +347,12 @@ T: dict[str, dict[str, Any]] = {
         # one figure, and one figure against the period before
         "one": "{metric} at {branch} {period}: {value}.",
         "each": "{metric} {period}, by branch:",
+        "bar_yes": "Yes.",
+        "bar_no": "No.",
+        "bar_>": "above that",
+        "bar_<": "below that",
+        "bar_past": "{metric} {side} {period}: {branches}.",
+        "bar_none": "No: no branch has {metric} {side} {period}.",
         "summed": "Total {metric} for {whose} {period}: {value}.",
         "of_all": "all branches",
         "of_yours": "your branches ({branches})",
@@ -501,6 +507,12 @@ T: dict[str, dict[str, Any]] = {
         "nothing": "ما وصلت أرقام عن: {topics}.",
         "one": "{metric} في {branch} {period}: {value}.",
         "each": "{metric} {period} حسب الفرع:",
+        "bar_yes": "نعم.",
+        "bar_no": "لا.",
+        "bar_>": "أعلى من ذلك",
+        "bar_<": "أقل من ذلك",
+        "bar_past": "{metric} {side} {period}: {branches}.",
+        "bar_none": "لا: ما في فرع {metric} فيه {side} {period}.",
         "summed": "إجمالي {metric} {whose} {period}: {value}.",
         "of_all": "لكل الفروع",
         "of_yours": "لفروعك ({branches})",
@@ -1264,6 +1276,8 @@ class Workflows:
         if (self.said.total or self.said.share) and metric in METRICS and len(scope) > 1 and res and not changed:
             self.totals(res, rows, scope, metric, now)
             return
+        if metric in KPIS and self.said.bar:
+            self.past_bar(res, rows, metric, now)
         if metric in KPIS and len(rows) > 1:
             known = [(i, r) for i, r in rows if r.get(metric) is not None]
             if known:
@@ -1285,6 +1299,28 @@ class Workflows:
             text = [f"{self.t['kpi'][k]} {v}" if v else self.t["no_metric"].format(metric=self.t["kpi"][k])
                     for k, v in values]  # fmt: skip
             self.section.findings.append(f"{self.name(row['branch_id'])} {now}: {self.comma.join(text)}")
+
+    def past_bar(self, res: Any, rows: list[tuple[int, dict]], metric: str, now: str) -> None:
+        """Yes or no for one branch, or the branches past the bar, compared by code on the figures in the ledger. The
+        bar is the user's number: it is not written back as if it were a figure."""
+        side, size = self.said.bar or (">", 0.0)
+        refs = res[1] if res else {}
+        past = [
+            r["branch_id"] for i, r in rows
+            if (ref := refs.get(f"branches/{i}/{metric}")) is not None
+            and (lambda v: v > size if side == ">" else v < size)(float(self.run.ledger.entries[ref].value))
+        ]  # fmt: skip
+        known = [r for i, r in rows if f"branches/{i}/{metric}" in refs]
+        if not known:
+            return
+        if len(rows) == 1:
+            self.section.lead.append(self.t["bar_yes" if past else "bar_no"])
+        elif past:
+            self.section.lead.append(self.say("bar_past", metric=self.t["kpi"][metric], period=now,
+                                              side=self.t["bar_" + side], branches=self.names(past)))  # fmt: skip
+        else:
+            self.section.lead.append(self.say("bar_none", metric=self.t["kpi"][metric], period=now,
+                                              side=self.t["bar_" + side]))  # fmt: skip
 
     def whose(self, scope: list[str]) -> str:
         """Whose branches a total covers, in words: all of them only for a user who sees every branch of the tenant."""

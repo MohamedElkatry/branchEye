@@ -121,6 +121,23 @@ _REST = re.compile(r"\b(?:others?|rest)\b|باقي|بقيه|الثاني(?:ه|ي
 _CLAUSE_END = re.compile(r"[,.](?!\d)|[;؛?:\n]")
 _FILLER = r"(?:\s+(?:in|the|my|our|all|branch(?:es)?|في|فرع|فروع|فرعي|فروعي|مدينه|حق))*\s+"
 _CHANGE = "|".join(_CHANGES.values())
+_BAR = re.compile(  # a bar a figure is held against: "more than 240k", «فوق 33٪»; the number is needed
+    r"(?:(?P<up>\b(?:more than|over|above|greater than|higher than|exceed(?:s|ed|ing)?|at least)\b|اكثر من|اعلي من|فوق|[يت]?تجاوز)"
+    r"|(?P<down>\b(?:less than|under|below|lower than|fewer than|at most)\b|اقل من|تحت|دون))"
+    r"\s*(?:sar\s*|ريال\s*)?(?P<num>\d[\d,]*(?:\.\d+)?)\s*(?P<unit>k\b|m\b|الف|الاف|مليون)?"
+)
+
+
+def _bar(text: str) -> tuple[str, float] | None:
+    """The side and the size of the one bar named; none for two, or for one in a condition (that is its own form)."""
+    found = list(_BAR.finditer(text))
+    if len(found) != 1:
+        return None
+    m = found[0]
+    times = {"k": 1e3, "الف": 1e3, "الاف": 1e3, "m": 1e6, "مليون": 1e6}.get(m["unit"] or "", 1.0)
+    return (">" if m["up"] else "<"), float(m["num"].replace(",", "")) * times
+
+
 _EVERY = re.compile(
     r"\b(?:all (?:(?:of )?(?:my|our|the) )?branch(?:es)?|every branch)\b|(?<!\w)(?:كل|جميع) (?:ال)?فروع"
 )
@@ -258,6 +275,7 @@ class Reading:
     cause: bool = False  # it asks why, or what is behind a figure
     every: bool = False  # "all branches", «كل الفروع»: no narrower scope from before
     items: set[str] = field(default_factory=set)  # words that can name an item (items.py)
+    bar: tuple[str, float] | None = None  # "more than 240k": (">", 240000.0); not in a condition
     dated: bool = False  # it names a time, also one that is not read
     left: set[str] = field(default_factory=set)  # the units of the time words that are not read
     cities: list[str] = field(default_factory=list)  # and countries, by their ISO code
@@ -398,6 +416,7 @@ def read(
         excepted=bool(re.search(_EXCEPT, text)),
         group=bool(_GROUP.search(text)),
         condition=bool(first),
+        bar=None if first else _bar(text),
         otherwise=other < len(text),
         test=test,
         op=("<" if re.search(r"less|اقل", sizes[test]) else ">") if test else None,
@@ -522,6 +541,10 @@ def settle(
             changed["condition.test"] = [form["condition"].get("test"), said.test]
             form["condition"] = {**form["condition"], "test": said.test, "op": said.op}
     elif len(measures) == 1:
+        put("metric", measures[0])
+    if said.bar and len(measures) == 1 and form.get("workflow") in ("conditional", "food_cost", "labour", "waste",
+                                                                    "profit_drivers"):  # fmt: skip
+        put("workflow", "kpi")  # "which branches have food cost over 33%?": the levels against the bar
         put("metric", measures[0])
     if form.get("workflow") == "unsupported" and set(said.topics) == {"inventory"}:
         put("workflow", "inventory")  # «في شي بيخلص؟»: the model gave up on words it has no example of
