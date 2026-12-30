@@ -120,9 +120,10 @@ class InputRef(Contract):
 
 
 class RunCoverage(Contract):
-    """C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`)."""
+    """C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).
+    Built without a status it reads `partial`: complete must be said, never assumed (the stamp always says it)."""
 
-    status: Completeness = "complete"
+    status: Completeness = "partial"
     branches: list[str] = []  # the branches of the snapshot this run covered
     inputs_missing: list[SourceMissing] = []
 
@@ -206,7 +207,7 @@ class ForecastDataChecks(Contract):
     negative_line_amount: float = 0.0  # sum of those lines, sign kept (<= 0), reporting currency
     outlier_dates: list[date] = []  # reported; since step 2b outliers are also excluded from training (day_counts)
     declared_closed_weekdays: list[int] = []  # from .NET, 0 = Monday
-    possibly_closed_weekdays: list[int] = []  # usually empty but NOT declared: reported, treated as missing
+    possibly_closed_weekdays: list[int] = []  # usually empty but NOT declared: reported, nothing assumed closed
     partial_dates: list[date] = []
 
 
@@ -534,7 +535,8 @@ NotEvaluatedReason = Annotated[str, *_open(NOT_EVALUATED_REASONS, "not evaluated
 class TypeNotEvaluated(Contract):
     type: AlertType
     reason: NotEvaluatedReason  # source_not_run: its engine did not complete; not_scored: live accuracy did not run;
-    # insufficient_data / stale_data: too few or too old days for the branch; cost_unknown: a day's cost is unknown
+    # insufficient_data / stale_data: too few or too old days for the branch, or none like them to compare with (the
+    # weeks after Ramadan); cost_unknown: a day's cost is unknown
 
 
 class BranchAlertCoverage(Contract):
@@ -653,7 +655,7 @@ class ForecastScreenScope(Contract):
     # a short history (read the accuracy card: collecting); excluded: the forecast left it out (`status_reasons`,
     # no days);
     # not_forecast: the branch is in the snapshot but the forecast has no result for it
-    status: ScreenBranchStatus = "available"
+    status: ScreenBranchStatus = "not_forecast"  # omitted = no forecast known: `available` must be said, never assumed
     status_reasons: list[str] = []
     branches_included: list[str]
     branches_missing: list[str] = []  # forecast excluded: the network total leaves them out
@@ -1125,7 +1127,8 @@ class ItemPriceComparison(Contract):
     options: list[SupplierOption]
     history: list[PricePoint] = []  # every price change per supplier, oldest first, up to the snapshot's last day
     # the saving at the window's purchases if everything had been bought at the cheapest price: money, an estimate;
-    # null when there is no purchase data for the item (never a guess)
+    # null when there is no purchase data for the item, or when nothing is found and part of it came from a supplier
+    # without a fresh price (never a guess)
     estimated_saving: float | None = None
 
 

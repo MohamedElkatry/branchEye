@@ -107,6 +107,9 @@ class Orchestrator:
                 self.publisher.post_result(kind, payload)
                 return None
             except DotNetError as exc:
+                if exc.status == 409 and exc.error_code == "older_result":
+                    # .NET holds a newer result of this scope: nothing to retry, nothing lost (C-055)
+                    return f"{failures.code_text('RESULT_SUPERSEDED', exc)} (HTTP 409)"
                 if not exc.retryable or attempt == len(waits) - 1:
                     # the status only: .NET's body can echo the payload (contracts/failures.py)
                     answer = f"HTTP {exc.status}" if exc.status is not None else "no answer"
@@ -190,7 +193,16 @@ class Orchestrator:
                     self.signal_store.replace(snapshot.tenant_id, name, snapshot.window, out.signals)
                 if publish and self.publisher and engine.result_kind and out.result is not None:
                     error = self._publish(engine.result_kind, out.result)
-                    if error is not None:  # computed but not delivered: recorded, and the other engines go on
+                    if error is not None and error.startswith(
+                        "RESULT_SUPERSEDED"
+                    ):  # not a failure: nothing unpublished
+                        log.warning("engine %s: result %s superseded: %s", name, engine.result_kind, error)
+                        report.warnings[name] = [
+                            *report.warnings[name],
+                            f"{engine.result_kind} result not stored: {error}",
+                        ]
+                        error = None
+                    elif error is not None:  # computed but not delivered: recorded, and the other engines go on
                         log.error("engine %s: result %s not published: %s", name, engine.result_kind, error)
                         report.unpublished[name] = f"{engine.result_kind}: {error}"
                         ctx.unpublished.add(name)  # later engines build only from what was delivered
@@ -199,6 +211,9 @@ class Orchestrator:
                         continue
                     for kind, payload in out.extra_results:  # the main result is published: a failed extra is
                         if (error := self._publish(kind, payload)) is not None:  # a warning, never a failed engine
-                            log.warning("engine %s: extra result %s not published: %s", name, kind, error)
-                            report.warnings[name] = [*report.warnings[name], f"{kind} result not published: {error}"]
+                            verb = (
+                                "stored" if error.startswith("RESULT_SUPERSEDED") else "published"
+                            )  # superseded: not a failure
+                            log.warning("engine %s: extra result %s not %s: %s", name, kind, verb, error)
+                            report.warnings[name] = [*report.warnings[name], f"{kind} result not {verb}: {error}"]
         return report

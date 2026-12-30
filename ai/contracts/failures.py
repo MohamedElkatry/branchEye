@@ -32,6 +32,7 @@ FailureCode = Literal[
     "DEPENDENCY_MISSING",  # a package an engine needs is missing or cannot load (a deployment error; see health)
     "ENGINE_FAILED",  # an engine raised (orchestrator): that engine is failed, the others go on
     "PUBLISH_FAILED",  # a result could not be delivered to .NET
+    "RESULT_SUPERSEDED",  # .NET answered 409 older_result: it holds a newer result of this scope (not a failure)
 ]
 FAILURE_CODES: Final[frozenset[str]] = frozenset(FailureCode.__args__)  # type: ignore[attr-defined]
 

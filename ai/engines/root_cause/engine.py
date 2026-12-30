@@ -71,7 +71,7 @@ _r = _round
 
 class RootCauseEngine(Engine):
     name = "root_cause"
-    version = "0.1.0"
+    version = "0.1.1"  # 0.1.1: waste per trading day in both periods
     depends_on = ("alerts",)
     optional_deps = ("forecast",)
     requires = ("sales",)
@@ -381,12 +381,13 @@ class RootCauseEngine(Engine):
         if waste is None:
             return [], ["waste_records"]
         w = waste[waste["branch_id"].astype(str) == a.branch_id].assign(day=pd.to_datetime(waste["waste_date"]))
-        n1 = (pd.Timestamp(a.period.end) - pd.Timestamp(a.period.start)).days + 1
-        part = {k: w[w["day"].between(pd.Timestamp(p.start), pd.Timestamp(p.end))]
-                for k, p in (("now", a.period), ("base", base))}  # fmt: skip
+        part, n = {}, {}
+        for k, p in (("now", a.period), ("base", base)):  # per trading day, as the alert counts them
+            d = self._branch_days(ctx, a.branch_id, p)
+            days = d.loc[~d["is_missing_day"].astype(bool), "business_date"]
+            part[k], n[k] = w[w["day"].isin(days)], len(days)
         drivers: list[Driver] = []
-        covered = self._branch_days(ctx, a.branch_id, base)
-        base_days = int((~covered["is_missing_day"].astype(bool)).sum())
+        n1, base_days = n["now"], n["base"]
         if base_days < MIN_BASELINE_DAYS:  # unknown is never zero
             return [], ["baseline"]
         now_day = float(part["now"]["cost"].sum()) / n1

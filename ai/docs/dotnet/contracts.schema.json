@@ -1411,10 +1411,10 @@
         },
         "RunCoverage": {
           "additionalProperties": false,
-          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).",
+          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).\nBuilt without a status it reads `partial`: complete must be said, never assumed (the stamp always says it).",
           "properties": {
             "status": {
-              "default": "complete",
+              "default": "partial",
               "description": "completeness. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
               "title": "Status",
               "type": "string",
@@ -1931,10 +1931,10 @@
         },
         "RunCoverage": {
           "additionalProperties": false,
-          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).",
+          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).\nBuilt without a status it reads `partial`: complete must be said, never assumed (the stamp always says it).",
           "properties": {
             "status": {
-              "default": "complete",
+              "default": "partial",
               "description": "completeness. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
               "title": "Status",
               "type": "string",
@@ -3350,10 +3350,10 @@
         },
         "RunCoverage": {
           "additionalProperties": false,
-          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).",
+          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).\nBuilt without a status it reads `partial`: complete must be said, never assumed (the stamp always says it).",
           "properties": {
             "status": {
-              "default": "complete",
+              "default": "partial",
               "description": "completeness. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
               "title": "Status",
               "type": "string",
@@ -5600,10 +5600,10 @@
         },
         "RunCoverage": {
           "additionalProperties": false,
-          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).",
+          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).\nBuilt without a status it reads `partial`: complete must be said, never assumed (the stamp always says it).",
           "properties": {
             "status": {
-              "default": "complete",
+              "default": "partial",
               "description": "completeness. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
               "title": "Status",
               "type": "string",
@@ -6637,10 +6637,10 @@
         },
         "RunCoverage": {
           "additionalProperties": false,
-          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).",
+          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).\nBuilt without a status it reads `partial`: complete must be said, never assumed (the stamp always says it).",
           "properties": {
             "status": {
-              "default": "complete",
+              "default": "partial",
               "description": "completeness. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
               "title": "Status",
               "type": "string",
@@ -7761,7 +7761,7 @@
               "title": "Branch Id"
             },
             "status": {
-              "default": "available",
+              "default": "not_forecast",
               "description": "forecast screen branch status. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
               "title": "Status",
               "type": "string",
@@ -8049,10 +8049,10 @@
         },
         "RunCoverage": {
           "additionalProperties": false,
-          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).",
+          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).\nBuilt without a status it reads `partial`: complete must be said, never assumed (the stamp always says it).",
           "properties": {
             "status": {
-              "default": "complete",
+              "default": "partial",
               "description": "completeness. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
               "title": "Status",
               "type": "string",
@@ -8496,7 +8496,7 @@
           "title": "Branch Id"
         },
         "status": {
-          "default": "available",
+          "default": "not_forecast",
           "description": "forecast screen branch status. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
           "title": "Status",
           "type": "string",
@@ -9384,10 +9384,10 @@
         },
         "RunCoverage": {
           "additionalProperties": false,
-          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).",
+          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).\nBuilt without a status it reads `partial`: complete must be said, never assumed (the stamp always says it).",
           "properties": {
             "status": {
-              "default": "complete",
+              "default": "partial",
               "description": "completeness. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
               "title": "Status",
               "type": "string",
@@ -10453,10 +10453,10 @@
         },
         "RunCoverage": {
           "additionalProperties": false,
-          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).",
+          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).\nBuilt without a status it reads `partial`: complete must be said, never assumed (the stamp always says it).",
           "properties": {
             "status": {
-              "default": "complete",
+              "default": "partial",
               "description": "completeness. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
               "title": "Status",
               "type": "string",
@@ -11522,10 +11522,10 @@
         },
         "RunCoverage": {
           "additionalProperties": false,
-          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).",
+          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).\nBuilt without a status it reads `partial`: complete must be said, never assumed (the stamp always says it).",
           "properties": {
             "status": {
-              "default": "complete",
+              "default": "partial",
               "description": "completeness. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
               "title": "Status",
               "type": "string",
@@ -12451,10 +12451,10 @@
         },
         "RunCoverage": {
           "additionalProperties": false,
-          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).",
+          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).\nBuilt without a status it reads `partial`: complete must be said, never assumed (the stamp always says it).",
           "properties": {
             "status": {
-              "default": "complete",
+              "default": "partial",
               "description": "completeness. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
               "title": "Status",
               "type": "string",
@@ -13662,10 +13662,10 @@
         },
         "RunCoverage": {
           "additionalProperties": false,
-          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).",
+          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).\nBuilt without a status it reads `partial`: complete must be said, never assumed (the stamp always says it).",
           "properties": {
             "status": {
-              "default": "complete",
+              "default": "partial",
               "description": "completeness. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
               "title": "Status",
               "type": "string",
@@ -14427,6 +14427,3667 @@
       "title": "PricePoint",
       "type": "object"
     },
+    "PatternsResult": {
+      "$defs": {
+        "DayPartShare": {
+          "additionalProperties": false,
+          "properties": {
+            "part": {
+              "description": "day part. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Part",
+              "type": "string",
+              "x-known-values": [
+                "morning",
+                "midday",
+                "afternoon",
+                "evening",
+                "late"
+              ]
+            },
+            "share_pct": {
+              "title": "Share Pct",
+              "type": "number"
+            }
+          },
+          "required": [
+            "part",
+            "share_pct"
+          ],
+          "title": "DayPartShare",
+          "type": "object"
+        },
+        "EngineRun": {
+          "additionalProperties": false,
+          "description": "The envelope of every published result (C-055). Fields beyond the first block are stamped by the orchestrator\nfor every engine, so none can forget them.\n\n`period` is the DATA window the run analysed (the snapshot's), not the window a line describes: lines carry their\nown windows. `data_as_of` is the snapshot's last business day. `result_version` orders results of one scope (see\n`ORDERING_RULE`): .NET refuses a result older than the stored one.",
+          "properties": {
+            "run_id": {
+              "title": "Run Id",
+              "type": "string"
+            },
+            "tenant_id": {
+              "title": "Tenant Id",
+              "type": "string"
+            },
+            "engine_name": {
+              "title": "Engine Name",
+              "type": "string"
+            },
+            "engine_version": {
+              "title": "Engine Version",
+              "type": "string"
+            },
+            "input_snapshot_id": {
+              "title": "Input Snapshot Id",
+              "type": "string"
+            },
+            "period": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Period"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "status": {
+              "default": "completed",
+              "description": "run status. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Status",
+              "type": "string",
+              "x-known-values": [
+                "completed",
+                "skipped",
+                "failed"
+              ]
+            },
+            "warnings": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "title": "Warnings",
+              "type": "array"
+            },
+            "created_at": {
+              "format": "date-time",
+              "title": "Created At",
+              "type": "string"
+            },
+            "data_as_of": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Data As Of"
+            },
+            "contract_version": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Contract Version"
+            },
+            "result_version": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Result Version"
+            },
+            "input_result_ids": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "title": "Input Result Ids",
+              "type": "array"
+            },
+            "inputs": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/InputRef"
+              },
+              "title": "Inputs",
+              "type": "array"
+            },
+            "coverage": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RunCoverage"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            }
+          },
+          "required": [
+            "run_id",
+            "tenant_id",
+            "engine_name",
+            "engine_version",
+            "input_snapshot_id"
+          ],
+          "title": "EngineRun",
+          "type": "object"
+        },
+        "InputRef": {
+          "additionalProperties": false,
+          "description": "One result this one was built from (C-055): which, from which run and snapshot, as of which day.",
+          "properties": {
+            "engine": {
+              "title": "Engine",
+              "type": "string"
+            },
+            "kind": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Kind"
+            },
+            "run_id": {
+              "title": "Run Id",
+              "type": "string"
+            },
+            "input_snapshot_id": {
+              "title": "Input Snapshot Id",
+              "type": "string"
+            },
+            "engine_version": {
+              "title": "Engine Version",
+              "type": "string"
+            },
+            "data_as_of": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Data As Of"
+            },
+            "period": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Period"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            }
+          },
+          "required": [
+            "engine",
+            "run_id",
+            "input_snapshot_id",
+            "engine_version"
+          ],
+          "title": "InputRef",
+          "type": "object"
+        },
+        "MixShare": {
+          "additionalProperties": false,
+          "properties": {
+            "key": {
+              "title": "Key",
+              "type": "string"
+            },
+            "share_pct": {
+              "title": "Share Pct",
+              "type": "number"
+            }
+          },
+          "required": [
+            "key",
+            "share_pct"
+          ],
+          "title": "MixShare",
+          "type": "object"
+        },
+        "OccasionPattern": {
+          "additionalProperties": false,
+          "description": "How the branch's own past days of an occasion sold against its normal days of the same weekday, for any year\n(the calendar tables; no date in code). A reading of the past, not a forecast.",
+          "properties": {
+            "occasion": {
+              "title": "Occasion",
+              "type": "string"
+            },
+            "days": {
+              "title": "Days",
+              "type": "integer"
+            },
+            "vs_normal_pct": {
+              "title": "Vs Normal Pct",
+              "type": "number"
+            }
+          },
+          "required": [
+            "occasion",
+            "days",
+            "vs_normal_pct"
+          ],
+          "title": "OccasionPattern",
+          "type": "object"
+        },
+        "PatternsScope": {
+          "additionalProperties": false,
+          "properties": {
+            "scope": {
+              "description": "screen scope. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Scope",
+              "type": "string",
+              "x-known-values": [
+                "branch",
+                "network"
+              ]
+            },
+            "branch_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Branch Id"
+            },
+            "status": {
+              "description": "patterns status. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Status",
+              "type": "string",
+              "x-known-values": [
+                "available",
+                "not_enough_data"
+              ]
+            },
+            "period": {
+              "$ref": "#/$defs/Period"
+            },
+            "trading_days": {
+              "minimum": 0,
+              "title": "Trading Days",
+              "type": "integer"
+            },
+            "strongest_dow": {
+              "anyOf": [
+                {
+                  "maximum": 6,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Strongest Dow"
+            },
+            "weakest_dow": {
+              "anyOf": [
+                {
+                  "maximum": 6,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Weakest Dow"
+            },
+            "weekdays": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/WeekdayPattern"
+              },
+              "title": "Weekdays",
+              "type": "array"
+            },
+            "day_parts": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/DayPartShare"
+              },
+              "title": "Day Parts",
+              "type": "array"
+            },
+            "channels": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/MixShare"
+              },
+              "title": "Channels",
+              "type": "array"
+            },
+            "top_products": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/MixShare"
+              },
+              "title": "Top Products",
+              "type": "array"
+            },
+            "top_products_share_pct": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Top Products Share Pct"
+            },
+            "occasions": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/OccasionPattern"
+              },
+              "title": "Occasions",
+              "type": "array"
+            }
+          },
+          "required": [
+            "scope",
+            "status",
+            "period",
+            "trading_days"
+          ],
+          "title": "PatternsScope",
+          "type": "object"
+        },
+        "Period": {
+          "additionalProperties": false,
+          "properties": {
+            "start": {
+              "format": "date",
+              "title": "Start",
+              "type": "string"
+            },
+            "end": {
+              "format": "date",
+              "title": "End",
+              "type": "string"
+            }
+          },
+          "required": [
+            "start",
+            "end"
+          ],
+          "title": "Period",
+          "type": "object"
+        },
+        "RunCoverage": {
+          "additionalProperties": false,
+          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).\nBuilt without a status it reads `partial`: complete must be said, never assumed (the stamp always says it).",
+          "properties": {
+            "status": {
+              "default": "partial",
+              "description": "completeness. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Status",
+              "type": "string",
+              "x-known-values": [
+                "complete",
+                "partial"
+              ]
+            },
+            "branches": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "title": "Branches",
+              "type": "array"
+            },
+            "inputs_missing": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/SourceMissing"
+              },
+              "title": "Inputs Missing",
+              "type": "array"
+            }
+          },
+          "title": "RunCoverage",
+          "type": "object"
+        },
+        "SourceMissing": {
+          "additionalProperties": false,
+          "description": "An input document this result could not use (its engine did not run, was skipped or failed, or its result was\nnot delivered to .NET). The lines that would come from it are absent, and that absence is not good news.",
+          "properties": {
+            "kind": {
+              "title": "Kind",
+              "type": "string"
+            },
+            "reason": {
+              "description": "missing source reason. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Reason",
+              "type": "string",
+              "x-known-values": [
+                "not_run",
+                "skipped",
+                "failed",
+                "not_delivered",
+                "other_snapshot",
+                "other_period"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "reason"
+          ],
+          "title": "SourceMissing",
+          "type": "object"
+        },
+        "WeekdayPattern": {
+          "additionalProperties": false,
+          "properties": {
+            "dow": {
+              "maximum": 6,
+              "minimum": 0,
+              "title": "Dow",
+              "type": "integer"
+            },
+            "days": {
+              "minimum": 0,
+              "title": "Days",
+              "type": "integer"
+            },
+            "net_sales_per_day": {
+              "title": "Net Sales Per Day",
+              "type": "number"
+            },
+            "orders_per_day": {
+              "title": "Orders Per Day",
+              "type": "number"
+            },
+            "index_pct": {
+              "title": "Index Pct",
+              "type": "number"
+            }
+          },
+          "required": [
+            "dow",
+            "days",
+            "net_sales_per_day",
+            "orders_per_day",
+            "index_pct"
+          ],
+          "title": "WeekdayPattern",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "description": "POST /ai/results/patterns (C-067). Weekday, day-part, channel and product-mix patterns per branch and for the\nnetwork over the last `window_days` final days. Replace the previous document.",
+      "properties": {
+        "contract_version": {
+          "default": "patterns.v1",
+          "description": "patterns contract version. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+          "title": "Contract Version",
+          "type": "string",
+          "x-known-values": [
+            "patterns.v1"
+          ]
+        },
+        "run": {
+          "$ref": "#/$defs/EngineRun"
+        },
+        "window_days": {
+          "title": "Window Days",
+          "type": "integer"
+        },
+        "scopes": {
+          "items": {
+            "$ref": "#/$defs/PatternsScope"
+          },
+          "title": "Scopes",
+          "type": "array"
+        },
+        "metric_source": {
+          "default": "ai_working",
+          "title": "Metric Source",
+          "type": "string"
+        },
+        "data_origin": {
+          "default": "unknown",
+          "title": "Data Origin",
+          "type": "string"
+        }
+      },
+      "required": [
+        "run",
+        "window_days",
+        "scopes"
+      ],
+      "title": "PatternsResult",
+      "type": "object"
+    },
+    "PatternsScope": {
+      "$defs": {
+        "DayPartShare": {
+          "additionalProperties": false,
+          "properties": {
+            "part": {
+              "description": "day part. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Part",
+              "type": "string",
+              "x-known-values": [
+                "morning",
+                "midday",
+                "afternoon",
+                "evening",
+                "late"
+              ]
+            },
+            "share_pct": {
+              "title": "Share Pct",
+              "type": "number"
+            }
+          },
+          "required": [
+            "part",
+            "share_pct"
+          ],
+          "title": "DayPartShare",
+          "type": "object"
+        },
+        "MixShare": {
+          "additionalProperties": false,
+          "properties": {
+            "key": {
+              "title": "Key",
+              "type": "string"
+            },
+            "share_pct": {
+              "title": "Share Pct",
+              "type": "number"
+            }
+          },
+          "required": [
+            "key",
+            "share_pct"
+          ],
+          "title": "MixShare",
+          "type": "object"
+        },
+        "OccasionPattern": {
+          "additionalProperties": false,
+          "description": "How the branch's own past days of an occasion sold against its normal days of the same weekday, for any year\n(the calendar tables; no date in code). A reading of the past, not a forecast.",
+          "properties": {
+            "occasion": {
+              "title": "Occasion",
+              "type": "string"
+            },
+            "days": {
+              "title": "Days",
+              "type": "integer"
+            },
+            "vs_normal_pct": {
+              "title": "Vs Normal Pct",
+              "type": "number"
+            }
+          },
+          "required": [
+            "occasion",
+            "days",
+            "vs_normal_pct"
+          ],
+          "title": "OccasionPattern",
+          "type": "object"
+        },
+        "Period": {
+          "additionalProperties": false,
+          "properties": {
+            "start": {
+              "format": "date",
+              "title": "Start",
+              "type": "string"
+            },
+            "end": {
+              "format": "date",
+              "title": "End",
+              "type": "string"
+            }
+          },
+          "required": [
+            "start",
+            "end"
+          ],
+          "title": "Period",
+          "type": "object"
+        },
+        "WeekdayPattern": {
+          "additionalProperties": false,
+          "properties": {
+            "dow": {
+              "maximum": 6,
+              "minimum": 0,
+              "title": "Dow",
+              "type": "integer"
+            },
+            "days": {
+              "minimum": 0,
+              "title": "Days",
+              "type": "integer"
+            },
+            "net_sales_per_day": {
+              "title": "Net Sales Per Day",
+              "type": "number"
+            },
+            "orders_per_day": {
+              "title": "Orders Per Day",
+              "type": "number"
+            },
+            "index_pct": {
+              "title": "Index Pct",
+              "type": "number"
+            }
+          },
+          "required": [
+            "dow",
+            "days",
+            "net_sales_per_day",
+            "orders_per_day",
+            "index_pct"
+          ],
+          "title": "WeekdayPattern",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "scope": {
+          "description": "screen scope. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+          "title": "Scope",
+          "type": "string",
+          "x-known-values": [
+            "branch",
+            "network"
+          ]
+        },
+        "branch_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Branch Id"
+        },
+        "status": {
+          "description": "patterns status. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+          "title": "Status",
+          "type": "string",
+          "x-known-values": [
+            "available",
+            "not_enough_data"
+          ]
+        },
+        "period": {
+          "$ref": "#/$defs/Period"
+        },
+        "trading_days": {
+          "minimum": 0,
+          "title": "Trading Days",
+          "type": "integer"
+        },
+        "strongest_dow": {
+          "anyOf": [
+            {
+              "maximum": 6,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Strongest Dow"
+        },
+        "weakest_dow": {
+          "anyOf": [
+            {
+              "maximum": 6,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Weakest Dow"
+        },
+        "weekdays": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/WeekdayPattern"
+          },
+          "title": "Weekdays",
+          "type": "array"
+        },
+        "day_parts": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/DayPartShare"
+          },
+          "title": "Day Parts",
+          "type": "array"
+        },
+        "channels": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/MixShare"
+          },
+          "title": "Channels",
+          "type": "array"
+        },
+        "top_products": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/MixShare"
+          },
+          "title": "Top Products",
+          "type": "array"
+        },
+        "top_products_share_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Top Products Share Pct"
+        },
+        "occasions": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/OccasionPattern"
+          },
+          "title": "Occasions",
+          "type": "array"
+        }
+      },
+      "required": [
+        "scope",
+        "status",
+        "period",
+        "trading_days"
+      ],
+      "title": "PatternsScope",
+      "type": "object"
+    },
+    "WeekdayPattern": {
+      "additionalProperties": false,
+      "properties": {
+        "dow": {
+          "maximum": 6,
+          "minimum": 0,
+          "title": "Dow",
+          "type": "integer"
+        },
+        "days": {
+          "minimum": 0,
+          "title": "Days",
+          "type": "integer"
+        },
+        "net_sales_per_day": {
+          "title": "Net Sales Per Day",
+          "type": "number"
+        },
+        "orders_per_day": {
+          "title": "Orders Per Day",
+          "type": "number"
+        },
+        "index_pct": {
+          "title": "Index Pct",
+          "type": "number"
+        }
+      },
+      "required": [
+        "dow",
+        "days",
+        "net_sales_per_day",
+        "orders_per_day",
+        "index_pct"
+      ],
+      "title": "WeekdayPattern",
+      "type": "object"
+    },
+    "DayPartShare": {
+      "additionalProperties": false,
+      "properties": {
+        "part": {
+          "description": "day part. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+          "title": "Part",
+          "type": "string",
+          "x-known-values": [
+            "morning",
+            "midday",
+            "afternoon",
+            "evening",
+            "late"
+          ]
+        },
+        "share_pct": {
+          "title": "Share Pct",
+          "type": "number"
+        }
+      },
+      "required": [
+        "part",
+        "share_pct"
+      ],
+      "title": "DayPartShare",
+      "type": "object"
+    },
+    "MixShare": {
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "title": "Key",
+          "type": "string"
+        },
+        "share_pct": {
+          "title": "Share Pct",
+          "type": "number"
+        }
+      },
+      "required": [
+        "key",
+        "share_pct"
+      ],
+      "title": "MixShare",
+      "type": "object"
+    },
+    "OccasionPattern": {
+      "additionalProperties": false,
+      "description": "How the branch's own past days of an occasion sold against its normal days of the same weekday, for any year\n(the calendar tables; no date in code). A reading of the past, not a forecast.",
+      "properties": {
+        "occasion": {
+          "title": "Occasion",
+          "type": "string"
+        },
+        "days": {
+          "title": "Days",
+          "type": "integer"
+        },
+        "vs_normal_pct": {
+          "title": "Vs Normal Pct",
+          "type": "number"
+        }
+      },
+      "required": [
+        "occasion",
+        "days",
+        "vs_normal_pct"
+      ],
+      "title": "OccasionPattern",
+      "type": "object"
+    },
+    "InventoryResult": {
+      "$defs": {
+        "EngineRun": {
+          "additionalProperties": false,
+          "description": "The envelope of every published result (C-055). Fields beyond the first block are stamped by the orchestrator\nfor every engine, so none can forget them.\n\n`period` is the DATA window the run analysed (the snapshot's), not the window a line describes: lines carry their\nown windows. `data_as_of` is the snapshot's last business day. `result_version` orders results of one scope (see\n`ORDERING_RULE`): .NET refuses a result older than the stored one.",
+          "properties": {
+            "run_id": {
+              "title": "Run Id",
+              "type": "string"
+            },
+            "tenant_id": {
+              "title": "Tenant Id",
+              "type": "string"
+            },
+            "engine_name": {
+              "title": "Engine Name",
+              "type": "string"
+            },
+            "engine_version": {
+              "title": "Engine Version",
+              "type": "string"
+            },
+            "input_snapshot_id": {
+              "title": "Input Snapshot Id",
+              "type": "string"
+            },
+            "period": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Period"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "status": {
+              "default": "completed",
+              "description": "run status. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Status",
+              "type": "string",
+              "x-known-values": [
+                "completed",
+                "skipped",
+                "failed"
+              ]
+            },
+            "warnings": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "title": "Warnings",
+              "type": "array"
+            },
+            "created_at": {
+              "format": "date-time",
+              "title": "Created At",
+              "type": "string"
+            },
+            "data_as_of": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Data As Of"
+            },
+            "contract_version": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Contract Version"
+            },
+            "result_version": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Result Version"
+            },
+            "input_result_ids": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "title": "Input Result Ids",
+              "type": "array"
+            },
+            "inputs": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/InputRef"
+              },
+              "title": "Inputs",
+              "type": "array"
+            },
+            "coverage": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RunCoverage"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            }
+          },
+          "required": [
+            "run_id",
+            "tenant_id",
+            "engine_name",
+            "engine_version",
+            "input_snapshot_id"
+          ],
+          "title": "EngineRun",
+          "type": "object"
+        },
+        "InputRef": {
+          "additionalProperties": false,
+          "description": "One result this one was built from (C-055): which, from which run and snapshot, as of which day.",
+          "properties": {
+            "engine": {
+              "title": "Engine",
+              "type": "string"
+            },
+            "kind": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Kind"
+            },
+            "run_id": {
+              "title": "Run Id",
+              "type": "string"
+            },
+            "input_snapshot_id": {
+              "title": "Input Snapshot Id",
+              "type": "string"
+            },
+            "engine_version": {
+              "title": "Engine Version",
+              "type": "string"
+            },
+            "data_as_of": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Data As Of"
+            },
+            "period": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Period"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            }
+          },
+          "required": [
+            "engine",
+            "run_id",
+            "input_snapshot_id",
+            "engine_version"
+          ],
+          "title": "InputRef",
+          "type": "object"
+        },
+        "Period": {
+          "additionalProperties": false,
+          "properties": {
+            "start": {
+              "format": "date",
+              "title": "Start",
+              "type": "string"
+            },
+            "end": {
+              "format": "date",
+              "title": "End",
+              "type": "string"
+            }
+          },
+          "required": [
+            "start",
+            "end"
+          ],
+          "title": "Period",
+          "type": "object"
+        },
+        "RunCoverage": {
+          "additionalProperties": false,
+          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).\nBuilt without a status it reads `partial`: complete must be said, never assumed (the stamp always says it).",
+          "properties": {
+            "status": {
+              "default": "partial",
+              "description": "completeness. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Status",
+              "type": "string",
+              "x-known-values": [
+                "complete",
+                "partial"
+              ]
+            },
+            "branches": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "title": "Branches",
+              "type": "array"
+            },
+            "inputs_missing": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/SourceMissing"
+              },
+              "title": "Inputs Missing",
+              "type": "array"
+            }
+          },
+          "title": "RunCoverage",
+          "type": "object"
+        },
+        "SourceMissing": {
+          "additionalProperties": false,
+          "description": "An input document this result could not use (its engine did not run, was skipped or failed, or its result was\nnot delivered to .NET). The lines that would come from it are absent, and that absence is not good news.",
+          "properties": {
+            "kind": {
+              "title": "Kind",
+              "type": "string"
+            },
+            "reason": {
+              "description": "missing source reason. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Reason",
+              "type": "string",
+              "x-known-values": [
+                "not_run",
+                "skipped",
+                "failed",
+                "not_delivered",
+                "other_snapshot",
+                "other_period"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "reason"
+          ],
+          "title": "SourceMissing",
+          "type": "object"
+        },
+        "StockPosition": {
+          "additionalProperties": false,
+          "description": "One item at one branch. `reorder_now`: on hand plus on order is at or below the reorder point; `stockout_risk`:\nit will not cover the lead time; `over_stock`: more than the shelf life can sell; `no_count`: no stock count, or\nits use since the count is unknown (nothing is invented; `text_key` says why); `no_demand`: in a recipe but not used\nin the window. Days of sales missing since the count are in `params.missing_days`.",
+          "properties": {
+            "branch_id": {
+              "title": "Branch Id",
+              "type": "string"
+            },
+            "item_id": {
+              "title": "Item Id",
+              "type": "string"
+            },
+            "name": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Name"
+            },
+            "unit": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Unit"
+            },
+            "status": {
+              "description": "stock status. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Status",
+              "type": "string",
+              "x-known-values": [
+                "ok",
+                "reorder_now",
+                "stockout_risk",
+                "over_stock",
+                "no_demand",
+                "no_count"
+              ]
+            },
+            "on_hand": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "On Hand"
+            },
+            "on_order": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": 0.0,
+              "title": "On Order"
+            },
+            "daily_demand": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Daily Demand"
+            },
+            "days_of_cover": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Days Of Cover"
+            },
+            "lead_time_days": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Lead Time Days"
+            },
+            "safety_stock": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Safety Stock"
+            },
+            "reorder_point": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Reorder Point"
+            },
+            "suggested_qty": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Suggested Qty"
+            },
+            "shelf_life_days": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Shelf Life Days"
+            },
+            "demand_basis": {
+              "default": "recent_usage",
+              "title": "Demand Basis",
+              "type": "string"
+            },
+            "text_key": {
+              "title": "Text Key",
+              "type": "string"
+            },
+            "params": {
+              "additionalProperties": true,
+              "default": {},
+              "title": "Params",
+              "type": "object"
+            }
+          },
+          "required": [
+            "branch_id",
+            "item_id",
+            "status",
+            "text_key"
+          ],
+          "title": "StockPosition",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "description": "POST /ai/results/inventory (C-068). A suggestion list: nothing is ordered by the AI (a purchase request is a\ndraft a person confirms in .NET).",
+      "properties": {
+        "contract_version": {
+          "default": "inventory.v1",
+          "description": "inventory contract version. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+          "title": "Contract Version",
+          "type": "string",
+          "x-known-values": [
+            "inventory.v1"
+          ]
+        },
+        "run": {
+          "$ref": "#/$defs/EngineRun"
+        },
+        "window_days": {
+          "title": "Window Days",
+          "type": "integer"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/$defs/StockPosition"
+          },
+          "title": "Items",
+          "type": "array"
+        },
+        "counts_by_status": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "default": {},
+          "title": "Counts By Status",
+          "type": "object"
+        },
+        "data_origin": {
+          "default": "unknown",
+          "title": "Data Origin",
+          "type": "string"
+        }
+      },
+      "required": [
+        "run",
+        "window_days",
+        "items"
+      ],
+      "title": "InventoryResult",
+      "type": "object"
+    },
+    "StockPosition": {
+      "additionalProperties": false,
+      "description": "One item at one branch. `reorder_now`: on hand plus on order is at or below the reorder point; `stockout_risk`:\nit will not cover the lead time; `over_stock`: more than the shelf life can sell; `no_count`: no stock count, or\nits use since the count is unknown (nothing is invented; `text_key` says why); `no_demand`: in a recipe but not used\nin the window. Days of sales missing since the count are in `params.missing_days`.",
+      "properties": {
+        "branch_id": {
+          "title": "Branch Id",
+          "type": "string"
+        },
+        "item_id": {
+          "title": "Item Id",
+          "type": "string"
+        },
+        "name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Name"
+        },
+        "unit": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Unit"
+        },
+        "status": {
+          "description": "stock status. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+          "title": "Status",
+          "type": "string",
+          "x-known-values": [
+            "ok",
+            "reorder_now",
+            "stockout_risk",
+            "over_stock",
+            "no_demand",
+            "no_count"
+          ]
+        },
+        "on_hand": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "On Hand"
+        },
+        "on_order": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": 0.0,
+          "title": "On Order"
+        },
+        "daily_demand": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Daily Demand"
+        },
+        "days_of_cover": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Days Of Cover"
+        },
+        "lead_time_days": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Lead Time Days"
+        },
+        "safety_stock": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Safety Stock"
+        },
+        "reorder_point": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reorder Point"
+        },
+        "suggested_qty": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Suggested Qty"
+        },
+        "shelf_life_days": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Shelf Life Days"
+        },
+        "demand_basis": {
+          "default": "recent_usage",
+          "title": "Demand Basis",
+          "type": "string"
+        },
+        "text_key": {
+          "title": "Text Key",
+          "type": "string"
+        },
+        "params": {
+          "additionalProperties": true,
+          "default": {},
+          "title": "Params",
+          "type": "object"
+        }
+      },
+      "required": [
+        "branch_id",
+        "item_id",
+        "status",
+        "text_key"
+      ],
+      "title": "StockPosition",
+      "type": "object"
+    },
+    "RecipeBomResult": {
+      "$defs": {
+        "EngineRun": {
+          "additionalProperties": false,
+          "description": "The envelope of every published result (C-055). Fields beyond the first block are stamped by the orchestrator\nfor every engine, so none can forget them.\n\n`period` is the DATA window the run analysed (the snapshot's), not the window a line describes: lines carry their\nown windows. `data_as_of` is the snapshot's last business day. `result_version` orders results of one scope (see\n`ORDERING_RULE`): .NET refuses a result older than the stored one.",
+          "properties": {
+            "run_id": {
+              "title": "Run Id",
+              "type": "string"
+            },
+            "tenant_id": {
+              "title": "Tenant Id",
+              "type": "string"
+            },
+            "engine_name": {
+              "title": "Engine Name",
+              "type": "string"
+            },
+            "engine_version": {
+              "title": "Engine Version",
+              "type": "string"
+            },
+            "input_snapshot_id": {
+              "title": "Input Snapshot Id",
+              "type": "string"
+            },
+            "period": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Period"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "status": {
+              "default": "completed",
+              "description": "run status. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Status",
+              "type": "string",
+              "x-known-values": [
+                "completed",
+                "skipped",
+                "failed"
+              ]
+            },
+            "warnings": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "title": "Warnings",
+              "type": "array"
+            },
+            "created_at": {
+              "format": "date-time",
+              "title": "Created At",
+              "type": "string"
+            },
+            "data_as_of": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Data As Of"
+            },
+            "contract_version": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Contract Version"
+            },
+            "result_version": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Result Version"
+            },
+            "input_result_ids": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "title": "Input Result Ids",
+              "type": "array"
+            },
+            "inputs": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/InputRef"
+              },
+              "title": "Inputs",
+              "type": "array"
+            },
+            "coverage": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RunCoverage"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            }
+          },
+          "required": [
+            "run_id",
+            "tenant_id",
+            "engine_name",
+            "engine_version",
+            "input_snapshot_id"
+          ],
+          "title": "EngineRun",
+          "type": "object"
+        },
+        "InputRef": {
+          "additionalProperties": false,
+          "description": "One result this one was built from (C-055): which, from which run and snapshot, as of which day.",
+          "properties": {
+            "engine": {
+              "title": "Engine",
+              "type": "string"
+            },
+            "kind": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Kind"
+            },
+            "run_id": {
+              "title": "Run Id",
+              "type": "string"
+            },
+            "input_snapshot_id": {
+              "title": "Input Snapshot Id",
+              "type": "string"
+            },
+            "engine_version": {
+              "title": "Engine Version",
+              "type": "string"
+            },
+            "data_as_of": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Data As Of"
+            },
+            "period": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Period"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            }
+          },
+          "required": [
+            "engine",
+            "run_id",
+            "input_snapshot_id",
+            "engine_version"
+          ],
+          "title": "InputRef",
+          "type": "object"
+        },
+        "ItemDemand": {
+          "additionalProperties": false,
+          "description": "Expected use of one ingredient over the forecast horizon, from the net-sales forecast and the branch's own\nusage per unit of sales over the window (`basis`: sales_intensity). An estimate, not a promise.",
+          "properties": {
+            "branch_id": {
+              "title": "Branch Id",
+              "type": "string"
+            },
+            "item_id": {
+              "title": "Item Id",
+              "type": "string"
+            },
+            "unit": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Unit"
+            },
+            "horizon_days": {
+              "title": "Horizon Days",
+              "type": "integer"
+            },
+            "expected_qty": {
+              "title": "Expected Qty",
+              "type": "number"
+            },
+            "per_day": {
+              "title": "Per Day",
+              "type": "number"
+            },
+            "recent_per_day": {
+              "title": "Recent Per Day",
+              "type": "number"
+            },
+            "unit_cost": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Unit Cost"
+            },
+            "expected_cost": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Expected Cost"
+            },
+            "basis": {
+              "default": "sales_intensity",
+              "title": "Basis",
+              "type": "string"
+            },
+            "status": {
+              "default": "ok",
+              "description": "item risk status. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Status",
+              "type": "string",
+              "x-known-values": [
+                "ok",
+                "waste_risk",
+                "no_shelf_life"
+              ]
+            },
+            "waste_risk_qty": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Waste Risk Qty"
+            },
+            "text_key": {
+              "default": "recipe_bom.item",
+              "title": "Text Key",
+              "type": "string"
+            },
+            "params": {
+              "additionalProperties": true,
+              "default": {},
+              "title": "Params",
+              "type": "object"
+            }
+          },
+          "required": [
+            "branch_id",
+            "item_id",
+            "horizon_days",
+            "expected_qty",
+            "per_day",
+            "recent_per_day"
+          ],
+          "title": "ItemDemand",
+          "type": "object"
+        },
+        "Period": {
+          "additionalProperties": false,
+          "properties": {
+            "start": {
+              "format": "date",
+              "title": "Start",
+              "type": "string"
+            },
+            "end": {
+              "format": "date",
+              "title": "End",
+              "type": "string"
+            }
+          },
+          "required": [
+            "start",
+            "end"
+          ],
+          "title": "Period",
+          "type": "object"
+        },
+        "RunCoverage": {
+          "additionalProperties": false,
+          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).\nBuilt without a status it reads `partial`: complete must be said, never assumed (the stamp always says it).",
+          "properties": {
+            "status": {
+              "default": "partial",
+              "description": "completeness. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Status",
+              "type": "string",
+              "x-known-values": [
+                "complete",
+                "partial"
+              ]
+            },
+            "branches": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "title": "Branches",
+              "type": "array"
+            },
+            "inputs_missing": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/SourceMissing"
+              },
+              "title": "Inputs Missing",
+              "type": "array"
+            }
+          },
+          "title": "RunCoverage",
+          "type": "object"
+        },
+        "SourceMissing": {
+          "additionalProperties": false,
+          "description": "An input document this result could not use (its engine did not run, was skipped or failed, or its result was\nnot delivered to .NET). The lines that would come from it are absent, and that absence is not good news.",
+          "properties": {
+            "kind": {
+              "title": "Kind",
+              "type": "string"
+            },
+            "reason": {
+              "description": "missing source reason. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Reason",
+              "type": "string",
+              "x-known-values": [
+                "not_run",
+                "skipped",
+                "failed",
+                "not_delivered",
+                "other_snapshot",
+                "other_period"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "reason"
+          ],
+          "title": "SourceMissing",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "description": "POST /ai/results/item-demand (C-069). Item (ingredient) demand per branch from the forecast, and a waste risk for\nshort shelf-life items. The inventory engine reads it in process.",
+      "properties": {
+        "contract_version": {
+          "default": "recipe_bom.v1",
+          "description": "recipe bom contract version. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+          "title": "Contract Version",
+          "type": "string",
+          "x-known-values": [
+            "recipe_bom.v1"
+          ]
+        },
+        "run": {
+          "$ref": "#/$defs/EngineRun"
+        },
+        "horizon_days": {
+          "title": "Horizon Days",
+          "type": "integer"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/$defs/ItemDemand"
+          },
+          "title": "Items",
+          "type": "array"
+        },
+        "products_without_recipe_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Products Without Recipe Pct"
+        },
+        "data_origin": {
+          "default": "unknown",
+          "title": "Data Origin",
+          "type": "string"
+        }
+      },
+      "required": [
+        "run",
+        "horizon_days",
+        "items"
+      ],
+      "title": "RecipeBomResult",
+      "type": "object"
+    },
+    "ItemDemand": {
+      "additionalProperties": false,
+      "description": "Expected use of one ingredient over the forecast horizon, from the net-sales forecast and the branch's own\nusage per unit of sales over the window (`basis`: sales_intensity). An estimate, not a promise.",
+      "properties": {
+        "branch_id": {
+          "title": "Branch Id",
+          "type": "string"
+        },
+        "item_id": {
+          "title": "Item Id",
+          "type": "string"
+        },
+        "unit": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Unit"
+        },
+        "horizon_days": {
+          "title": "Horizon Days",
+          "type": "integer"
+        },
+        "expected_qty": {
+          "title": "Expected Qty",
+          "type": "number"
+        },
+        "per_day": {
+          "title": "Per Day",
+          "type": "number"
+        },
+        "recent_per_day": {
+          "title": "Recent Per Day",
+          "type": "number"
+        },
+        "unit_cost": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Unit Cost"
+        },
+        "expected_cost": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Cost"
+        },
+        "basis": {
+          "default": "sales_intensity",
+          "title": "Basis",
+          "type": "string"
+        },
+        "status": {
+          "default": "ok",
+          "description": "item risk status. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+          "title": "Status",
+          "type": "string",
+          "x-known-values": [
+            "ok",
+            "waste_risk",
+            "no_shelf_life"
+          ]
+        },
+        "waste_risk_qty": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Waste Risk Qty"
+        },
+        "text_key": {
+          "default": "recipe_bom.item",
+          "title": "Text Key",
+          "type": "string"
+        },
+        "params": {
+          "additionalProperties": true,
+          "default": {},
+          "title": "Params",
+          "type": "object"
+        }
+      },
+      "required": [
+        "branch_id",
+        "item_id",
+        "horizon_days",
+        "expected_qty",
+        "per_day",
+        "recent_per_day"
+      ],
+      "title": "ItemDemand",
+      "type": "object"
+    },
+    "LabourResult": {
+      "$defs": {
+        "EngineRun": {
+          "additionalProperties": false,
+          "description": "The envelope of every published result (C-055). Fields beyond the first block are stamped by the orchestrator\nfor every engine, so none can forget them.\n\n`period` is the DATA window the run analysed (the snapshot's), not the window a line describes: lines carry their\nown windows. `data_as_of` is the snapshot's last business day. `result_version` orders results of one scope (see\n`ORDERING_RULE`): .NET refuses a result older than the stored one.",
+          "properties": {
+            "run_id": {
+              "title": "Run Id",
+              "type": "string"
+            },
+            "tenant_id": {
+              "title": "Tenant Id",
+              "type": "string"
+            },
+            "engine_name": {
+              "title": "Engine Name",
+              "type": "string"
+            },
+            "engine_version": {
+              "title": "Engine Version",
+              "type": "string"
+            },
+            "input_snapshot_id": {
+              "title": "Input Snapshot Id",
+              "type": "string"
+            },
+            "period": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Period"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "status": {
+              "default": "completed",
+              "description": "run status. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Status",
+              "type": "string",
+              "x-known-values": [
+                "completed",
+                "skipped",
+                "failed"
+              ]
+            },
+            "warnings": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "title": "Warnings",
+              "type": "array"
+            },
+            "created_at": {
+              "format": "date-time",
+              "title": "Created At",
+              "type": "string"
+            },
+            "data_as_of": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Data As Of"
+            },
+            "contract_version": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Contract Version"
+            },
+            "result_version": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Result Version"
+            },
+            "input_result_ids": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "title": "Input Result Ids",
+              "type": "array"
+            },
+            "inputs": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/InputRef"
+              },
+              "title": "Inputs",
+              "type": "array"
+            },
+            "coverage": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RunCoverage"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            }
+          },
+          "required": [
+            "run_id",
+            "tenant_id",
+            "engine_name",
+            "engine_version",
+            "input_snapshot_id"
+          ],
+          "title": "EngineRun",
+          "type": "object"
+        },
+        "InputRef": {
+          "additionalProperties": false,
+          "description": "One result this one was built from (C-055): which, from which run and snapshot, as of which day.",
+          "properties": {
+            "engine": {
+              "title": "Engine",
+              "type": "string"
+            },
+            "kind": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Kind"
+            },
+            "run_id": {
+              "title": "Run Id",
+              "type": "string"
+            },
+            "input_snapshot_id": {
+              "title": "Input Snapshot Id",
+              "type": "string"
+            },
+            "engine_version": {
+              "title": "Engine Version",
+              "type": "string"
+            },
+            "data_as_of": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Data As Of"
+            },
+            "period": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Period"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            }
+          },
+          "required": [
+            "engine",
+            "run_id",
+            "input_snapshot_id",
+            "engine_version"
+          ],
+          "title": "InputRef",
+          "type": "object"
+        },
+        "LabourBranch": {
+          "additionalProperties": false,
+          "properties": {
+            "branch_id": {
+              "title": "Branch Id",
+              "type": "string"
+            },
+            "status": {
+              "description": "labour status. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Status",
+              "type": "string",
+              "x-known-values": [
+                "available",
+                "no_labour_data",
+                "no_forecast"
+              ]
+            },
+            "orders_per_staff_hour": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Orders Per Staff Hour"
+            },
+            "labour_days": {
+              "default": 0,
+              "title": "Labour Days",
+              "type": "integer"
+            },
+            "orders_basis": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Orders Basis"
+            },
+            "days": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/StaffDay"
+              },
+              "title": "Days",
+              "type": "array"
+            }
+          },
+          "required": [
+            "branch_id",
+            "status"
+          ],
+          "title": "LabourBranch",
+          "type": "object"
+        },
+        "Period": {
+          "additionalProperties": false,
+          "properties": {
+            "start": {
+              "format": "date",
+              "title": "Start",
+              "type": "string"
+            },
+            "end": {
+              "format": "date",
+              "title": "End",
+              "type": "string"
+            }
+          },
+          "required": [
+            "start",
+            "end"
+          ],
+          "title": "Period",
+          "type": "object"
+        },
+        "RunCoverage": {
+          "additionalProperties": false,
+          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).\nBuilt without a status it reads `partial`: complete must be said, never assumed (the stamp always says it).",
+          "properties": {
+            "status": {
+              "default": "partial",
+              "description": "completeness. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Status",
+              "type": "string",
+              "x-known-values": [
+                "complete",
+                "partial"
+              ]
+            },
+            "branches": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "title": "Branches",
+              "type": "array"
+            },
+            "inputs_missing": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/SourceMissing"
+              },
+              "title": "Inputs Missing",
+              "type": "array"
+            }
+          },
+          "title": "RunCoverage",
+          "type": "object"
+        },
+        "SourceMissing": {
+          "additionalProperties": false,
+          "description": "An input document this result could not use (its engine did not run, was skipped or failed, or its result was\nnot delivered to .NET). The lines that would come from it are absent, and that absence is not good news.",
+          "properties": {
+            "kind": {
+              "title": "Kind",
+              "type": "string"
+            },
+            "reason": {
+              "description": "missing source reason. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Reason",
+              "type": "string",
+              "x-known-values": [
+                "not_run",
+                "skipped",
+                "failed",
+                "not_delivered",
+                "other_snapshot",
+                "other_period"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "reason"
+          ],
+          "title": "SourceMissing",
+          "type": "object"
+        },
+        "StaffDay": {
+          "additionalProperties": false,
+          "properties": {
+            "date": {
+              "format": "date",
+              "title": "Date",
+              "type": "string"
+            },
+            "dow": {
+              "maximum": 6,
+              "minimum": 0,
+              "title": "Dow",
+              "type": "integer"
+            },
+            "expected_orders": {
+              "title": "Expected Orders",
+              "type": "number"
+            },
+            "understaffed_hours": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": 0,
+              "title": "Understaffed Hours"
+            },
+            "overstaffed_hours": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": 0,
+              "title": "Overstaffed Hours"
+            },
+            "peak_hour": {
+              "anyOf": [
+                {
+                  "maximum": 23,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Peak Hour"
+            },
+            "hours": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/StaffHour"
+              },
+              "title": "Hours",
+              "type": "array"
+            }
+          },
+          "required": [
+            "date",
+            "dow",
+            "expected_orders"
+          ],
+          "title": "StaffDay",
+          "type": "object"
+        },
+        "StaffHour": {
+          "additionalProperties": false,
+          "properties": {
+            "hour": {
+              "maximum": 23,
+              "minimum": 0,
+              "title": "Hour",
+              "type": "integer"
+            },
+            "expected_orders": {
+              "title": "Expected Orders",
+              "type": "number"
+            },
+            "staff_needed": {
+              "title": "Staff Needed",
+              "type": "integer"
+            },
+            "staff_typical": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Staff Typical"
+            },
+            "gap": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Gap"
+            }
+          },
+          "required": [
+            "hour",
+            "expected_orders",
+            "staff_needed"
+          ],
+          "title": "StaffHour",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "description": "POST /ai/results/labour (C-070). Staff needed per hour for the forecast days against the usual staffing.\nA suggestion, never a roster. Needs the labour-hours table (`labour_hours` capability) and the orders forecast.",
+      "properties": {
+        "contract_version": {
+          "default": "labour.v1",
+          "description": "labour contract version. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+          "title": "Contract Version",
+          "type": "string",
+          "x-known-values": [
+            "labour.v1"
+          ]
+        },
+        "run": {
+          "$ref": "#/$defs/EngineRun"
+        },
+        "horizon_days": {
+          "title": "Horizon Days",
+          "type": "integer"
+        },
+        "branches": {
+          "items": {
+            "$ref": "#/$defs/LabourBranch"
+          },
+          "title": "Branches",
+          "type": "array"
+        },
+        "data_origin": {
+          "default": "unknown",
+          "title": "Data Origin",
+          "type": "string"
+        }
+      },
+      "required": [
+        "run",
+        "horizon_days",
+        "branches"
+      ],
+      "title": "LabourResult",
+      "type": "object"
+    },
+    "LabourBranch": {
+      "$defs": {
+        "StaffDay": {
+          "additionalProperties": false,
+          "properties": {
+            "date": {
+              "format": "date",
+              "title": "Date",
+              "type": "string"
+            },
+            "dow": {
+              "maximum": 6,
+              "minimum": 0,
+              "title": "Dow",
+              "type": "integer"
+            },
+            "expected_orders": {
+              "title": "Expected Orders",
+              "type": "number"
+            },
+            "understaffed_hours": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": 0,
+              "title": "Understaffed Hours"
+            },
+            "overstaffed_hours": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": 0,
+              "title": "Overstaffed Hours"
+            },
+            "peak_hour": {
+              "anyOf": [
+                {
+                  "maximum": 23,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Peak Hour"
+            },
+            "hours": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/StaffHour"
+              },
+              "title": "Hours",
+              "type": "array"
+            }
+          },
+          "required": [
+            "date",
+            "dow",
+            "expected_orders"
+          ],
+          "title": "StaffDay",
+          "type": "object"
+        },
+        "StaffHour": {
+          "additionalProperties": false,
+          "properties": {
+            "hour": {
+              "maximum": 23,
+              "minimum": 0,
+              "title": "Hour",
+              "type": "integer"
+            },
+            "expected_orders": {
+              "title": "Expected Orders",
+              "type": "number"
+            },
+            "staff_needed": {
+              "title": "Staff Needed",
+              "type": "integer"
+            },
+            "staff_typical": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Staff Typical"
+            },
+            "gap": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Gap"
+            }
+          },
+          "required": [
+            "hour",
+            "expected_orders",
+            "staff_needed"
+          ],
+          "title": "StaffHour",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "branch_id": {
+          "title": "Branch Id",
+          "type": "string"
+        },
+        "status": {
+          "description": "labour status. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+          "title": "Status",
+          "type": "string",
+          "x-known-values": [
+            "available",
+            "no_labour_data",
+            "no_forecast"
+          ]
+        },
+        "orders_per_staff_hour": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Orders Per Staff Hour"
+        },
+        "labour_days": {
+          "default": 0,
+          "title": "Labour Days",
+          "type": "integer"
+        },
+        "orders_basis": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Orders Basis"
+        },
+        "days": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/StaffDay"
+          },
+          "title": "Days",
+          "type": "array"
+        }
+      },
+      "required": [
+        "branch_id",
+        "status"
+      ],
+      "title": "LabourBranch",
+      "type": "object"
+    },
+    "StaffDay": {
+      "$defs": {
+        "StaffHour": {
+          "additionalProperties": false,
+          "properties": {
+            "hour": {
+              "maximum": 23,
+              "minimum": 0,
+              "title": "Hour",
+              "type": "integer"
+            },
+            "expected_orders": {
+              "title": "Expected Orders",
+              "type": "number"
+            },
+            "staff_needed": {
+              "title": "Staff Needed",
+              "type": "integer"
+            },
+            "staff_typical": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Staff Typical"
+            },
+            "gap": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Gap"
+            }
+          },
+          "required": [
+            "hour",
+            "expected_orders",
+            "staff_needed"
+          ],
+          "title": "StaffHour",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "date": {
+          "format": "date",
+          "title": "Date",
+          "type": "string"
+        },
+        "dow": {
+          "maximum": 6,
+          "minimum": 0,
+          "title": "Dow",
+          "type": "integer"
+        },
+        "expected_orders": {
+          "title": "Expected Orders",
+          "type": "number"
+        },
+        "understaffed_hours": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": 0,
+          "title": "Understaffed Hours"
+        },
+        "overstaffed_hours": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": 0,
+          "title": "Overstaffed Hours"
+        },
+        "peak_hour": {
+          "anyOf": [
+            {
+              "maximum": 23,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Peak Hour"
+        },
+        "hours": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/StaffHour"
+          },
+          "title": "Hours",
+          "type": "array"
+        }
+      },
+      "required": [
+        "date",
+        "dow",
+        "expected_orders"
+      ],
+      "title": "StaffDay",
+      "type": "object"
+    },
+    "StaffHour": {
+      "additionalProperties": false,
+      "properties": {
+        "hour": {
+          "maximum": 23,
+          "minimum": 0,
+          "title": "Hour",
+          "type": "integer"
+        },
+        "expected_orders": {
+          "title": "Expected Orders",
+          "type": "number"
+        },
+        "staff_needed": {
+          "title": "Staff Needed",
+          "type": "integer"
+        },
+        "staff_typical": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Staff Typical"
+        },
+        "gap": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Gap"
+        }
+      },
+      "required": [
+        "hour",
+        "expected_orders",
+        "staff_needed"
+      ],
+      "title": "StaffHour",
+      "type": "object"
+    },
+    "RecommendationsResult": {
+      "$defs": {
+        "EngineRun": {
+          "additionalProperties": false,
+          "description": "The envelope of every published result (C-055). Fields beyond the first block are stamped by the orchestrator\nfor every engine, so none can forget them.\n\n`period` is the DATA window the run analysed (the snapshot's), not the window a line describes: lines carry their\nown windows. `data_as_of` is the snapshot's last business day. `result_version` orders results of one scope (see\n`ORDERING_RULE`): .NET refuses a result older than the stored one.",
+          "properties": {
+            "run_id": {
+              "title": "Run Id",
+              "type": "string"
+            },
+            "tenant_id": {
+              "title": "Tenant Id",
+              "type": "string"
+            },
+            "engine_name": {
+              "title": "Engine Name",
+              "type": "string"
+            },
+            "engine_version": {
+              "title": "Engine Version",
+              "type": "string"
+            },
+            "input_snapshot_id": {
+              "title": "Input Snapshot Id",
+              "type": "string"
+            },
+            "period": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Period"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "status": {
+              "default": "completed",
+              "description": "run status. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Status",
+              "type": "string",
+              "x-known-values": [
+                "completed",
+                "skipped",
+                "failed"
+              ]
+            },
+            "warnings": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "title": "Warnings",
+              "type": "array"
+            },
+            "created_at": {
+              "format": "date-time",
+              "title": "Created At",
+              "type": "string"
+            },
+            "data_as_of": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Data As Of"
+            },
+            "contract_version": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Contract Version"
+            },
+            "result_version": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Result Version"
+            },
+            "input_result_ids": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "title": "Input Result Ids",
+              "type": "array"
+            },
+            "inputs": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/InputRef"
+              },
+              "title": "Inputs",
+              "type": "array"
+            },
+            "coverage": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RunCoverage"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            }
+          },
+          "required": [
+            "run_id",
+            "tenant_id",
+            "engine_name",
+            "engine_version",
+            "input_snapshot_id"
+          ],
+          "title": "EngineRun",
+          "type": "object"
+        },
+        "InputRef": {
+          "additionalProperties": false,
+          "description": "One result this one was built from (C-055): which, from which run and snapshot, as of which day.",
+          "properties": {
+            "engine": {
+              "title": "Engine",
+              "type": "string"
+            },
+            "kind": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Kind"
+            },
+            "run_id": {
+              "title": "Run Id",
+              "type": "string"
+            },
+            "input_snapshot_id": {
+              "title": "Input Snapshot Id",
+              "type": "string"
+            },
+            "engine_version": {
+              "title": "Engine Version",
+              "type": "string"
+            },
+            "data_as_of": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Data As Of"
+            },
+            "period": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Period"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            }
+          },
+          "required": [
+            "engine",
+            "run_id",
+            "input_snapshot_id",
+            "engine_version"
+          ],
+          "title": "InputRef",
+          "type": "object"
+        },
+        "Period": {
+          "additionalProperties": false,
+          "properties": {
+            "start": {
+              "format": "date",
+              "title": "Start",
+              "type": "string"
+            },
+            "end": {
+              "format": "date",
+              "title": "End",
+              "type": "string"
+            }
+          },
+          "required": [
+            "start",
+            "end"
+          ],
+          "title": "Period",
+          "type": "object"
+        },
+        "Recommendation": {
+          "additionalProperties": false,
+          "description": "One ranked action card. The numbers are copied from the engine result it came from (`source`), never made up or\nretyped; `impact` is that result's own estimate and is null when it has none.",
+          "properties": {
+            "recommendation_id": {
+              "title": "Recommendation Id",
+              "type": "string"
+            },
+            "rank": {
+              "minimum": 1,
+              "title": "Rank",
+              "type": "integer"
+            },
+            "kind": {
+              "title": "Kind",
+              "type": "string"
+            },
+            "branch_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Branch Id"
+            },
+            "source": {
+              "title": "Source",
+              "type": "string"
+            },
+            "source_ref": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Source Ref"
+            },
+            "impact": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Impact"
+            },
+            "impact_unit": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Impact Unit"
+            },
+            "confidence": {
+              "maximum": 1,
+              "minimum": 0,
+              "title": "Confidence",
+              "type": "number"
+            },
+            "score": {
+              "title": "Score",
+              "type": "number"
+            },
+            "title_key": {
+              "title": "Title Key",
+              "type": "string"
+            },
+            "text_key": {
+              "title": "Text Key",
+              "type": "string"
+            },
+            "params": {
+              "additionalProperties": true,
+              "default": {},
+              "title": "Params",
+              "type": "object"
+            },
+            "assumptions": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "title": "Assumptions",
+              "type": "array"
+            },
+            "label": {
+              "default": "suggested",
+              "title": "Label",
+              "type": "string"
+            }
+          },
+          "required": [
+            "recommendation_id",
+            "rank",
+            "kind",
+            "source",
+            "confidence",
+            "score",
+            "title_key",
+            "text_key"
+          ],
+          "title": "Recommendation",
+          "type": "object"
+        },
+        "RunCoverage": {
+          "additionalProperties": false,
+          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).\nBuilt without a status it reads `partial`: complete must be said, never assumed (the stamp always says it).",
+          "properties": {
+            "status": {
+              "default": "partial",
+              "description": "completeness. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Status",
+              "type": "string",
+              "x-known-values": [
+                "complete",
+                "partial"
+              ]
+            },
+            "branches": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "title": "Branches",
+              "type": "array"
+            },
+            "inputs_missing": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/SourceMissing"
+              },
+              "title": "Inputs Missing",
+              "type": "array"
+            }
+          },
+          "title": "RunCoverage",
+          "type": "object"
+        },
+        "SourceMissing": {
+          "additionalProperties": false,
+          "description": "An input document this result could not use (its engine did not run, was skipped or failed, or its result was\nnot delivered to .NET). The lines that would come from it are absent, and that absence is not good news.",
+          "properties": {
+            "kind": {
+              "title": "Kind",
+              "type": "string"
+            },
+            "reason": {
+              "description": "missing source reason. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+              "title": "Reason",
+              "type": "string",
+              "x-known-values": [
+                "not_run",
+                "skipped",
+                "failed",
+                "not_delivered",
+                "other_snapshot",
+                "other_period"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "reason"
+          ],
+          "title": "SourceMissing",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "description": "POST /ai/results/recommendations (C-071). Ranked action cards built from the other engines' results of this run\n(alerts, inventory, labour, menu engineering), deduplicated by (kind, branch, source_ref).",
+      "properties": {
+        "contract_version": {
+          "default": "recommendations.v1",
+          "description": "recommendations contract version. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
+          "title": "Contract Version",
+          "type": "string",
+          "x-known-values": [
+            "recommendations.v1"
+          ]
+        },
+        "run": {
+          "$ref": "#/$defs/EngineRun"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/$defs/Recommendation"
+          },
+          "title": "Items",
+          "type": "array"
+        },
+        "sources_used": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Sources Used",
+          "type": "array"
+        },
+        "sources_missing": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Sources Missing",
+          "type": "array"
+        },
+        "data_origin": {
+          "default": "unknown",
+          "title": "Data Origin",
+          "type": "string"
+        }
+      },
+      "required": [
+        "run",
+        "items"
+      ],
+      "title": "RecommendationsResult",
+      "type": "object"
+    },
+    "Recommendation": {
+      "additionalProperties": false,
+      "description": "One ranked action card. The numbers are copied from the engine result it came from (`source`), never made up or\nretyped; `impact` is that result's own estimate and is null when it has none.",
+      "properties": {
+        "recommendation_id": {
+          "title": "Recommendation Id",
+          "type": "string"
+        },
+        "rank": {
+          "minimum": 1,
+          "title": "Rank",
+          "type": "integer"
+        },
+        "kind": {
+          "title": "Kind",
+          "type": "string"
+        },
+        "branch_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Branch Id"
+        },
+        "source": {
+          "title": "Source",
+          "type": "string"
+        },
+        "source_ref": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source Ref"
+        },
+        "impact": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Impact"
+        },
+        "impact_unit": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Impact Unit"
+        },
+        "confidence": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Confidence",
+          "type": "number"
+        },
+        "score": {
+          "title": "Score",
+          "type": "number"
+        },
+        "title_key": {
+          "title": "Title Key",
+          "type": "string"
+        },
+        "text_key": {
+          "title": "Text Key",
+          "type": "string"
+        },
+        "params": {
+          "additionalProperties": true,
+          "default": {},
+          "title": "Params",
+          "type": "object"
+        },
+        "assumptions": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Assumptions",
+          "type": "array"
+        },
+        "label": {
+          "default": "suggested",
+          "title": "Label",
+          "type": "string"
+        }
+      },
+      "required": [
+        "recommendation_id",
+        "rank",
+        "kind",
+        "source",
+        "confidence",
+        "score",
+        "title_key",
+        "text_key"
+      ],
+      "title": "Recommendation",
+      "type": "object"
+    },
     "ReconciliationResult": {
       "$defs": {
         "EngineRun": {
@@ -15021,10 +18682,10 @@
         },
         "RunCoverage": {
           "additionalProperties": false,
-          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).",
+          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).\nBuilt without a status it reads `partial`: complete must be said, never assumed (the stamp always says it).",
           "properties": {
             "status": {
-              "default": "complete",
+              "default": "partial",
               "description": "completeness. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
               "title": "Status",
               "type": "string",
@@ -16414,10 +20075,10 @@
         },
         "RunCoverage": {
           "additionalProperties": false,
-          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).",
+          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).\nBuilt without a status it reads `partial`: complete must be said, never assumed (the stamp always says it).",
           "properties": {
             "status": {
-              "default": "complete",
+              "default": "partial",
               "description": "completeness. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
               "title": "Status",
               "type": "string",
@@ -17403,10 +21064,10 @@
         },
         "RunCoverage": {
           "additionalProperties": false,
-          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).",
+          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).\nBuilt without a status it reads `partial`: complete must be said, never assumed (the stamp always says it).",
           "properties": {
             "status": {
-              "default": "complete",
+              "default": "partial",
               "description": "completeness. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
               "title": "Status",
               "type": "string",
@@ -18131,10 +21792,10 @@
         },
         "RunCoverage": {
           "additionalProperties": false,
-          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).",
+          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).\nBuilt without a status it reads `partial`: complete must be said, never assumed (the stamp always says it).",
           "properties": {
             "status": {
-              "default": "complete",
+              "default": "partial",
               "description": "completeness. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
               "title": "Status",
               "type": "string",
@@ -19256,10 +22917,10 @@
         },
         "RunCoverage": {
           "additionalProperties": false,
-          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).",
+          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).\nBuilt without a status it reads `partial`: complete must be said, never assumed (the stamp always says it).",
           "properties": {
             "status": {
-              "default": "complete",
+              "default": "partial",
               "description": "completeness. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
               "title": "Status",
               "type": "string",
@@ -20874,10 +24535,10 @@
         },
         "RunCoverage": {
           "additionalProperties": false,
-          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).",
+          "description": "C-055: how complete the inputs were. `partial`: a declared input was not available (see `inputs_missing`).\nBuilt without a status it reads `partial`: complete must be said, never assumed (the stamp always says it).",
           "properties": {
             "status": {
-              "default": "complete",
+              "default": "partial",
               "description": "completeness. Open set: new values may be added within the same contract version; map to string and accept unknown values.",
               "title": "Status",
               "type": "string",

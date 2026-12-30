@@ -409,6 +409,7 @@ Examples:
 | `DEPENDENCY_MISSING` | a package an engine needs is missing or cannot load (a deployment error; `/internal/health` names it) |
 | `ENGINE_FAILED` | another unexpected error in an engine; that engine is `failed`, the others go on |
 | `PUBLISH_FAILED` | a result could not be delivered to you (your HTTP status, or "no answer") |
+| `RESULT_SUPERSEDED` | you answered 409 `older_result`: you already hold a newer result of that scope (C-055). Not a failure: nothing is retried and the engine stays `completed`; it is a run warning only |
 
 **.NET:** nothing to build. Show `reasons` and engine `warnings` only to operators or tenant admins, never in a chat
 answer. If you match on the old texts, match on the code: the list can only grow, and a code keeps its meaning.
@@ -772,7 +773,7 @@ result had no envelope at all, `period` was null on metrics and forecasts.
 | `period` | the DATA window the run analysed (the snapshot's); lines carry their own windows. Never null now |
 | `data_as_of` | the snapshot's last business day |
 | `contract_version` | the result's contract (metrics: its `metric_version`; insights: `insights.v1`) |
-| `result_version` | microseconds since the epoch of `created_at`: strictly increasing per scope |
+| `result_version` | microseconds since the epoch of `created_at`, forced strictly increasing within the AI process (`max(last + 1, now)`), so two results never tie and a clock step back never lowers it. **Across several AI containers it is only as good as their clocks: keep them on NTP** (a skew larger than the gap between two runs of one scope can order them wrongly) |
 | `input_result_ids`, `inputs[{engine, kind, run_id, input_snapshot_id, engine_version, data_as_of, period}]` | the results this one consumed |
 | `coverage {status, branches, inputs_missing[{kind, reason}]}` | `partial` when a declared input was not available (`not_run`, `skipped`, `failed`, `not_delivered`, `other_snapshot`, `other_period`) |
 
@@ -783,7 +784,8 @@ result had no envelope at all, `period` was null on metrics and forecasts.
 - **Monotonic publishing (.NET MUST).** Store a result for `(tenant_id, kind, target)` only if `(run.data_as_of,
   run.result_version)` is greater than or equal to the stored one; otherwise refuse it with `409` `{"error": "older_result"}`.
   An identical repeat (same Idempotency-Key, C-022) is answered, not stored twice. A slow retry or a second container can therefore
-  never overwrite a newer result. A result without these fields (an older AI) is accepted as before. The mock implements it.
+  never overwrite a newer result. We read `{"error": "older_result"}` (or `{"detail": {"error": "older_result"}}`) as `RESULT_SUPERSEDED` (C-029),
+  not as a failed publish; any other 409 (an Idempotency-Key reused for another payload) stays `PUBLISH_FAILED`. Your body is never echoed. A result without these fields (an older AI) is accepted as before. The mock implements it.
 - **Isolation.** `tenant_id` is in every envelope and `.NET` already scopes by it (C-022 scope: tenant, kind, key); two tenants
   with the same branch ids never share a document, a key or an order.
 
@@ -870,6 +872,85 @@ product list's `unit_cost`, which has no date, so today's cost is applied to pas
 product cost (a `product-costs` dataset with `effective_from`) so the AI can cost past days at the cost of that day; until then show
 "cost as of today" for `current_master_cost`.
 
+
+## C-067 to C-071 (proposed): the five planned engines, built and off by default (28 Dec 2026, branch `feat/engines-five`, not merged)
+
+**New result kinds, all additive, all behind a flag that is off by default.** Schemas in `contracts.schema.json`
+(`contracts/planned_results.py`); every status is an open set. What .NET must send first: `DOTNET_INTEGRATION.md` §4.1.
+
+| Id | Kind | Contract | Flag | Data .NET does not send yet |
+|---|---|---|---|---|
+| C-067 | `patterns` | `PatternsResult` (`patterns.v1`) | `BE_PATTERNS` | none (sales only) |
+| C-068 | `inventory` | `InventoryResult` (`inventory.v1`) | `BE_INVENTORY` | items, suppliers, stock-counts, purchases, waste, bom |
+| C-069 | `item-demand` | `RecipeBomResult` (`recipe_bom.v1`) | `BE_RECIPE_BOM` | bom, items, item-prices, stock-counts |
+| C-070 | `labour` | `LabourResult` (`labour.v1`) | `BE_LABOUR` | labour-hours |
+| C-071 | `recommendations` | `RecommendationsResult` (`recommendations.v1`) | `BE_RECOMMENDATIONS` | none (reads this run's results) |
+
+- **patterns**: weekday index, day-part, channel and top-product shares per branch and network over 84 final days;
+  past Ramadan, last ten nights and both Eids against normal days of the same weekday, from the calendar tables
+  (any year; no date in code; fewer than 3 past days: left out).
+- **inventory**: on hand = last count + deliveries - recipe usage - waste since it; on order = open POs; reorder point
+  = daily demand x lead time + 1.65 x sd x sqrt(lead time); suggested quantity capped by shelf life. Statuses `ok`,
+  `reorder_now`, `stockout_risk`, `over_stock`, `no_demand`, `no_count`.
+- **item-demand**: per branch and ingredient, expected use over 7 days = recipe use per unit of net sales (28 days) x
+  the net-sales forecast (`basis: sales_intensity`: the forecast has no product split); `waste_risk` for stock above
+  the use over the shelf life; `products_without_recipe_pct`.
+- **labour**: per branch and forecast day, staff needed per hour = ceil(expected orders / the branch's 75th
+  percentile orders per labour hour), against the usual staff at that weekday-hour; `orders_basis` says whether the
+  orders forecast or net sales / order value was used.
+- **recommendations**: ranked drafts from alerts, menu engineering, peak hours, inventory and labour; numbers copied
+  from the source; money cards rank by impact x confidence, the rest by confidence; `sources_missing` lists absent
+  sources. It does not publish to `insights` (the stub planned that; it would overwrite the Insight Builder's document).
+
+**.NET:** store each kind like the others (C-022 keys, C-055 order) before the flag is turned on for a tenant.
+
+## C-072 (proposed): the same fields, right values (29 Dec 2026, branch `test/ai-full-check`, not merged)
+
+Found by checking every result against numbers worked out from the raw rows (`docs/plans/AI_FULL_CHECK.md`). **No field
+is added, removed or retyped**; what a value means in a corner case changes. .NET has nothing to build, only to know:
+
+- **metrics**: `labour_cost` and `labour_pct` are null until `labour_account_codes` is declared (they were 0);
+  a percentage of zero net sales is null (it was `Infinity`, which is not JSON).
+- **inventory**: daily demand is per day the branch really traded (a new branch or a POS gap no longer lowers it).
+  Days whose sales did not arrive since the last count are in `params.missing_days`; when they could change the status
+  the row is `no_count` with `text_key` `inventory.count_again` and no `on_hand`. So is a branch that sent no sales in
+  the window (`inventory.no_sales`) and an item no recipe uses (`inventory.no_recipe`): `no_demand` now always means "in a
+  recipe and not used". An empty shelf with nothing on order is always
+  `stockout_risk`. `suggested_qty` under 1 has 3 decimals.
+- **item-demand**: use and sales come from the same days of the branch; an ingredient with more returned than sold in
+  the window is left out (it was a negative quantity); `waste_risk` counts missing days as days of usual use.
+- **labour**: the hourly shape reads only the branch's complete days; `staff_needed` no longer asks for one person too
+  many when the division is exact.
+- **patterns** and **peak-hours**, the network row: every branch with enough days of its own (28 and 14) counts at its
+  usual level of each weekday, so a day one branch did not send is not a weak day of the network, and a weekday most
+  branches close on is listed as the weak day it is (it was left out). A branch with fewer days is left out and named in
+  `run.warnings`. `top_products` of the network are master product ids, as in menu engineering; an occasion compares
+  each branch with itself by its own country's calendar. No share is negative or above 100 after refunds.
+- **peak-hours**: `avg_orders_per_hour` counts hours with at least 2% of the busiest hour's orders (one order at 3 am
+  opened an hour); the network has no previous period when a branch sent too few days in it; `staff_needed` as above.
+- **alerts**, `branch_coverage`: a type is in `types_evaluated` only when its engine could judge the branch: sales need 5
+  scored days in the last 7, `product_decline` a product sold long enough to compare, `forecast_drift` 14 scored
+  forecast days. Otherwise `insufficient_data` / `not_scored`, and an open alert stays open (`monitoring_unavailable`)
+  instead of being resolved. **Expect more `partial`**: a Saudi branch without served forecasts has nothing to compare with in
+  the first two weeks of Ramadan; it was reported as "no alerts" then.
+- **alerts**, sales after Eid: compared with the last normal weeks before Ramadan. Until now nothing was judged for two
+  months after Eid (with the first weeks of Ramadan 74 days a year; now 16).
+- **alerts**, `product_decline`: the missing units must also be 3 times what luck alone explains, so a product that sells
+  a few units a week is no longer reported for a quiet month.
+- **root-causes**, waste: `now` and `before` are per trading day in both periods.
+- **weekly-summaries**, **strategic-assessments**: `top_alert` is the one with the most money, lost or gained (a loss of
+  9,000 came after 120 of extra cost); `attention_branches.count` counts every branch with a critical alert, `refs`
+  still names five.
+- **forecasts**, `day_status`: a weekday that is always empty and not declared closed is `suspected_closure` for every
+  client. With declared hours and a source that confirms its days it was `expected_open`, with a forecast of about 0.
+- **`GET /ai/results/{kind}` (C-006)**: if any returned document names another tenant (`run.tenant_id`), none of the
+  answer is used and `run.warnings` says `TenantMismatch`. .NET must filter by `X-Tenant-Id`, as for every call.
+- **supplier-prices**: `estimated_saving` is null when nothing to save is known and part of the purchases came from a
+  supplier without a fresh price (it was 0); a `unit_cost` of 0 or less is left out and counted in `run.warnings` (it was
+  "the cheapest supplier").
+- **recommendations**: `score` = size of the impact x confidence, so the biggest loss is first (it was negative and came
+  last); at the same confidence stock, staffing and labour come before menu ideas.
+
 ## C-030 to C-034: assistant contracts, proposed (23 Dec 2026, branch `feat/assistant-agents`, not merged)
 
 **Proposed, pending .NET agreement. None is built and none is agreed.** Each one is reviewed with the .NET developer
@@ -920,3 +1001,20 @@ No schema change. **Pending .NET / frontend acknowledgement.**
 - A turn that runs out of time answers with what is already checked and ends with "I ran out of time: this is only part of
   the answer…"; with the C-031 fields, `status` is `partial` and `error_code` is `turn_deadline`. `/internal/chat/stream`
   always ends with an `answer` event.
+
+---
+
+## C-068 addendum: unknown is said in the inventory result (30 Dec 2026, branch `test/ai-full-check`, not merged)
+
+**P2-6 of the 30 Dec review; the engine is still off (`BE_INVENTORY`).** `StockPosition.on_order` may be `null`: the
+tenant sends no purchases table, so what is on order is unknown (`params.on_order_unknown: true` on every item). A
+reorder or stockout case then has `suggested_qty: null` and `text_key` `inventory.on_order_unknown` ("check open orders
+first"), so nothing is ordered twice; its stockout signal has confidence 0.5 and the flag in `details`. `safety_stock`
+is `null` with `params.safety_stock_unknown: true` when demand comes from the forecast and the item has no usage history
+to measure its spread; `reorder_point` is then the lead-time demand only (a lower bound), an `ok` says so
+(`inventory.ok_no_safety_stock`) and a recommendation card lists it in `assumptions`. Show both as unknown, never as 0.
+
+## C-070 addendum: an unknown weekday (30 Dec 2026, branch `test/ai-full-check`, not merged)
+
+A forecast day whose weekday has no history has no hourly shape: `StaffDay.understaffed_hours` and
+`overstaffed_hours` are `null` (unknown), never 0. Show "no history for this weekday". Engine off (`BE_LABOUR`).

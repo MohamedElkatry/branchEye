@@ -130,7 +130,8 @@ to train and to score.
   with a negative amount are counted as they are (`negative_line_days`, `negative_line_amount`, sign kept); no
   amount is ever changed.
 - A weekday with no sales in ≥ 80% of its last 8 weeks is only **reported** as `possibly_closed_weekdays`, with
-  a warning. Its days stay `missing` until .NET declares the closure. Its **forecast** days carry
+  a warning. Its days stay `missing` (`zero_sales` where the source confirms them) until .NET declares the closure. Its
+  **forecast** days carry
   `day_status: suspected_closure` (C-015): the number is the model's, not a reliable demand figure. Whether to
   publish no number on those days (review decision 5) waits for Mohamed.
 - **Forecast day status (C-015, `ForecastPoint.day_status`):** `declared_closed` (a declared weekly closed day or

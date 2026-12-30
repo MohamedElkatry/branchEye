@@ -433,6 +433,12 @@ _BRANCH_NOUN = re.compile(r"\s*(?:of (?:your|the|my) )?(?:branch|branches|فرع
 _MONTH_NOUN = re.compile(
     rf"\s*(?:of\s+)?({'|'.join(sorted({normalize(m) for m in MONTHS}, key=len, reverse=True))})(?!\w)"
 )
+# What may follow a small number that is plain language, not a figure: "two of them", "three ideas", "five days".
+_PLAIN_COUNT = re.compile(
+    r"\s*(?:of|or|more|other|another|times?|ways?|things?|reasons?|steps?|actions?|options?|ideas?|points?|tips?|"
+    r"questions?|days?|weeks?|months?|hours?|branch|branches|من|منهم|منها|منهن|فرع|فروع|ايام|يوم|اسابيع|اشهر|ساعات|"
+    r"مرات|مره|خطوات|اسباب|افكار|نصايح|اسيله)(?!\w)"
+)
 _MONTH_BY_WORD = {normalize(name): number for name, number in MONTHS.items()}
 
 
@@ -441,8 +447,8 @@ def _word_supported(word: NumberWord, ledger: EvidenceLedger, allowed: _Allowed)
     "the two branches") are plain language."""
     value, whole = word.value, float(word.value).is_integer()
     if not word.unit:
-        if value <= 10:
-            return True
+        if value <= 1 or (value <= 10 and _PLAIN_COUNT.match(word.after)):
+            return True  # "one" is a pronoun; "two of them", "five ideas" count nothing the tenant has
         if whole and (month := _MONTH_NOUN.match(word.after)):
             return _date_known(allowed, int(value), _MONTH_BY_WORD[month[1]], None)
         if whole and _TIME_NOUN.match(word.after):

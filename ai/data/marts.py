@@ -64,7 +64,8 @@ def product_cost_wide(
     the BOM module) use product.unit_cost. Unknown stays unknown (NaN): a product with no cost and no recipe, or a
     recipe with an item whose price is not known that day.
     """
-    fallback = pd.to_numeric(products.set_index("product_id")["unit_cost"], errors="coerce")
+    cost_list = products["unit_cost"] if "unit_cost" in products.columns else pd.Series(np.nan, index=products.index)
+    fallback = pd.to_numeric(cost_list.set_axis(products["product_id"]), errors="coerce")
     base = pd.DataFrame(np.tile(fallback.to_numpy(), (len(dates), 1)), index=dates, columns=fallback.index)
     if bom is None or bom.empty or price_wide is None:
         return base
@@ -79,6 +80,36 @@ def product_cost_wide(
     base[shared] = cost[shared]  # the recipe is the cost, even when unknown (not the product's own unit_cost)
     extra = cost.columns.difference(base.columns)  # recipes for products missing from the product list
     return pd.concat([base, cost[extra]], axis=1) if len(extra) else base
+
+
+def is_urgent(purchases: pd.DataFrame) -> pd.Series:
+    """Whether each purchase line was an urgent order (order_type is optional: False when .NET does not send it)."""
+    if "order_type" not in purchases.columns:
+        return pd.Series(False, index=purchases.index)
+    return purchases["order_type"].fillna("").astype(str).str.lower().str.contains("urgent")
+
+
+def safe_div(a: pd.Series, b: pd.Series) -> pd.Series:
+    """a / b, unknown (NaN) where b is 0: a share of nothing has no value, and infinity is not valid JSON."""
+    return a / b.where(b != 0)
+
+
+def network_weights(own: pd.DataFrame, min_days: int) -> pd.DataFrame:
+    """branch_id, business_date, weight: how much each branch's day counts in a sum over the network. A day one branch
+    did not send is unknown, never zero, so its other days of that weekday stand for it: (the network's days of the
+    weekday) / (the branch's own). A weekday a branch never trades adds nothing: its day off. A branch with fewer than
+    `min_days` days in `own` (Marts.own_days) is left out: too little to stand for the rest."""
+    d = own.loc[own.groupby("branch_id")["business_date"].transform("size") >= min_days, ["branch_id", "business_date"]]
+    dow = d["business_date"].dt.day_of_week.rename("dow")
+    days = d["business_date"].groupby(dow).nunique()
+    return d.assign(weight=dow.map(days) / d.groupby(["branch_id", dow])["business_date"].transform("size"))
+
+
+def weighted(rows: pd.DataFrame, weights: pd.DataFrame, columns: list[str]) -> pd.DataFrame:
+    """The rows of the branch-days in `weights`, with `columns` multiplied by their weight."""
+    out = rows.astype({"branch_id": str}).merge(weights, on=["branch_id", "business_date"])
+    out[columns] = out[columns].mul(out["weight"], axis=0)
+    return out
 
 
 def theoretical_usage(sales: pd.DataFrame, bom: pd.DataFrame) -> pd.DataFrame:
@@ -106,7 +137,7 @@ def inventory_balance(
 
     def window(df: pd.DataFrame | None, col: str, val: str) -> pd.Series:
         if df is None or df.empty:
-            return pd.Series(dtype=float)
+            return opening.iloc[:0]  # nothing recorded, on the same index: an index of another kind loses the ids
         d = pd.to_datetime(df[col])
         return df[(d > first) & (d <= last)].groupby(key)[val].sum()
 
@@ -366,7 +397,7 @@ class Marts:
             w = waste.assign(business_date=pd.to_datetime(waste["waste_date"]))
             d["waste_cost"] = w.groupby(key)["cost"].sum().reindex(d.index).fillna(0.0)
         orders = self._get("orders")
-        if orders is not None and orders["channel"].notna().any():
+        if orders is not None and "channel" in orders.columns and orders["channel"].notna().any():
             o = orders.assign(business_date=pd.to_datetime(orders["business_date"]))
             mix = o.groupby(key)["channel"].value_counts(normalize=True).unstack(fill_value=0.0)
             mix.columns = [f"share_{str(c).lower().replace(' ', '_').replace('-', '_')}" for c in mix.columns]
@@ -388,10 +419,10 @@ class Marts:
         d["aov"] = d["net_sales"] / d["orders"]
         waste_cost = d["waste_cost"].fillna(0.0) if "waste_cost" in d else 0.0  # unknown waste counts as 0 here;
         d["gross_profit"] = d["net_sales"] - d["cogs"] - waste_cost  # see waste_tracked
-        d["gross_margin_pct"] = d["gross_profit"] / d["net_sales"] * 100
+        d["gross_margin_pct"] = safe_div(d["gross_profit"], d["net_sales"]) * 100
         d = _apply_coverage(d, ["cogs", "gross_profit", "gross_margin_pct"])
         if "labour_hours" in d:
-            d["sales_per_labour_hour"] = d["net_sales"] / d["labour_hours"]
+            d["sales_per_labour_hour"] = safe_div(d["net_sales"], d["labour_hours"])
         d = d.reset_index()
         d["waste_tracked"] = d["branch_id"].isin(self.branches_with("waste"))
         d = self._untracked(d, "waste", ["waste_cost"])
@@ -406,6 +437,13 @@ class Marts:
         d["net_sales_roll28_prev"] = g.transform(lambda x: x.shift(1).rolling(28, min_periods=20).mean())
         return d
 
+    def own_days(self, window: int | None = None) -> pd.DataFrame:
+        """The branch_daily rows (branch_id as text) of each branch's complete trading days, among the tenant's last
+        `window` complete dates. A day a branch did not send, or sent only in part, is not in it: unknown, never 0."""
+        d = self.branch_daily
+        d = d[d["is_final"].astype(bool) & ~d["is_missing_day"].astype(bool)].astype({"branch_id": str})
+        return d if window is None else d[d["business_date"].isin(sorted(d["business_date"].unique())[-window:])]
+
     @cached_property
     def branch_hourly(self) -> pd.DataFrame:
         key = ["business_date", "branch_id", "hour"]
@@ -417,7 +455,7 @@ class Marts:
             ).set_index(key)
             h = h.join(lab[["staff_on_shift", "labour_hours"]], how="outer")
             h[["net_sales", "orders"]] = h[["net_sales", "orders"]].fillna(0)
-            h["orders_per_labour_hour"] = h["orders"] / h["labour_hours"]
+            h["orders_per_labour_hour"] = safe_div(h["orders"], h["labour_hours"])
         h = h.reset_index()
         h["dow"] = h["business_date"].dt.day_of_week
         return h
@@ -452,7 +490,7 @@ class Marts:
         if purchases is not None:
             p = purchases.assign(
                 business_date=pd.to_datetime(purchases["delivery_date"]),
-                is_urgent=purchases["order_type"].fillna("").str.lower().str.contains("urgent"),
+                is_urgent=is_urgent(purchases),
             )
             parts.append(
                 p.groupby(key).agg(
@@ -494,11 +532,12 @@ class Marts:
             m["opex"] = booked
             lab = e[e["account_code"].isin(self.labour_account_codes)]
             labour = lab.groupby(["branch_id", "month"])["amount"].sum().reindex(m.index)
-            m["labour_cost"] = labour.fillna(0.0).where(booked.notna())
+            # no account declared as labour: which expenses are labour is unknown, so its cost is unknown, never 0
+            m["labour_cost"] = labour.fillna(0.0).where(booked.notna() & bool(self.labour_account_codes))
             m["operating_profit"] = m["net_sales"] - m["cogs"] - m["waste_cost"] - m["opex"]
-            m["labour_pct"] = m["labour_cost"] / m["net_sales"] * 100
-            m["operating_margin_pct"] = m["operating_profit"] / m["net_sales"] * 100
-        m["cost_of_sales_pct"] = (m["cogs"] + m["waste_cost"]) / m["net_sales"] * 100
+            m["labour_pct"] = safe_div(m["labour_cost"], m["net_sales"]) * 100
+            m["operating_margin_pct"] = safe_div(m["operating_profit"], m["net_sales"]) * 100
+        m["cost_of_sales_pct"] = safe_div(m["cogs"] + m["waste_cost"], m["net_sales"]) * 100
         m = _apply_coverage(m, ["cogs", "cost_of_sales_pct", "operating_profit", "operating_margin_pct"])
         m = m.reset_index()
         # final once the month's last day is complete; an open month's figures are partial (labelled by is_final)

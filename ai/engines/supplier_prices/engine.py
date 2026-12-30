@@ -8,7 +8,9 @@ Inputs (.NET ERP data, `item-prices`, `suppliers`, `items`, optional `purchases`
 on the snapshot's last day (the latest `effective_from` on or before it; a later price is never used), the supplier's
 previous price and the change, the gap to the cheapest in money per unit and %. Estimated saving: for each non-cheapest
 supplier, quantity bought over the last WINDOW_DAYS days (purchases by delivery date) times its gap per unit; null when the
-item has no purchases (never a guess). Items with one supplier are listed as not comparable. The AI orders nothing.
+item has no purchases, or when none is found and part of them came from a supplier without a fresh price (never a guess).
+Items with one supplier are listed as not comparable. A price of 0 or less is a price nobody filled in: left out, with a
+warning. The AI orders nothing.
 C-058: the comparison is the lowest price PER THE ITEM'S UNIT among FRESH prices (at most MAX_PRICE_AGE_DAYS old), a
 price comparison and never a "best supplier": pack size, VAT, minimum order, lead time and payment terms are not
 compared (`not_compared`). An item with no unit, or fewer than two fresh prices, is not comparable and shows no
@@ -46,7 +48,7 @@ _r = _round
 
 class SupplierPricesEngine(Engine):
     name = "supplier_prices"
-    version = "0.1.0"
+    version = "0.1.1"  # 0.1.1: no price of 0; a saving nobody can know is null, not 0
     depends_on = ()
     optional_deps = ()
     requires = ("suppliers",)
@@ -63,6 +65,9 @@ class SupplierPricesEngine(Engine):
         p = prices.assign(item_id=prices["item_id"].astype(str), supplier_id=prices["supplier_id"].astype(str),
                           effective_from=pd.to_datetime(prices["effective_from"]))  # fmt: skip
         p = p[p["effective_from"] <= end].sort_values(["item_id", "supplier_id", "effective_from"])  # no later price
+        filled = p["unit_cost"] > 0
+        warnings = [] if filled.all() else [f"supplier_prices: {(~filled).sum()} prices of 0 or less left out"]
+        p = p[filled]
         names = {} if sup is None else dict(zip(sup["supplier_id"].astype(str), sup["name"].astype(str), strict=True))
         meta = (
             {}
@@ -85,12 +90,12 @@ class SupplierPricesEngine(Engine):
         result = SupplierPricesResult(
             run=EngineRun(run_id=ctx.run_id, tenant_id=snap.tenant_id, engine_name=self.name,
                           engine_version=self.version, input_snapshot_id=snap.snapshot_id,
-                          period=Period(start=snap.window[0], end=snap.window[1])),
+                          period=Period(start=snap.window[0], end=snap.window[1]), warnings=warnings),
             currency=money_currency(snap.capabilities), window_days=WINDOW_DAYS,
             max_price_age_days=MAX_PRICE_AGE_DAYS, summary=summary, items=out,
             data_origin=snap.capabilities.data_origin or "unknown",
         )  # fmt: skip
-        return EngineOutput(data={"supplier_prices": out}, result=result.model_dump(mode="json"))
+        return EngineOutput(data={"supplier_prices": out}, result=result.model_dump(mode="json"), warnings=warnings)
 
     @staticmethod
     def _bought(purchases: pd.DataFrame | None, end: pd.Timestamp) -> pd.DataFrame | None:
@@ -141,11 +146,12 @@ class SupplierPricesEngine(Engine):
                 is_cheapest=gap is not None and gap <= 1e-12, price_age_days=int(age[sid]), stale=is_stale,
                 qty_bought=None if bought is None else float(qty.get(str(sid), 0.0)),
             ))  # fmt: skip
-        saving = None
-        if comparable and bought is not None:
-            saving = _r(sum((o.qty_bought or 0.0) * (o.gap or 0.0) for o in options))
-            if not qty:
-                saving = None  # no purchase of this item in the window: unknown, not zero
+        saving = None  # no purchase of this item in the window: unknown, not zero
+        if comparable and qty:
+            gaps = {o.supplier_id: o.gap for o in options}
+            saving = _r(sum(q * (gaps.get(s) or 0.0) for s, q in qty.items()))
+            if not saving and any(q > 0 and gaps.get(s) is None for s, q in qty.items()):
+                saving = None  # bought at a price nobody can compare today: the same
         history = [PricePoint(supplier_id=str(r["supplier_id"]), effective_from=r["effective_from"].date(),
                               unit_cost=float(r["unit_cost"])) for _, r in g.sort_values("effective_from").tail(MAX_HISTORY).iterrows()]  # fmt: skip
         cheapest = next((o.supplier_id for o in options if o.is_cheapest), None)

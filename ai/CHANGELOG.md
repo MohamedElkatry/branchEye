@@ -2,6 +2,69 @@
 
 Changes to `.NET`-facing contracts are recorded separately in `docs/dotnet/CONTRACTS_CHANGELOG.md`.
 
+## Branch `test/ai-full-check` (29 Dec 2026, from `feat/engines-five` b4a23c8; local commits, not pushed)
+
+Every AI part tested as a user would, against numbers worked out from the raw rows (plan and the list of faults:
+`docs/plans/AI_FULL_CHECK.md`; tests `tests/test_truth_*.py` on the hand-countable tenant `tests/mini_tenant.py`).
+- **Inventory item names are plain text (30 Dec 2026, P1-4 of the review):** `engines/inventory/engine.py` copied an
+  item's `name` and `unit` as the tenant wrote them, and `engines/recipe_bom/engine.py` its `unit`; they now pass
+  through `clean_text` like the other engines' names (P1-12). Tests: `tests/test_engine_blockers_p12.py` (inventory and
+  recipe_bom guards). The same code is on `feat/engines-five`. Still open: `params.item` is the raw `item_id`.
+- **Inventory says what it does not know (30 Dec 2026, P2-6):** no purchases table means `on_order` is unknown
+  (`null`, `params.on_order_unknown`), not 0; forecast demand without usage history means `safety_stock` is unknown
+  (`null`, `params.safety_stock_unknown`), not a silent 0. C-068 addendum. Test: `tests/test_p2_inventory_unknowns.py`.
+- **Data gate and marts.** A normal client is no longer refused: no waste, purchases or suppliers rows or module, only
+  urgent purchases, an unlisted supplier, recipes of products not sold, or an optional column left out. Refused by name
+  instead of crashing: a number sent as text, a day with a time of its own, a missing or misnamed date column. A day
+  sent as `2024-03-01T00:00:00Z` is the day as written. Sales, orders, counts, waste and ERP rows dated after tomorrow
+  are left out with a warning (a wrong device clock moved every window and left no alert to judge). Columns the
+  contract does not know are named in a warning.
+- **Inventory 0.2.0, recipe_bom 0.2.0, labour 0.1.1 (C-072).** Demand, use and staffing come from the branch's own
+  complete days (`Marts.own_days`): a new branch or a POS gap read as a quarter of its true demand. Days missing since
+  the count are unknown: same advice either way, or "count again". An empty shelf is a stockout whatever the lead time;
+  grams a day are a demand; no negative quantity; exactly enough staff is enough.
+- **Patterns 0.2.0, peak hours 0.2.0 (C-072).** The network row weights each branch to the whole window
+  (`network_weights`): a day one branch did not send read as a weak day of the network, and a weekday most branches
+  close on was missing. One product per master id; occasions per branch and its own calendar (a branch that opened before
+  Eid read as an Eid effect); shares of what was sold; a stray order opens no trading hour.
+- **Alerts 0.1.1, anomaly 0.1.2, product performance 0.1.1, root cause 0.1.1 (C-072).** "Checked" means its engine could
+  judge the branch: under 57 days, around Ramadan, or with nothing to compare, the branch was reported clear and its open
+  alerts were closed. A product decline must be 3 times what chance does: 0.28 false declines per unchanged branch
+  before, 0.00 to 0.01 now (8 products); the price: a fall of 70% in a product selling 0.8 a day is found in 49% of
+  branches instead of 78%, at 1.5 a day 87% instead of 99%, from 3 a day all of them as before. Waste causes per trading
+  day.
+- **Anomaly 0.1.3: the weeks after Eid are watched.** The usual level is the latest 8 comparable weekdays (at most 16
+  weeks back), not the last 8 weeks, which Ramadan and Eid fill. Simulated Saudi branches without served forecasts: 74
+  days a year without a verdict -> 16 (the first two weeks of Ramadan), a 60% fall after Eid found in 0 of 40 -> 34 of
+  40, false events 1.25 -> 1.43 a branch and year. Outside those weeks nothing changes.
+- **Weekly summary 0.1.1, recommendations 0.1.1 (C-072).** The biggest loss is the top alert and the first card (a loss is
+  a negative number and came last); every branch with a critical alert is counted; stock, staffing and labour cards are
+  not buried by menu ideas.
+- **Forecast 0.16.1 (C-015).** A weekly day off nobody declared is marked `suspected_closure` for a client that sends
+  opening hours and `data_until` too: it read as a normal open day with a forecast of about 0.
+- **Supplier prices 0.1.1 (C-072).** A price of 0 is a price nobody filled in, not the cheapest one; a saving is 0 only
+  when every purchase could be compared.
+- **Tenants.** Published results read back from .NET that name another tenant are refused in one place
+  (`DotNetClient.published_results`, `TenantMismatch`): only the alerts engine checked. Two clients with the same branch,
+  product and order ids run in one process get exactly the results they get alone (`tests/test_truth_tenants.py`).
+- **Metrics.** A percentage of zero net sales is unknown (it was infinite, which is not valid JSON); labour cost and
+  labour % are unknown until .NET declares `labour_account_codes` (they were 0).
+
+## Branch `feat/engines-five` (28 Dec 2026, from `fix/c055-graphify`; pushed, not merged)
+
+The five planned engines are built, tested on synthetic data and **off by default** (C-067 to C-071; what .NET must
+send: `docs/dotnet/DOTNET_INTEGRATION.md` §4.1). One commit each; tests `tests/test_patterns.py`,
+`test_inventory_engine.py`, `test_recipe_bom_engine.py`, `test_labour_engine.py`, `test_recommendations_engine.py`,
+`test_planned_engines_texts.py`.
+- **patterns** (`BE_PATTERNS`): weekday index, day parts, channels, top products, past Ramadan/last ten nights/Eid
+  against normal days of the same weekday, from the calendar tables for any year (no date in code).
+- **inventory** (`BE_INVENTORY`): on hand, on order, days of cover, reorder point, suggested quantity capped by
+  shelf life; signals `stockout_risk`, `over_ordering`. No longer needs the forecast (recipe_bom brings it when on).
+- **recipe_bom** (`BE_RECIPE_BOM`): ingredient demand from the net-sales forecast and the recipes, waste risk.
+- **labour** (`BE_LABOUR`): staff needed per hour for the forecast days vs usual staffing.
+- **recommendations** (`BE_RECOMMENDATIONS`): ranked draft cards from this run's results; own kind
+  `recommendations` (no longer `insights`).
+
 ## Branch `fix/pre-launch-3` (26 Dec 2026, from `fix/pre-launch-2` de91b2a; local commits, not pushed)
 
 The owner's review of de91b2a: three items, one commit each. Report `docs/review/PRE_LAUNCH_3_REPORT.md`. Tests:

@@ -12,6 +12,8 @@ from typing import Any
 import hashlib
 import json
 from collections.abc import Mapping
+import re
+
 import httpx
 import pandas as pd
 
@@ -28,13 +30,38 @@ def result_key(kind: str, payload: Mapping[str, Any]) -> str:
     return hashlib.sha256(f"{kind}\n{body}".encode()).hexdigest()[:32]
 
 
+def _error_code(r: httpx.Response) -> str | None:
+    """The token in {"error": ...} or {"detail": {"error": ...}}, only if it looks like one (a-z and _, at most 40)."""
+    try:
+        body = r.json()
+    except ValueError:
+        return None
+    body = body.get("detail", body) if isinstance(body, dict) else None
+    code = body.get("error") if isinstance(body, dict) else None
+    return code if isinstance(code, str) and re.fullmatch(r"[a-z_]{1,40}", code) else None
+
+
+class TenantMismatch(RuntimeError):
+    """.NET returned data of a different tenant than the one asked for: none of it may be used."""
+
+
 class DotNetError(RuntimeError):
     """A call to .NET that failed: an HTTP error, no answer (network failure, timeout) or a body that is not JSON.
     The message may quote .NET's answer (fine for logs and the run endpoint, which .NET itself reads); the assistant
     uses only `status` and `kind` (agent/errors.py), never the text."""
 
-    def __init__(self, message: str, status: int | None = None, sent: bool = True, kind: str = "http") -> None:
+    def __init__(
+        self,
+        message: str,
+        status: int | None = None,
+        sent: bool = True,
+        kind: str = "http",
+        error_code: str | None = None,
+    ) -> None:
         super().__init__(message)
+        self.error_code = (
+            error_code  # .NET's own short token (`detail.error` or `error`, e.g. older_result); never free text
+        )
         self.status = status  # the HTTP status; None when no answer came back
         self.sent = sent  # False when the request never left (connection refused, connect or pool timeout)
         self.kind = kind  # http (an error status) | timeout | transport | bad_response
@@ -114,7 +141,9 @@ class DotNetClient:
                 f"{method} {path}: network failure ({type(exc).__name__}: {exc})", kind="transport"
             ) from exc
         if r.status_code >= 400:
-            raise DotNetError(f"{method} {path} -> {r.status_code}: {r.text[:300]}", status=r.status_code)
+            raise DotNetError(
+                f"{method} {path} -> {r.status_code}: {r.text[:300]}", status=r.status_code, error_code=_error_code(r)
+            )
         try:
             return r.json()
         except ValueError as exc:
@@ -177,10 +206,17 @@ class DotNetClient:
     def published_results(self, kind: str, **filters: Any) -> list[dict[str, Any]]:
         """Results of `kind` published earlier for this tenant, as published (C-006). Filters, all optional, sent as
         query parameters: branch_id, target, issued_from, issued_to (ISO dates, on the run's created_at). Read by
-        live forecast accuracy (BE_FORECAST_ACCURACY); the mock serves it, .NET implements it (C-006)."""
+        live forecast accuracy (BE_FORECAST_ACCURACY); the mock serves it, .NET implements it (C-006).
+        TenantMismatch when any of them names another tenant: branch ids can be the same in two tenants, so their
+        numbers would pass for this tenant's own."""
         params = {k: str(v) for k, v in filters.items() if v is not None}
         items = self._get(f"/ai/results/{kind}", params=params or None).get("items", [])
-        return [i for i in items if isinstance(i, dict)]
+        items = [i for i in items if isinstance(i, dict)]
+        for i in items:
+            owner = (i.get("run") or {}).get("tenant_id")
+            if owner and self.tenant_id and owner != self.tenant_id:
+                raise TenantMismatch(f"asked for {kind} of tenant {self.tenant_id!r}, .NET returned {owner!r}")
+        return items
 
     # ------------------------------------------------------------ tools (user token)
     def call_tool(

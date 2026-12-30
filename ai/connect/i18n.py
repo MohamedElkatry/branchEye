@@ -455,7 +455,7 @@ MESSAGES: dict[str, dict[str, str]] = {
         "ar": "خفّض التحضير اليومي ليتناسب مع انخفاض المبيعات.",
     },
     "action.forecast_over": {
-        "en": "Order and prep below the forecast until it catches up; tell .NET about closures and events.",
+        "en": "Order and prep below the forecast until it catches up; report closures and events.",
         "ar": "اطلب وحضّر أقل من التوقع حتى يتكيف؛ وأبلغ عن أيام الإغلاق والمناسبات.",
     },
     "action.forecast_under": {
@@ -676,6 +676,105 @@ MESSAGES: dict[str, dict[str, str]] = {
     "assessment.peak_hour": {
         "en": "The busiest hour is {hour}:00, with {share}% of the orders.",
         "ar": "أكثر الساعات ازدحامًا هي {hour}:00 بنسبة {share}% من الطلبات.",
+    },
+    # ---- C-068 inventory, C-069 recipe/BOM, C-071 recommendations (off by default)
+    "inventory.ok": {
+        "en": "{item}: about {days} days of stock.",
+        "ar": "{item}: مخزون يكفي نحو {days} يومًا.",
+    },
+    "inventory.reorder_now": {
+        "en": "{item}: reorder about {qty} now ({days} days of stock, delivery takes {lead_time_days} days).",
+        "ar": "{item}: اطلب نحو {qty} الآن (المخزون يكفي {days} يومًا، والتوريد يستغرق {lead_time_days} يومًا).",
+    },
+    "inventory.stockout_risk": {
+        "en": "{item} may run out before a delivery can arrive: {days} days of stock, delivery takes "
+        "{lead_time_days} days. Suggested order: {qty}.",
+        "ar": "قد ينفد {item} قبل وصول التوريد: المخزون يكفي {days} يومًا والتوريد يستغرق {lead_time_days} يومًا. "
+        "الكمية المقترحة: {qty}.",
+    },
+    "inventory.ok_no_safety_stock": {
+        "en": "{item}: about {days} days of stock, enough for the delivery time; no safety margin is included yet, "
+        "because there is no usage history.",
+        "ar": "{item}: مخزون يكفي نحو {days} يومًا، وهذا يكفي مدة التوريد؛ لم يُحسب هامش أمان بعد لعدم وجود سجل استخدام.",
+    },
+    "inventory.on_order_unknown": {
+        "en": "{item}: about {days} days of stock, delivery takes {lead_time_days} days. What is already on order is "
+        "not known (no purchase orders are sent), so no quantity is suggested: check open orders first.",
+        "ar": "{item}: المخزون يكفي نحو {days} يومًا والتوريد يستغرق {lead_time_days} يومًا. الكميات المطلوبة مسبقًا "
+        "غير معروفة (لا تُرسل أوامر الشراء)، لذلك لا توجد كمية مقترحة: راجع الطلبات المفتوحة أولًا.",
+    },
+    "inventory.over_stock": {
+        "en": "{item}: more stock than its shelf life lets it use ({days} days of stock).",
+        "ar": "{item}: المخزون أكبر مما تسمح مدة صلاحيته باستخدامه (يكفي {days} يومًا).",
+    },
+    "inventory.no_demand": {
+        "en": "{item}: no use in the last four weeks ({on_hand} on hand).",
+        "ar": "{item}: لم يُستخدم في الأسابيع الأربعة الأخيرة (المتوفر {on_hand}).",
+    },
+    "inventory.no_count": {
+        "en": "{item}: no stock count yet, so the stock on hand is unknown.",
+        "ar": "{item}: لا يوجد جرد بعد، لذلك المخزون المتوفر غير معروف.",
+    },
+    "inventory.count_again": {
+        "en": "{item}: sales have not arrived for {missing_days} of the days since the last count, so the stock on "
+        "hand is not certain. Count it again.",
+        "ar": "{item}: عدد الأيام التي لم تصل مبيعاتها منذ آخر جرد هو {missing_days}، لذلك المخزون المتوفر غير مؤكد. "
+        "أعد الجرد.",
+    },
+    "inventory.no_sales": {
+        "en": "{item}: no sales have arrived from this branch in the last four weeks, so its use is unknown.",
+        "ar": "{item}: لم تصل مبيعات هذا الفرع في الأسابيع الأربعة الأخيرة، لذلك استخدامه غير معروف.",
+    },
+    "inventory.no_recipe": {
+        "en": "{item}: no recipe of this branch's products uses it, so its use cannot be worked out from sales.",
+        "ar": "{item}: لا تستخدمه أي وصفة من وصفات منتجات هذا الفرع، لذلك لا يمكن حساب استخدامه من المبيعات.",
+    },
+    "recipe_bom.ok": {
+        "en": "{item}: about {qty} expected over the next {days} days.",
+        "ar": "{item}: يُتوقع استخدام نحو {qty} خلال الأيام الـ{days} القادمة.",
+    },
+    "recipe_bom.no_shelf_life": {
+        "en": "{item}: about {qty} expected over the next {days} days.",
+        "ar": "{item}: يُتوقع استخدام نحو {qty} خلال الأيام الـ{days} القادمة.",
+    },
+    "recipe_bom.waste_risk": {
+        "en": "{item}: about {waste_qty} may expire before it is used (shelf life {shelf_life_days} days).",
+        "ar": "{item}: قد تنتهي صلاحية نحو {waste_qty} قبل استخدامها (مدة الصلاحية {shelf_life_days} يومًا).",
+    },
+    "rec.alert.title": {"en": "Act on this alert", "ar": "تعامل مع هذا التنبيه"},
+    "rec.alert": {
+        "en": "Review the alert and its root causes; any amount shown is the alert's own estimate.",
+        "ar": "راجع التنبيه وأسبابه؛ أي مبلغ ظاهر هو تقدير التنبيه نفسه.",
+    },
+    "rec.menu.review.title": {"en": "Review a menu item", "ar": "راجع صنفًا في القائمة"},
+    "rec.menu.review": {
+        "en": "{product_id} sells little and earns little: review its recipe, price or place on the menu.",
+        "ar": "{product_id} مبيعاته قليلة وربحه قليل: راجع وصفته أو سعره أو مكانه في القائمة.",
+    },
+    "rec.menu.promote.title": {"en": "Promote a menu item", "ar": "روّج لصنف في القائمة"},
+    "rec.menu.promote": {
+        "en": "{product_id} earns well but sells little: give it a better place or a promotion.",
+        "ar": "{product_id} ربحه جيد لكن مبيعاته قليلة: امنحه مكانًا أفضل أو عرضًا ترويجيًا.",
+    },
+    "rec.staffing.add.title": {"en": "Add staff at the busiest hour", "ar": "أضف موظفين في ساعة الذروة"},
+    "rec.staffing.add": {
+        "en": "Add {add} staff around {hour}:00 (about {needed} needed).",
+        "ar": "أضف {add} موظفين نحو الساعة {hour}:00 (يلزم نحو {needed}).",
+    },
+    "rec.stock.stockout_risk.title": {"en": "Order before it runs out", "ar": "اطلب قبل النفاد"},
+    "rec.stock.stockout_risk": {
+        "en": "Order about {qty} of {item} now: about {days} days of stock left, less than a delivery takes.",
+        "ar": "اطلب نحو {qty} من {item} الآن: المخزون يكفي نحو {days} يومًا، أقل من مدة التوريد.",
+    },
+    "rec.stock.reorder_now.title": {"en": "Reorder", "ar": "أعد الطلب"},
+    "rec.stock.reorder_now": {
+        "en": "Order about {qty} of {item}: about {days} days of stock left.",
+        "ar": "اطلب نحو {qty} من {item}: المخزون يكفي نحو {days} يومًا.",
+    },
+    "rec.labour.understaffed.title": {"en": "Cover understaffed hours", "ar": "غطِّ ساعات نقص الموظفين"},
+    "rec.labour.understaffed": {
+        "en": "{hours} understaffed hours are expected over the next {days} days.",
+        "ar": "يُتوقع {hours} ساعة بنقص في الموظفين خلال الأيام الـ{days} القادمة.",
     },
 }
 

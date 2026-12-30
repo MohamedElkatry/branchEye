@@ -136,7 +136,8 @@ def test_a_broken_accuracy_result_is_a_warning_not_a_failed_forecast(snapshot, m
         raise ValueError("unexpected column")
 
     monkeypatch.setattr(ForecastEngine, "use_accuracy", True)
-    monkeypatch.setattr(ForecastEngine, "live_accuracy", lambda self, *a, **k: (pd.DataFrame([{"x": 1}]), [], [], 1))
+    scored = (pd.DataFrame([{"x": 1}]), [], [], 1, set())
+    monkeypatch.setattr(ForecastEngine, "live_accuracy", lambda self, *a, **k: scored)
     monkeypatch.setattr(ForecastEngine, "_accuracy_result", boom)
     out = ForecastEngine().run(RunContext(run_id="r", snapshot=snapshot, outputs={}))
     assert out.status == "completed" and out.result is not None

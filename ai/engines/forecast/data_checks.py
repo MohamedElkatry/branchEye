@@ -18,7 +18,7 @@ Day without sales lines:
     zero_sales       a genuine zero: declared open (opening hours, not declared closed) and the source confirms
                      the day is complete (on or before data_until)                    -> train + score, value 0
     missing          anything else: no data and no confirmation                       -> not used
-A weekday that is usually empty is only REPORTED as possibly closed; its days stay `missing`.
+A weekday that is usually empty is only REPORTED as possibly closed; its days stay `missing` (or `zero_sales`).
 
 Every rule looks only at the history it is given and at closures known by `as_of`, so the same function is
 safe inside a backtest fold. Thresholds and reasons: docs/FORECAST_ENGINE.md.
@@ -198,9 +198,9 @@ def outlier_dates(series: pd.Series, z: float = OUTLIER_Z) -> list[date]:
 
 
 def possibly_closed_weekdays(day_class: pd.Series, declared: frozenset[int] = frozenset()) -> list[int]:
-    """Weekdays (0 = Monday) with no sales in most of their recent weeks. REPORTED only: a weekday is never
-    treated as closed unless .NET declares it, because an empty POS day can also be a sync gap."""
-    empty = day_class == "missing"
+    """Weekdays (0 = Monday) with no sales in most of their recent weeks, confirmed by the source or not. REPORTED only:
+    a weekday is never treated as closed unless .NET declares it, because an empty POS day can also be a sync gap."""
+    empty = day_class.isin(("missing", "zero_sales"))
     out = []
     for wd, g in empty.groupby(day_class.index.day_of_week):
         recent = g.iloc[-CLOSURE_LOOKBACK_WEEKS:]
@@ -389,7 +389,7 @@ def check_branch(
     if possibly_closed:
         warnings.append(
             f"weekdays {possibly_closed} are usually empty: possibly closed, but not declared, so "
-            "they are treated as missing"
+            "their forecast is not a reliable demand figure"
         )
     if counts.zero_net_activity or counts.negative_net_sales:
         warnings.append(

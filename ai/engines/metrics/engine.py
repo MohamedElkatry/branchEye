@@ -11,13 +11,14 @@ from typing import Literal, cast
 import pandas as pd
 
 from contracts.results import EngineRun, MetricRow, MetricsResult
+from data.marts import safe_div
 from engines.base import Engine, EngineOutput, RunContext
-from engines.metrics.formulas import METRIC_VERSION, REGISTRY, safe_div
+from engines.metrics.formulas import METRIC_VERSION, REGISTRY
 
 
 class MetricsEngine(Engine):
     name = "metrics"
-    version = "0.1.0"
+    version = "0.1.1"  # no infinite percentages; labour cost unknown until its accounts are declared
     requires = ("sales",)
     result_kind = "metrics"
 

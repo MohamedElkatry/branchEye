@@ -252,3 +252,13 @@ def test_the_orchestrator_stamps_even_an_engine_that_forgot(monkeypatch) -> None
     run = pub.posted[0][1]["run"]
     assert run["data_as_of"] == snap.window[1].isoformat() and run["contract_version"] and run["result_version"]
     assert date.fromisoformat(run["period"]["end"]) == snap.window[1]
+
+
+def test_the_result_version_is_strictly_increasing_in_a_process_even_for_one_timestamp_or_a_clock_step_back() -> None:
+    """C-055: two results stamped in the same microsecond, or after the clock stepped back (NTP), still order."""
+    from connect.envelope import next_result_version
+
+    same = [next_result_version("2026-12-26T10:00:00Z") for _ in range(3)]
+    assert same[0] < same[1] < same[2]
+    back = next_result_version("2026-12-26T09:59:59Z")  # the clock stepped back one second
+    assert back > same[2]

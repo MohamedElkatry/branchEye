@@ -22,6 +22,7 @@ from pydantic import ValidationError
 
 from contracts import failures
 from contracts.data import DATASETS, Capabilities, money_currency
+from data.marts import inventory_balance, is_urgent, theoretical_usage
 
 KEYS = {
     "branches": ["branch_id"],
@@ -114,6 +115,11 @@ def _base_type(annotation) -> type | None:
 _TIME = r"^\d{2}:\d{2}(:\d{2}(\.\d+)?)?$"
 
 
+def parse_dates(s: pd.Series) -> pd.Series:
+    """Dates without a zone; a value that is not a date becomes NaT, and values in different zones never raise."""
+    return pd.to_datetime(s, errors="coerce", format="mixed", utc=True).dt.tz_localize(None)
+
+
 def check_types(name: str, df: pd.DataFrame, report: QualityReport) -> None:
     """Vectorised type check of EVERY row (the per-row Pydantic check below only samples).
 
@@ -130,8 +136,16 @@ def check_types(name: str, df: pd.DataFrame, report: QualityReport) -> None:
         kind = _base_type(info.annotation)
         if kind in (int, float):
             ok = pd.to_numeric(s.where(present), errors="coerce").notna() | ~present
+            if not pd.api.types.is_numeric_dtype(s):  # "2.0" reads as a number, but adding text joins it
+                text = s[ok & s.map(lambda v: isinstance(v, str))]
+                if len(text):
+                    report.errors.append(
+                        f"{name}.{col}: {len(text)} rows are text, not {kind.__name__} (e.g. {text.iloc[0]!r})"
+                    )
         elif kind in (date, datetime):
-            ok = pd.to_datetime(s.where(present), errors="coerce", format="mixed").notna() | ~present
+            ok = parse_dates(s.where(present)).notna() | ~present
+            if kind is date:  # a day has no time of its own: 21:00Z is that day in one country and the next in another
+                ok &= ~s.astype(str).str.contains(r"\d[T ](?!00:00)\d{2}:\d{2}")
         elif kind is time:
             ok = s.where(present).astype(str).str.match(_TIME) | ~present
         else:
@@ -146,6 +160,8 @@ def check_types(name: str, df: pd.DataFrame, report: QualityReport) -> None:
 
 def check_table(name: str, df: pd.DataFrame, report: QualityReport, sample: int = 200) -> None:
     model = DATASETS[name]
+    if unknown := [str(c) for c in df.columns if c not in model.model_fields]:  # a misnamed optional column looks so
+        report.warnings.append(f"{name}: columns {unknown} are not in the contract: not used")
     required = [f for f, info in model.model_fields.items() if info.is_required()]
     missing = [c for c in required if c not in df.columns]
     if missing:
@@ -177,7 +193,9 @@ def check_sales_coverage(sales: pd.DataFrame, report: QualityReport) -> None:
     if sales.empty:
         report.errors.append("sales-lines: empty")
         return
-    d = pd.to_datetime(sales["business_date"], errors="coerce", format="mixed")  # bad dates: see check_types
+    if not {"branch_id", "business_date"} <= set(sales.columns):
+        return  # check_table named the missing column
+    d = parse_dates(sales["business_date"])  # bad dates: see check_types
     for branch, days in d.dropna().groupby(sales["branch_id"][d.notna()]):
         full = pd.date_range(days.min(), days.max(), freq="D")
         gap = full.difference(pd.DatetimeIndex(days.unique()))
@@ -227,7 +245,8 @@ def check_business_rules(t: dict[str, pd.DataFrame], report: QualityReport) -> N
     if branches is not None:
         n = _orphans(sales["branch_id"], branches["branch_id"])
         report.record("sales-lines.branch_id exists in branches", n == 0, f"{n} orphan lines", critical=True)
-    gap = (sales["qty"] * sales["unit_price"] - sales.get("discount", 0).fillna(0) - sales["net_amount"]).abs()
+    discount = sales["discount"].fillna(0) if "discount" in sales.columns else 0.0
+    gap = (sales["qty"] * sales["unit_price"] - discount - sales["net_amount"]).abs()
     bad = int((gap > MONEY_TOL).sum())
     report.record(
         "net_amount = qty x unit_price - discount",
@@ -281,20 +300,18 @@ def check_business_rules(t: dict[str, pd.DataFrame], report: QualityReport) -> N
         n = int((lead < 0).sum())
         report.record("purchase delivery_date >= order_date", n == 0, f"{n} lines delivered before ordering")
         if suppliers is not None and "lead_time_days" in suppliers.columns:
-            urgent = purchases["order_type"].fillna("").str.lower().str.contains("urgent")
+            # only suppliers with a stated lead time: nothing to compare for the others
             sched = (
-                purchases[~urgent]
-                .assign(lead=lead[~urgent])
-                .merge(suppliers[["supplier_id", "lead_time_days"]], on="supplier_id")
+                purchases.assign(lead=lead)[~is_urgent(purchases)]
+                .merge(suppliers[["supplier_id", "lead_time_days"]].dropna(), on="supplier_id")
+                .dropna(subset=["lead"])
             )
-            by_sup = sched.groupby("supplier_id").apply(
-                lambda d: _share(d["lead"] == d["lead_time_days"]), include_groups=False
-            )
+            on_time = (sched["lead"] == sched["lead_time_days"]).groupby(sched["supplier_id"]).mean()
             slow = {
                 s: f"{v:.0%} on time, stated "
                 f"{int(sched.loc[sched.supplier_id == s, 'lead_time_days'].iloc[0])}d, usually "
                 f"{int(sched.loc[sched.supplier_id == s, 'lead'].mode().iloc[0])}d"
-                for s, v in by_sup.items()
+                for s, v in on_time.items()
                 if v < SHARE_OK
             }
             report.record(
@@ -318,8 +335,6 @@ def check_business_rules(t: dict[str, pd.DataFrame], report: QualityReport) -> N
         n = int((d > 0.001).sum())
         report.record("stock count variance = counted - book", n == 0, f"{n} counts")
         if bom is not None and not bom.empty and counts["count_date"].nunique() > 1:
-            from data.marts import inventory_balance, theoretical_usage
-
             s = sales.assign(business_date=pd.to_datetime(sales["business_date"]))
             bal = inventory_balance(counts, purchases, theoretical_usage(s, bom), waste)
             share = _share(bal["gap_pct_of_flow"] < 1.0)
@@ -337,9 +352,11 @@ def check_business_rules(t: dict[str, pd.DataFrame], report: QualityReport) -> N
             hour=pd.to_numeric(orders["time"].astype(str).str[:2]),
         )
         counted = o.groupby(["business_date", "branch_id", "hour"]).size()
-        lab = labour.assign(business_date=pd.to_datetime(labour["business_date"]).dt.normalize()).set_index(
-            ["business_date", "branch_id", "hour"]
-        )["orders_in_hour"]
+        lab = (
+            labour.assign(business_date=pd.to_datetime(labour["business_date"]).dt.normalize())
+            .set_index(["business_date", "branch_id", "hour"])["orders_in_hour"]
+            .dropna()
+        )  # an hour .NET states no count for has nothing to compare
         share = _share(lab == counted.reindex(lab.index).fillna(0))
         report.record(
             "labour orders_in_hour = orders counted from POS", share >= SHARE_OK, f"{share:.1%} of hours match"
